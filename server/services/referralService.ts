@@ -11,6 +11,7 @@ import type {
 
 export const DEFAULT_REFERRAL_CONFIG: ReferralProgramConfig = {
   enabled: true,
+  requireDepositForCommission: true,
   signupBonusForReferrer: 25,
   signupBonusForInvitee: 15,
   depositCommissionPercent: 5,
@@ -41,6 +42,10 @@ export function ensureReferralState(db: LotteryDatabase): ReferralSystemState {
     db.referrals.config = {
       ...DEFAULT_REFERRAL_CONFIG,
       ...db.referrals.config,
+      requireDepositForCommission:
+        typeof db.referrals.config.requireDepositForCommission === "boolean"
+          ? db.referrals.config.requireDepositForCommission
+          : DEFAULT_REFERRAL_CONFIG.requireDepositForCommission,
     };
   }
   if (!Array.isArray(db.referrals.commissions)) {
@@ -274,20 +279,36 @@ export function creditSignupReferralRewards(
   let commission: ReferralCommissionRecord | null = null;
   let referrerBonus = 0;
   if (cfg.enabled && cfg.signupBonusForReferrer > 0) {
-    referrerBonus = Math.min(
-      cfg.maxCommissionPerEvent > 0 ? cfg.maxCommissionPerEvent : cfg.signupBonusForReferrer,
-      cfg.signupBonusForReferrer
-    );
-    commission = recordCommission(db, {
-      referrer,
-      referredUser: newUser,
-      trigger: "signup",
-      baseAmount: 0,
-      ratePercent: 0,
-      commissionAmount: referrerBonus,
-      referenceId: newUser.id,
-      note: `Referral signup bonus for inviting @${newUser.username}`,
-    });
+    if (cfg.requireDepositForCommission) {
+      const minText =
+        cfg.minDepositForCommission > 0
+          ? ` of at least ${sym}${cfg.minDepositForCommission.toLocaleString()}`
+          : "";
+      db.notifications.unshift({
+        id: generateId("notif"),
+        userId: referrer.id,
+        title: `New Referral Joined (@${newUser.username})`,
+        message: `@${newUser.username} registered with your referral code. Your referral commission will be added automatically once they complete a qualifying deposit${minText}.`,
+        type: "info",
+        isRead: false,
+        createdAt: now,
+      });
+    } else {
+      referrerBonus = Math.min(
+        cfg.maxCommissionPerEvent > 0 ? cfg.maxCommissionPerEvent : cfg.signupBonusForReferrer,
+        cfg.signupBonusForReferrer
+      );
+      commission = recordCommission(db, {
+        referrer,
+        referredUser: newUser,
+        trigger: "signup",
+        baseAmount: 0,
+        ratePercent: 0,
+        commissionAmount: referrerBonus,
+        referenceId: newUser.id,
+        note: `Referral signup bonus for inviting @${newUser.username}`,
+      });
+    }
   }
 
   return { referrerBonus, inviteeBonus, commission };
@@ -302,20 +323,55 @@ export function creditDepositReferralCommission(
   const state = ensureReferralState(db);
   const cfg = state.config;
   if (!cfg.enabled || !depositor.referredByUserId) return null;
-  if (cfg.depositCommissionPercent <= 0) return null;
-  if (depositAmount < cfg.minDepositForCommission) return null;
+  if (!Number.isFinite(depositAmount) || depositAmount <= 0) return null;
 
   const referrer = db.users.find(
     (u) => u.id === depositor.referredByUserId && u.status === "active"
   );
   if (!referrer || referrer.id === depositor.id) return null;
 
+  const sym = db.settings.currencySymbol || "৳";
+  const totalDeposited = Number(depositor.totalDeposited) || 0;
+  const qualifiesForUnlock =
+    cfg.minDepositForCommission <= 0 ||
+    depositAmount >= cfg.minDepositForCommission ||
+    totalDeposited >= cfg.minDepositForCommission;
+
+  let unlockedSignupCommission: ReferralCommissionRecord | null = null;
+  if (cfg.requireDepositForCommission && cfg.signupBonusForReferrer > 0 && qualifiesForUnlock) {
+    const alreadyCreditedSignup = state.commissions.some(
+      (c) =>
+        c.trigger === "signup" &&
+        c.referrerUserId === referrer.id &&
+        c.referredUserId === depositor.id
+    );
+    if (!alreadyCreditedSignup) {
+      const bonusAmount =
+        cfg.maxCommissionPerEvent > 0
+          ? Math.min(cfg.maxCommissionPerEvent, cfg.signupBonusForReferrer)
+          : cfg.signupBonusForReferrer;
+      unlockedSignupCommission = recordCommission(db, {
+        referrer,
+        referredUser: depositor,
+        trigger: "signup",
+        baseAmount: depositAmount,
+        ratePercent: 0,
+        commissionAmount: bonusAmount,
+        referenceId: paymentId,
+        note: `Referral bonus unlocked after @${depositor.username}'s qualifying deposit (${sym}${depositAmount.toLocaleString()})`,
+      });
+    }
+  }
+
+  if (cfg.depositCommissionPercent <= 0 || depositAmount < cfg.minDepositForCommission) {
+    return unlockedSignupCommission;
+  }
+
   const raw = Math.round(depositAmount * (cfg.depositCommissionPercent / 100) * 100) / 100;
   const amount =
     cfg.maxCommissionPerEvent > 0 ? Math.min(cfg.maxCommissionPerEvent, raw) : raw;
-  if (amount <= 0) return null;
+  if (amount <= 0) return unlockedSignupCommission;
 
-  const sym = db.settings.currencySymbol || "৳";
   return recordCommission(db, {
     referrer,
     referredUser: depositor,
@@ -339,6 +395,14 @@ export function creditTicketReferralCommission(
   const cfg = state.config;
   if (!cfg.enabled || !buyer.referredByUserId) return null;
   if (cfg.ticketCommissionPercent <= 0 || purchaseAmount <= 0) return null;
+
+  if (cfg.requireDepositForCommission) {
+    const minRequired = Math.max(0.01, Number(cfg.minDepositForCommission) || 0);
+    const buyerDeposited = Number(buyer.totalDeposited) || 0;
+    if (buyerDeposited < minRequired) {
+      return null;
+    }
+  }
 
   const referrer = db.users.find(
     (u) => u.id === buyer.referredByUserId && u.status === "active"

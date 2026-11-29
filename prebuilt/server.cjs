@@ -239,29 +239,90 @@ function sanitizeText(input, maxLength = 500) {
   if (typeof input !== "string") return "";
   return input.replace(/[<>]/g, "").trim().slice(0, maxLength);
 }
-function getClientIp(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.length > 0) {
-    return forwarded.split(",")[0].trim();
+function normalizeIpAddress(rawIp) {
+  const candidates = String(rawIp || "").split(",").map((s) => s.trim()).filter((s) => Boolean(s) && s.toLowerCase() !== "unknown");
+  let cleaned = candidates[0] || "";
+  if (!cleaned) return "127.0.0.1";
+  const bracketMatch = cleaned.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracketMatch) {
+    cleaned = bracketMatch[1];
+  } else {
+    const ipv4PortMatch = cleaned.match(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/);
+    if (ipv4PortMatch) {
+      cleaned = ipv4PortMatch[1];
+    }
   }
-  return req.ip || req.socket.remoteAddress || "127.0.0.1";
+  cleaned = cleaned.replace(/^::ffff:/i, "");
+  if (!cleaned || cleaned === "::1") return "127.0.0.1";
+  return cleaned.slice(0, 64);
+}
+function getClientIp(req) {
+  const pickHeader = (name) => {
+    const val = req.headers[name];
+    if (Array.isArray(val)) return val.join(",");
+    return typeof val === "string" ? val : "";
+  };
+  const headerRaw = pickHeader("cf-connecting-ip") || pickHeader("true-client-ip") || pickHeader("x-real-ip") || pickHeader("x-client-ip") || pickHeader("x-forwarded-for");
+  if (headerRaw.trim().length > 0) {
+    return normalizeIpAddress(headerRaw);
+  }
+  return normalizeIpAddress(req.ip || req.socket.remoteAddress || "127.0.0.1");
 }
 var rateStore = /* @__PURE__ */ new Map();
-function createRateLimiter(bucket, maxRequests, windowMs) {
+var MAX_RATE_STORE_KEYS = 15e3;
+var rateCheckCount = 0;
+function pruneRateStore(now) {
+  for (const [key, entry] of rateStore.entries()) {
+    const active = entry.timestamps.filter((ts) => now - ts < entry.windowMs);
+    if (active.length === 0 && now - entry.lastAccess > entry.windowMs) {
+      rateStore.delete(key);
+    } else if (active.length !== entry.timestamps.length) {
+      entry.timestamps = active;
+    }
+  }
+  if (rateStore.size > MAX_RATE_STORE_KEYS) {
+    const overflow = rateStore.size - MAX_RATE_STORE_KEYS;
+    let removed = 0;
+    for (const key of rateStore.keys()) {
+      rateStore.delete(key);
+      removed += 1;
+      if (removed >= overflow) break;
+    }
+  }
+}
+function createRateLimiter(bucket, maxRequests, windowMs, options) {
   return (req, res, next) => {
-    const ip = getClientIp(req);
-    const key = `${bucket}:${ip}`;
+    if (options?.skip?.(req)) {
+      next();
+      return;
+    }
     const now = Date.now();
-    const history = (rateStore.get(key) || []).filter((ts) => now - ts < windowMs);
+    rateCheckCount += 1;
+    if (rateCheckCount % 250 === 0 || rateStore.size > MAX_RATE_STORE_KEYS) {
+      pruneRateStore(now);
+    }
+    const identity = options?.keyFn ? options.keyFn(req) : getClientIp(req);
+    const key = `${bucket}:${identity}`;
+    const existing = rateStore.get(key);
+    const history = (existing?.timestamps || []).filter((ts) => now - ts < windowMs);
+    const oldestTs = history.length > 0 ? history[0] : now;
+    const resetEpochSeconds = Math.ceil((oldestTs + windowMs) / 1e3);
+    res.setHeader("X-RateLimit-Limit", String(maxRequests));
+    res.setHeader("X-RateLimit-Reset", String(resetEpochSeconds));
     if (history.length >= maxRequests) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldestTs + windowMs - now) / 1e3));
+      res.setHeader("X-RateLimit-Remaining", "0");
+      res.setHeader("Retry-After", String(retryAfterSeconds));
       res.status(429).json({
         success: false,
-        message: "Too many requests. Please wait a moment before trying again."
+        retryAfterSeconds,
+        message: options?.message || `Too many requests. Please wait ${retryAfterSeconds} second(s) before trying again.`
       });
       return;
     }
     history.push(now);
-    rateStore.set(key, history);
+    rateStore.set(key, { timestamps: history, windowMs, lastAccess: now });
+    res.setHeader("X-RateLimit-Remaining", String(Math.max(0, maxRequests - history.length)));
     next();
   };
 }
@@ -295,6 +356,7 @@ function verifyCsrfMiddleware(req, res, next) {
 var import_crypto2 = __toESM(require("crypto"), 1);
 var DEFAULT_REFERRAL_CONFIG = {
   enabled: true,
+  requireDepositForCommission: true,
   signupBonusForReferrer: 25,
   signupBonusForInvitee: 15,
   depositCommissionPercent: 5,
@@ -322,7 +384,8 @@ function ensureReferralState(db) {
   } else {
     db.referrals.config = {
       ...DEFAULT_REFERRAL_CONFIG,
-      ...db.referrals.config
+      ...db.referrals.config,
+      requireDepositForCommission: typeof db.referrals.config.requireDepositForCommission === "boolean" ? db.referrals.config.requireDepositForCommission : DEFAULT_REFERRAL_CONFIG.requireDepositForCommission
     };
   }
   if (!Array.isArray(db.referrals.commissions)) {
@@ -481,20 +544,33 @@ function creditSignupReferralRewards(db, newUser, referrer) {
   let commission = null;
   let referrerBonus = 0;
   if (cfg.enabled && cfg.signupBonusForReferrer > 0) {
-    referrerBonus = Math.min(
-      cfg.maxCommissionPerEvent > 0 ? cfg.maxCommissionPerEvent : cfg.signupBonusForReferrer,
-      cfg.signupBonusForReferrer
-    );
-    commission = recordCommission(db, {
-      referrer,
-      referredUser: newUser,
-      trigger: "signup",
-      baseAmount: 0,
-      ratePercent: 0,
-      commissionAmount: referrerBonus,
-      referenceId: newUser.id,
-      note: `Referral signup bonus for inviting @${newUser.username}`
-    });
+    if (cfg.requireDepositForCommission) {
+      const minText = cfg.minDepositForCommission > 0 ? ` of at least ${sym}${cfg.minDepositForCommission.toLocaleString()}` : "";
+      db.notifications.unshift({
+        id: generateId("notif"),
+        userId: referrer.id,
+        title: `New Referral Joined (@${newUser.username})`,
+        message: `@${newUser.username} registered with your referral code. Your referral commission will be added automatically once they complete a qualifying deposit${minText}.`,
+        type: "info",
+        isRead: false,
+        createdAt: now
+      });
+    } else {
+      referrerBonus = Math.min(
+        cfg.maxCommissionPerEvent > 0 ? cfg.maxCommissionPerEvent : cfg.signupBonusForReferrer,
+        cfg.signupBonusForReferrer
+      );
+      commission = recordCommission(db, {
+        referrer,
+        referredUser: newUser,
+        trigger: "signup",
+        baseAmount: 0,
+        ratePercent: 0,
+        commissionAmount: referrerBonus,
+        referenceId: newUser.id,
+        note: `Referral signup bonus for inviting @${newUser.username}`
+      });
+    }
   }
   return { referrerBonus, inviteeBonus, commission };
 }
@@ -502,16 +578,39 @@ function creditDepositReferralCommission(db, depositor, depositAmount, paymentId
   const state = ensureReferralState(db);
   const cfg = state.config;
   if (!cfg.enabled || !depositor.referredByUserId) return null;
-  if (cfg.depositCommissionPercent <= 0) return null;
-  if (depositAmount < cfg.minDepositForCommission) return null;
+  if (!Number.isFinite(depositAmount) || depositAmount <= 0) return null;
   const referrer = db.users.find(
     (u) => u.id === depositor.referredByUserId && u.status === "active"
   );
   if (!referrer || referrer.id === depositor.id) return null;
+  const sym = db.settings.currencySymbol || "\u09F3";
+  const totalDeposited = Number(depositor.totalDeposited) || 0;
+  const qualifiesForUnlock = cfg.minDepositForCommission <= 0 || depositAmount >= cfg.minDepositForCommission || totalDeposited >= cfg.minDepositForCommission;
+  let unlockedSignupCommission = null;
+  if (cfg.requireDepositForCommission && cfg.signupBonusForReferrer > 0 && qualifiesForUnlock) {
+    const alreadyCreditedSignup = state.commissions.some(
+      (c) => c.trigger === "signup" && c.referrerUserId === referrer.id && c.referredUserId === depositor.id
+    );
+    if (!alreadyCreditedSignup) {
+      const bonusAmount = cfg.maxCommissionPerEvent > 0 ? Math.min(cfg.maxCommissionPerEvent, cfg.signupBonusForReferrer) : cfg.signupBonusForReferrer;
+      unlockedSignupCommission = recordCommission(db, {
+        referrer,
+        referredUser: depositor,
+        trigger: "signup",
+        baseAmount: depositAmount,
+        ratePercent: 0,
+        commissionAmount: bonusAmount,
+        referenceId: paymentId,
+        note: `Referral bonus unlocked after @${depositor.username}'s qualifying deposit (${sym}${depositAmount.toLocaleString()})`
+      });
+    }
+  }
+  if (cfg.depositCommissionPercent <= 0 || depositAmount < cfg.minDepositForCommission) {
+    return unlockedSignupCommission;
+  }
   const raw = Math.round(depositAmount * (cfg.depositCommissionPercent / 100) * 100) / 100;
   const amount = cfg.maxCommissionPerEvent > 0 ? Math.min(cfg.maxCommissionPerEvent, raw) : raw;
-  if (amount <= 0) return null;
-  const sym = db.settings.currencySymbol || "\u09F3";
+  if (amount <= 0) return unlockedSignupCommission;
   return recordCommission(db, {
     referrer,
     referredUser: depositor,
@@ -528,6 +627,13 @@ function creditTicketReferralCommission(db, buyer, purchaseAmount, referenceId, 
   const cfg = state.config;
   if (!cfg.enabled || !buyer.referredByUserId) return null;
   if (cfg.ticketCommissionPercent <= 0 || purchaseAmount <= 0) return null;
+  if (cfg.requireDepositForCommission) {
+    const minRequired = Math.max(0.01, Number(cfg.minDepositForCommission) || 0);
+    const buyerDeposited = Number(buyer.totalDeposited) || 0;
+    if (buyerDeposited < minRequired) {
+      return null;
+    }
+  }
   const referrer = db.users.find(
     (u) => u.id === buyer.referredByUserId && u.status === "active"
   );
@@ -594,16 +700,16 @@ var import_crypto3 = __toESM(require("crypto"), 1);
 var DEFAULT_SECURITY_POLICY = {
   oneClickRegistrationEnabled: true,
   requirePrivacyConsent: true,
-  requireRegisterCaptcha: true,
-  requireLoginCaptcha: true,
-  maxAccountsPerIp: 1,
-  autoSuspendMultiAccount: true,
-  autoBlockIpOnMultiAccount: true,
-  enforceDeviceFingerprint: true,
+  requireRegisterCaptcha: false,
+  requireLoginCaptcha: false,
+  maxAccountsPerIp: 5,
+  autoSuspendMultiAccount: false,
+  autoBlockIpOnMultiAccount: false,
+  enforceDeviceFingerprint: false,
   blockDisposableEmails: true,
   maxFailedLogins: 5,
   lockoutMinutes: 15,
-  registrationCooldownSeconds: 30
+  registrationCooldownSeconds: 0
 };
 function createDefaultSecurityRoom() {
   return {
@@ -683,9 +789,7 @@ function verifyMathCaptcha(captchaId, captchaAnswer) {
   return { ok: true };
 }
 function normalizeClientIp(rawIp) {
-  const cleaned = String(rawIp || "").split(",")[0].trim().replace(/^::ffff:/i, "");
-  if (!cleaned || cleaned === "::1") return "127.0.0.1";
-  return cleaned.slice(0, 64);
+  return normalizeIpAddress(rawIp);
 }
 function findActiveIpBlock(security, rawIp) {
   if (!security || !Array.isArray(security.blockedIps)) return null;
@@ -719,40 +823,148 @@ function pushSecurityEvent(db, event) {
   return entry;
 }
 var failedLoginMap = /* @__PURE__ */ new Map();
-function checkLoginLockout(rawIp) {
-  const ip = normalizeClientIp(rawIp);
-  const entry = failedLoginMap.get(ip);
-  if (!entry) return { locked: false };
+var MAX_FAILURE_MAP_KEYS = 1e4;
+function pruneFailureMap(map, maxWindowMs = 60 * 60 * 1e3) {
   const now = Date.now();
-  if (entry.lockedUntil > now) {
-    const retryMinutes = Math.max(1, Math.ceil((entry.lockedUntil - now) / 6e4));
-    return { locked: true, retryMinutes };
+  for (const [k, v] of map.entries()) {
+    if (v.lockedUntil <= now && now - v.windowStart > maxWindowMs) {
+      map.delete(k);
+    }
   }
-  if (now - entry.windowStart > 20 * 60 * 1e3) {
-    failedLoginMap.delete(ip);
+  if (map.size > MAX_FAILURE_MAP_KEYS) {
+    const overflow = map.size - MAX_FAILURE_MAP_KEYS;
+    let removed = 0;
+    for (const k of map.keys()) {
+      map.delete(k);
+      removed += 1;
+      if (removed >= overflow) break;
+    }
+  }
+}
+function buildLoginKeys(rawIp, identifier) {
+  const ip = normalizeClientIp(rawIp);
+  const cleanId = typeof identifier === "string" ? identifier.trim().toLowerCase().slice(0, 140) : "";
+  return {
+    ipKey: `ip:${ip}`,
+    acctKey: cleanId ? `acct:${cleanId}` : null
+  };
+}
+function checkLoginLockout(rawIp, identifier) {
+  const now = Date.now();
+  const { ipKey, acctKey } = buildLoginKeys(rawIp, identifier);
+  const checks = [{ key: ipKey, scope: "ip" }];
+  if (acctKey) checks.push({ key: acctKey, scope: "account" });
+  let maxLockedUntil = 0;
+  let lockScope;
+  for (const item of checks) {
+    const entry = failedLoginMap.get(item.key);
+    if (!entry) continue;
+    if (entry.lockedUntil > now) {
+      if (entry.lockedUntil > maxLockedUntil) {
+        maxLockedUntil = entry.lockedUntil;
+        lockScope = item.scope;
+      }
+    } else if (now - entry.windowStart > 60 * 60 * 1e3) {
+      failedLoginMap.delete(item.key);
+    }
+  }
+  if (maxLockedUntil > now) {
+    const retryMinutes = Math.max(1, Math.ceil((maxLockedUntil - now) / 6e4));
+    return { locked: true, retryMinutes, scope: lockScope };
   }
   return { locked: false };
 }
-function recordFailedLogin(rawIp, policy) {
-  const ip = normalizeClientIp(rawIp);
+function bumpFailureKey(map, key, maxAttempts, baseLockoutMs) {
   const now = Date.now();
-  const windowMs = Math.max(5, policy.lockoutMinutes || 15) * 60 * 1e3;
-  const maxAttempts = Math.max(3, policy.maxFailedLogins || 5);
-  const existing = failedLoginMap.get(ip);
-  if (!existing || now - existing.windowStart > windowMs) {
-    const next = { count: 1, windowStart: now, lockedUntil: 0 };
-    failedLoginMap.set(ip, next);
-    return { triggeredLockout: false, attempts: 1 };
+  const existing = map.get(key);
+  const maxTrackMs = Math.max(baseLockoutMs, 60 * 60 * 1e3);
+  if (!existing || existing.lockedUntil <= now && now - existing.windowStart > maxTrackMs) {
+    map.set(key, { count: 1, windowStart: now, lockedUntil: 0, lockoutStreak: 0 });
+    return {
+      triggeredLockout: false,
+      attempts: 1,
+      lockoutMinutes: Math.ceil(baseLockoutMs / 6e4)
+    };
+  }
+  if (existing.lockedUntil <= now && existing.count >= maxAttempts) {
+    existing.count = 1;
+    existing.windowStart = now;
+    existing.lockedUntil = 0;
+    return {
+      triggeredLockout: false,
+      attempts: 1,
+      lockoutMinutes: Math.ceil(baseLockoutMs / 6e4)
+    };
   }
   existing.count += 1;
   if (existing.count >= maxAttempts) {
-    existing.lockedUntil = now + windowMs;
-    return { triggeredLockout: true, attempts: existing.count };
+    existing.lockoutStreak += 1;
+    const multiplier = Math.min(4, Math.pow(2, existing.lockoutStreak - 1));
+    const effectiveLockoutMs = Math.min(60 * 60 * 1e3, baseLockoutMs * multiplier);
+    existing.lockedUntil = now + effectiveLockoutMs;
+    return {
+      triggeredLockout: true,
+      attempts: existing.count,
+      lockoutMinutes: Math.max(1, Math.ceil(effectiveLockoutMs / 6e4))
+    };
   }
-  return { triggeredLockout: false, attempts: existing.count };
+  return {
+    triggeredLockout: false,
+    attempts: existing.count,
+    lockoutMinutes: Math.ceil(baseLockoutMs / 6e4)
+  };
 }
-function clearFailedLogins(rawIp) {
-  failedLoginMap.delete(normalizeClientIp(rawIp));
+function recordFailedLogin(rawIp, policy, identifier) {
+  if (failedLoginMap.size > MAX_FAILURE_MAP_KEYS) {
+    pruneFailureMap(failedLoginMap);
+  }
+  const baseLockoutMs = Math.max(5, policy.lockoutMinutes || 15) * 60 * 1e3;
+  const maxAttempts = Math.max(3, policy.maxFailedLogins || 5);
+  const { ipKey, acctKey } = buildLoginKeys(rawIp, identifier);
+  const ipRes = bumpFailureKey(failedLoginMap, ipKey, maxAttempts, baseLockoutMs);
+  const acctRes = acctKey ? bumpFailureKey(failedLoginMap, acctKey, maxAttempts, baseLockoutMs) : null;
+  if (acctRes?.triggeredLockout && (!ipRes.triggeredLockout || acctRes.lockoutMinutes >= ipRes.lockoutMinutes)) {
+    return { ...acctRes, scope: "account" };
+  }
+  return { ...ipRes, scope: "ip" };
+}
+function clearFailedLogins(rawIp, identifier) {
+  const { ipKey, acctKey } = buildLoginKeys(rawIp, identifier);
+  failedLoginMap.delete(ipKey);
+  if (acctKey) {
+    failedLoginMap.delete(acctKey);
+  }
+}
+var failedSecretMap = /* @__PURE__ */ new Map();
+function checkSecretBruteForceLockout(scope, key) {
+  const composite = `${scope}:${key}`;
+  const entry = failedSecretMap.get(composite);
+  if (!entry) return { locked: false };
+  const now = Date.now();
+  if (entry.lockedUntil > now) {
+    const retrySeconds = Math.max(1, Math.ceil((entry.lockedUntil - now) / 1e3));
+    const retryMinutes = Math.max(1, Math.ceil((entry.lockedUntil - now) / 6e4));
+    return { locked: true, retryMinutes, retrySeconds };
+  }
+  if (now - entry.windowStart > 60 * 60 * 1e3) {
+    failedSecretMap.delete(composite);
+  }
+  return { locked: false };
+}
+function recordFailedSecretAttempt(scope, key, maxAttempts = 5, lockoutMs = 15 * 60 * 1e3) {
+  if (failedSecretMap.size > MAX_FAILURE_MAP_KEYS) {
+    pruneFailureMap(failedSecretMap);
+  }
+  const composite = `${scope}:${key}`;
+  const res = bumpFailureKey(failedSecretMap, composite, Math.max(3, maxAttempts), lockoutMs);
+  const remainingAttempts = res.triggeredLockout ? 0 : Math.max(0, maxAttempts - res.attempts);
+  return {
+    ...res,
+    remainingAttempts
+  };
+}
+function clearSecretAttempts(scope, key) {
+  failedSecretMap.delete(`${scope}:${key}`);
 }
 var DISPOSABLE_EMAIL_DOMAINS = /* @__PURE__ */ new Set([
   "mailinator.com",
@@ -819,13 +1031,28 @@ function generateOneClickCredentials(existingUsers) {
   const email = `${username}@oneclick.lotterywinner.app`;
   return { username, password, email };
 }
-function enforceRegistrationSecurity(db, rawIp, rawDeviceFingerprint) {
+function userHasIp(user, normalizedIp) {
+  if (!normalizedIp || normalizedIp === "unknown") return false;
+  if (user.registeredIp && normalizeClientIp(user.registeredIp) === normalizedIp) return true;
+  if (user.lastLoginIp && normalizeClientIp(user.lastLoginIp) === normalizedIp) return true;
+  if (Array.isArray(user.loginHistory) && user.loginHistory.some((h) => h.ip && normalizeClientIp(h.ip) === normalizedIp)) {
+    return true;
+  }
+  return false;
+}
+function userMatchesDevice(user, deviceFp, deviceToken) {
+  if (deviceFp && user.deviceFingerprint && user.deviceFingerprint === deviceFp) return true;
+  if (deviceToken && user.deviceToken && user.deviceToken === deviceToken) return true;
+  return false;
+}
+function enforceRegistrationSecurity(db, rawIp, rawDeviceFingerprint, rawDeviceToken = "") {
   if (!db.security) {
     db.security = createDefaultSecurityRoom();
   }
   const policy = db.security.policy;
   const ip = normalizeClientIp(rawIp);
   const deviceFp = rawDeviceFingerprint.trim().slice(0, 128);
+  const deviceToken = rawDeviceToken.trim().slice(0, 128);
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const blocked = findActiveIpBlock(db.security, ip);
   if (blocked) {
@@ -845,13 +1072,11 @@ function enforceRegistrationSecurity(db, rawIp, rawDeviceFingerprint) {
     };
   }
   const regularUsers = db.users.filter((u) => u.role === "user");
-  const ipMatches = regularUsers.filter(
-    (u) => u.registeredIp && normalizeClientIp(u.registeredIp) === ip
-  );
-  const deviceMatches = policy.enforceDeviceFingerprint && deviceFp ? regularUsers.filter((u) => u.deviceFingerprint && u.deviceFingerprint === deviceFp) : [];
+  const ipMatches = regularUsers.filter((u) => userHasIp(u, ip));
+  const deviceMatches = policy.enforceDeviceFingerprint && (deviceFp || deviceToken) ? regularUsers.filter((u) => userMatchesDevice(u, deviceFp, deviceToken)) : [];
   const maxPerIp = Math.max(1, Number(policy.maxAccountsPerIp) || 1);
   const ipViolation = ipMatches.length >= maxPerIp;
-  const deviceViolation = policy.enforceDeviceFingerprint && deviceMatches.length >= 1;
+  const deviceViolation = policy.enforceDeviceFingerprint && deviceMatches.length >= maxPerIp;
   if (ipViolation || deviceViolation) {
     const matchedMap = /* @__PURE__ */ new Map();
     for (const u of ipMatches) matchedMap.set(u.id, u);
@@ -933,6 +1158,957 @@ function enforceRegistrationSecurity(db, rawIp, rawDeviceFingerprint) {
     }
   }
   return { allowed: true };
+}
+function enforceLoginMultiAccountSecurity(db, targetUser, rawIp, rawDeviceFingerprint, rawDeviceToken = "") {
+  if (targetUser.role !== "user") {
+    return { allowed: true };
+  }
+  if (!db.security) {
+    db.security = createDefaultSecurityRoom();
+  }
+  const policy = db.security.policy;
+  if (!policy.autoSuspendMultiAccount) {
+    return { allowed: true };
+  }
+  const ip = normalizeClientIp(rawIp);
+  const deviceFp = rawDeviceFingerprint.trim().slice(0, 128);
+  const deviceToken = rawDeviceToken.trim().slice(0, 128);
+  const maxPerIp = Math.max(1, Number(policy.maxAccountsPerIp) || 1);
+  const restoredAtMs = targetUser.restoredAt ? Date.parse(targetUser.restoredAt) || 0 : 0;
+  const otherRegularUsers = db.users.filter((u) => {
+    if (u.role !== "user" || u.id === targetUser.id) return false;
+    if (restoredAtMs > 0 && u.status === "blocked") {
+      const otherUpdatedMs = Date.parse(u.suspendedAt || u.updatedAt || u.createdAt) || 0;
+      if (otherUpdatedMs <= restoredAtMs) return false;
+    }
+    return true;
+  });
+  const deviceMatches = policy.enforceDeviceFingerprint && (deviceFp || deviceToken) ? otherRegularUsers.filter((u) => userMatchesDevice(u, deviceFp, deviceToken)) : [];
+  const ipMatches = otherRegularUsers.filter(
+    (u) => u.registeredIp && normalizeClientIp(u.registeredIp) === ip || u.lastLoginIp && normalizeClientIp(u.lastLoginIp) === ip
+  );
+  const deviceViolation = policy.enforceDeviceFingerprint && deviceMatches.length >= 1;
+  const ipViolation = ipMatches.length >= maxPerIp;
+  if (!deviceViolation && !ipViolation) {
+    return { allowed: true };
+  }
+  const matchedMap = /* @__PURE__ */ new Map();
+  matchedMap.set(targetUser.id, targetUser);
+  for (const u of ipMatches) matchedMap.set(u.id, u);
+  for (const u of deviceMatches) matchedMap.set(u.id, u);
+  const linkedUsers = Array.from(matchedMap.values());
+  const affectedUsernames = linkedUsers.map((u) => u.username);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const reason = deviceViolation ? `Auto-suspended: Multiple player accounts accessed from the same device (${affectedUsernames.join(", ")})` : `Auto-suspended: Multiple player accounts accessed from IP ${ip} (${affectedUsernames.join(", ")})`;
+  for (const u of linkedUsers) {
+    u.status = "blocked";
+    u.suspendedReason = reason;
+    u.suspendedAt = now;
+    u.updatedAt = now;
+    db.notifications.unshift({
+      id: `notif_${Date.now()}_${import_crypto3.default.randomBytes(3).toString("hex")}`,
+      userId: u.id,
+      title: "Account Suspended \u2014 Multi-Account Policy",
+      message: "Using multiple player accounts on the same device or IP is strictly prohibited. Your account has been automatically suspended.",
+      type: "warning",
+      isRead: false,
+      createdAt: now
+    });
+  }
+  let autoBlockedIp = false;
+  if (policy.autoBlockIpOnMultiAccount && !findActiveIpBlock(db.security, ip)) {
+    db.security.blockedIps.unshift({
+      id: `ipblk_${Date.now()}_${import_crypto3.default.randomBytes(3).toString("hex")}`,
+      ip,
+      reason: `Auto-blocked: Multi-account login (${affectedUsernames.join(", ")})`,
+      blockedBy: "Security Room Auto-Shield",
+      blockedAt: now,
+      expiresAt: null,
+      hitCount: 1,
+      lastHitAt: now
+    });
+    autoBlockedIp = true;
+  }
+  pushSecurityEvent(db, {
+    type: "MULTI_ACCOUNT_AUTO_SUSPEND",
+    severity: "critical",
+    ip,
+    deviceFingerprint: deviceFp || null,
+    username: targetUser.username,
+    affectedUsernames,
+    message: `Multi-account sign-in detected from IP ${ip} for @${targetUser.username}. Auto-suspended linked account(s): ${affectedUsernames.join(", ")}${autoBlockedIp ? " + IP auto-blocked" : ""}.`
+  });
+  return {
+    allowed: false,
+    httpStatus: 403,
+    message: "Security Alert: Multiple accounts detected on the same IP/device. Your linked account(s) have been automatically suspended.",
+    suspendedUsers: affectedUsernames,
+    autoBlockedIp
+  };
+}
+
+// server/services/seoService.ts
+var DEFAULT_OG_COVER_PATH = "/og-share-cover.jpg";
+var DEFAULT_ORG_LOGO_PATH = "/pwa-512x512.png";
+var SHOP_IMAGE_KEY_MAP = {
+  digital: "/src/assets/images/shop_cat_digital_1795260865616.jpg",
+  physical: "/src/assets/images/shop_cat_physical_1795260865350.jpg",
+  smm: "/src/assets/images/shop_cat_smm_1795260865505.jpg",
+  cyber_carrom: "/src/assets/images/shop_cyber_carrom_1795260865122.jpg",
+  cyber_freefire: "/src/assets/images/shop_cyber_freefire_1795260864836.jpg",
+  spin_single: "/src/assets/images/shop_spin_single_1795260049274.jpg",
+  spin_bundle: "/src/assets/images/shop_spin_bundle_1795260048460.jpg",
+  ticket_fast: "/src/assets/images/shop_ticket_fast_1795260048465.jpg",
+  ticket_mega: "/src/assets/images/shop_ticket_mega_1795260047602.jpg"
+};
+var SHOP_PRODUCT_ID_MAP = {
+  shop_spin_1: SHOP_IMAGE_KEY_MAP.spin_single,
+  shop_spin_5: SHOP_IMAGE_KEY_MAP.spin_bundle,
+  shop_tkt_fast10: SHOP_IMAGE_KEY_MAP.ticket_fast,
+  shop_tkt_mega: SHOP_IMAGE_KEY_MAP.ticket_mega,
+  shop_dig_canva: SHOP_IMAGE_KEY_MAP.digital,
+  shop_dig_win11: SHOP_IMAGE_KEY_MAP.digital,
+  shop_phys_headset: SHOP_IMAGE_KEY_MAP.physical,
+  shop_phys_watch: SHOP_IMAGE_KEY_MAP.physical,
+  shop_phys_carrom: SHOP_IMAGE_KEY_MAP.cyber_carrom,
+  shop_smm_yt: SHOP_IMAGE_KEY_MAP.smm,
+  shop_smm_fb: SHOP_IMAGE_KEY_MAP.smm,
+  shop_smm_tiktok: SHOP_IMAGE_KEY_MAP.smm,
+  shop_cyber_carrom: SHOP_IMAGE_KEY_MAP.cyber_carrom,
+  shop_cyber_ff_1080: SHOP_IMAGE_KEY_MAP.cyber_freefire,
+  shop_cyber_ff_evo: SHOP_IMAGE_KEY_MAP.cyber_freefire,
+  shop_cyber_pubg: SHOP_IMAGE_KEY_MAP.cyber_freefire,
+  shop_ond_logo: SHOP_IMAGE_KEY_MAP.digital,
+  shop_ond_sourcing: SHOP_IMAGE_KEY_MAP.physical
+};
+function sanitizeStr(input, maxLen) {
+  if (typeof input !== "string") return "";
+  return input.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+function normalizeRobotsDirective(input, fallback = "index, follow") {
+  if (input === "index, follow" || input === "index, nofollow" || input === "noindex, follow" || input === "noindex, nofollow") {
+    return input;
+  }
+  return fallback;
+}
+function normalizeCanonicalBaseUrl(input) {
+  const raw = sanitizeStr(input, 220);
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return "";
+  }
+}
+function normalizeSeoImageField(input) {
+  const raw = sanitizeStr(input, 400);
+  if (!raw) return "";
+  if (raw.startsWith("data:")) return "";
+  if (raw.startsWith("/")) return raw;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return raw;
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+function createDefaultPageOverrides(siteName = "Lottery Winner") {
+  return {
+    home: {
+      title: `${siteName} \u2014 Audited Multi-Tier Lottery, Digital Shop & Instant MFS Rewards`,
+      description: "Join verified SHA-256 lottery draws, instant bKash/Nagad/Rocket wallet payouts, Lucky Wheel bonus spins, and curated digital & gaming deals.",
+      keywords: "lottery winner, online lottery bangladesh, bkash lottery, instant prize draw, digital shop, lucky wheel",
+      ogImageUrl: "",
+      robots: "index, follow"
+    },
+    shop: {
+      title: `Digital & Gaming Shop Panel \u2014 Instant Auto-Delivery | ${siteName}`,
+      description: "Buy Canva Pro, Windows 11 keys, Free Fire diamonds, Carrom Pool packs, SMM boosts, spin bundles, and lottery tickets with instant bKash, Nagad & Wallet checkout.",
+      keywords: "digital shop bangladesh, free fire topup, canva pro bd, smm service, gaming topup bkash",
+      ogImageUrl: "",
+      robots: "index, follow"
+    },
+    referrals: {
+      title: `Referral Rewards & Lifetime Commission Program | ${siteName}`,
+      description: "Invite friends with your custom referral code and earn instant signup bonuses plus recurring commission on deposits and ticket purchases.",
+      keywords: "referral bonus bangladesh, earn money invite friends, passive commission program",
+      ogImageUrl: "",
+      robots: "index, follow"
+    },
+    lucky_wheel: {
+      title: `Lucky Wheel Bonus Spins \u2014 Win Instant Cash & Credits | ${siteName}`,
+      description: "Spin the audited Lucky Wheel to win instant wallet cash rewards, bonus spin credits, and promo prizes credited directly to your balance.",
+      keywords: "lucky wheel spin win, instant cash spin, bonus spin rewards",
+      ogImageUrl: "",
+      robots: "index, follow"
+    },
+    daily_task: {
+      title: `Daily Micro-Tasks & Instant Wallet Rewards | ${siteName}`,
+      description: "Complete verified daily tasks, social actions, and promo missions to earn instant Taka wallet payouts every day.",
+      keywords: "daily task earn money, micro tasks bangladesh, instant wallet reward",
+      ogImageUrl: "",
+      robots: "index, follow"
+    },
+    chat: {
+      title: `Community Chat & Live Winner Feed | ${siteName}`,
+      description: "Connect with verified winners, district agents, and 24/7 customer support in real time.",
+      keywords: "lottery community chat, verified winners feed, live agent support",
+      ogImageUrl: "",
+      robots: "index, follow"
+    }
+  };
+}
+function createDefaultSeoConfig(siteName = "Lottery Winner", siteTagline = "Audited Multi-Tier Lottery & MFS Wallet Platform") {
+  const cleanName = sanitizeStr(siteName, 80) || "Lottery Winner";
+  const cleanTagline = sanitizeStr(siteTagline, 180) || "Audited Multi-Tier Lottery & MFS Wallet Platform";
+  return {
+    enabled: true,
+    canonicalBaseUrl: "",
+    siteName: cleanName,
+    titleSeparator: " | ",
+    defaultTitle: `${cleanName} \u2014 ${cleanTagline}`,
+    defaultDescription: "Production-grade Lottery, Digital Shop & Instant MFS Rewards platform with cryptographic draws, verified winners, and bKash/Nagad/Rocket payouts.",
+    defaultKeywords: "lottery winner, online draw bangladesh, bkash nagad rocket payout, digital store, free fire diamonds, lucky wheel, referral rewards",
+    author: cleanName,
+    locale: "en_US",
+    themeColor: "#060D1E",
+    robotsDefault: "index, follow",
+    ogImageUrl: DEFAULT_OG_COVER_PATH,
+    ogImageAlt: `${cleanName} \u2014 Verified Draws & Instant Digital Shop`,
+    orgLogoUrl: DEFAULT_ORG_LOGO_PATH,
+    twitterCard: "summary_large_image",
+    twitterHandle: "",
+    facebookAppId: "",
+    googleSiteVerification: "",
+    bingSiteVerification: "",
+    yandexVerification: "",
+    enableJsonLd: true,
+    enableSitemap: true,
+    enableRobotsTxt: true,
+    disallowPrivateRoutes: true,
+    productTitleTemplate: "{name} \u2014 {currency}{price} ({category}) | {siteName}",
+    productDescriptionTemplate: "Buy {name} for only {currency}{price} at {siteName}. {category} with fast verified delivery via Wallet, bKash, Nagad, Rocket & Upay.",
+    lotteryTitleTemplate: "{name} \u2014 Win {currency}{prize} (Entry {currency}{fee}) | {siteName}",
+    lotteryDescriptionTemplate: "Enter {name} for {currency}{fee} and compete for the {currency}{prize} audited prize pool at {siteName}. Cryptographic draw & instant payout.",
+    pageOverrides: createDefaultPageOverrides(cleanName),
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function normalizeSeoConfig(raw, siteName = "Lottery Winner", siteTagline = "Audited Multi-Tier Lottery & MFS Wallet Platform") {
+  const defaults = createDefaultSeoConfig(siteName, siteTagline);
+  if (!raw || typeof raw !== "object") {
+    return defaults;
+  }
+  const rawOverrides = raw.pageOverrides || {};
+  const pageKeys = ["home", "shop", "referrals", "lucky_wheel", "daily_task", "chat"];
+  const mergedOverrides = { ...defaults.pageOverrides };
+  for (const key of pageKeys) {
+    const defOv = defaults.pageOverrides[key];
+    const incOv = rawOverrides[key];
+    if (incOv && typeof incOv === "object") {
+      mergedOverrides[key] = {
+        title: sanitizeStr(incOv.title, 160) || defOv.title,
+        description: sanitizeStr(incOv.description, 320) || defOv.description,
+        keywords: sanitizeStr(incOv.keywords, 300) || defOv.keywords,
+        ogImageUrl: normalizeSeoImageField(incOv.ogImageUrl),
+        robots: normalizeRobotsDirective(incOv.robots, defOv.robots)
+      };
+    }
+  }
+  const normalizedOgImage = normalizeSeoImageField(raw.ogImageUrl) || defaults.ogImageUrl;
+  const normalizedOrgLogo = normalizeSeoImageField(raw.orgLogoUrl) || defaults.orgLogoUrl;
+  return {
+    enabled: raw.enabled !== false,
+    canonicalBaseUrl: normalizeCanonicalBaseUrl(raw.canonicalBaseUrl),
+    siteName: sanitizeStr(raw.siteName, 80) || defaults.siteName,
+    titleSeparator: typeof raw.titleSeparator === "string" && raw.titleSeparator.length >= 1 && raw.titleSeparator.length <= 8 ? raw.titleSeparator.replace(/[\u0000-\u001F\u007F]/g, "") : defaults.titleSeparator,
+    defaultTitle: sanitizeStr(raw.defaultTitle, 160) || defaults.defaultTitle,
+    defaultDescription: sanitizeStr(raw.defaultDescription, 320) || defaults.defaultDescription,
+    defaultKeywords: sanitizeStr(raw.defaultKeywords, 400) || defaults.defaultKeywords,
+    author: sanitizeStr(raw.author, 80) || defaults.author,
+    locale: sanitizeStr(raw.locale, 24) || defaults.locale,
+    themeColor: /^#[0-9A-Fa-f]{6}$/.test(String(raw.themeColor || "")) ? String(raw.themeColor) : defaults.themeColor,
+    robotsDefault: normalizeRobotsDirective(raw.robotsDefault, defaults.robotsDefault),
+    ogImageUrl: normalizedOgImage,
+    ogImageAlt: sanitizeStr(raw.ogImageAlt, 160) || defaults.ogImageAlt,
+    orgLogoUrl: normalizedOrgLogo,
+    twitterCard: raw.twitterCard === "summary" ? "summary" : "summary_large_image",
+    twitterHandle: sanitizeStr(raw.twitterHandle, 60),
+    facebookAppId: sanitizeStr(raw.facebookAppId, 60),
+    googleSiteVerification: sanitizeStr(raw.googleSiteVerification, 120),
+    bingSiteVerification: sanitizeStr(raw.bingSiteVerification, 120),
+    yandexVerification: sanitizeStr(raw.yandexVerification, 120),
+    enableJsonLd: raw.enableJsonLd !== false,
+    enableSitemap: raw.enableSitemap !== false,
+    enableRobotsTxt: raw.enableRobotsTxt !== false,
+    disallowPrivateRoutes: raw.disallowPrivateRoutes !== false,
+    productTitleTemplate: sanitizeStr(raw.productTitleTemplate, 180) || defaults.productTitleTemplate,
+    productDescriptionTemplate: sanitizeStr(raw.productDescriptionTemplate, 320) || defaults.productDescriptionTemplate,
+    lotteryTitleTemplate: sanitizeStr(raw.lotteryTitleTemplate, 180) || defaults.lotteryTitleTemplate,
+    lotteryDescriptionTemplate: sanitizeStr(raw.lotteryDescriptionTemplate, 320) || defaults.lotteryDescriptionTemplate,
+    pageOverrides: mergedOverrides,
+    updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : defaults.updatedAt
+  };
+}
+function resolveRequestOrigin(req, seo) {
+  if (seo?.canonicalBaseUrl) {
+    const clean = normalizeCanonicalBaseUrl(seo.canonicalBaseUrl);
+    if (clean) return clean;
+  }
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  const forwardedHost = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim();
+  const hostHeader = forwardedHost || String(req.get("host") || "").trim();
+  if (hostHeader) {
+    const proto = forwardedProto === "https" || forwardedProto === "http" ? forwardedProto : req.secure || /aistudio|run\.app|vercel|netlify/i.test(hostHeader) ? "https" : req.protocol || "http";
+    return `${proto}://${hostHeader}`.replace(/\/+$/, "");
+  }
+  const envUrl = normalizeCanonicalBaseUrl(process.env.APP_URL);
+  if (envUrl) return envUrl;
+  return "http://localhost:3000";
+}
+function toAbsoluteSeoUrl(origin, urlOrPath) {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  const clean = (urlOrPath || "").trim();
+  if (!clean || clean.startsWith("data:")) {
+    return `${cleanOrigin}${DEFAULT_OG_COVER_PATH}`;
+  }
+  if (/^https?:\/\//i.test(clean)) {
+    return clean;
+  }
+  return `${cleanOrigin}${clean.startsWith("/") ? clean : `/${clean}`}`;
+}
+function getShopCategoryLabelForSeo(category) {
+  switch (category) {
+    case "physical":
+      return "Physical Product";
+    case "smm":
+      return "SMM Service";
+    case "cyber_pack":
+      return "Cyber Pack";
+    case "on_demand":
+      return "On-Demand";
+    case "digital":
+    default:
+      return "Digital Product";
+  }
+}
+function resolveServerShopProductImagePath(item, fallbackCoverPath = DEFAULT_OG_COVER_PATH) {
+  if (item.customImageUrl && !item.customImageUrl.startsWith("data:")) {
+    const normalized = normalizeSeoImageField(item.customImageUrl);
+    if (normalized) return normalized;
+  }
+  if (item.imageKey && SHOP_IMAGE_KEY_MAP[item.imageKey]) {
+    return SHOP_IMAGE_KEY_MAP[item.imageKey];
+  }
+  if (SHOP_PRODUCT_ID_MAP[item.id]) {
+    return SHOP_PRODUCT_ID_MAP[item.id];
+  }
+  if (item.category === "cyber_pack") return SHOP_IMAGE_KEY_MAP.cyber_freefire;
+  if (item.category === "physical") return SHOP_IMAGE_KEY_MAP.physical;
+  if (item.category === "smm") return SHOP_IMAGE_KEY_MAP.smm;
+  if (item.category === "on_demand") return SHOP_IMAGE_KEY_MAP.digital;
+  if (item.kind === "ticket_entry") {
+    return item.spinsGranted > 0 ? SHOP_IMAGE_KEY_MAP.ticket_mega : SHOP_IMAGE_KEY_MAP.ticket_fast;
+  }
+  if (item.kind === "spin_pack") {
+    return item.spinsGranted > 1 ? SHOP_IMAGE_KEY_MAP.spin_bundle : SHOP_IMAGE_KEY_MAP.spin_single;
+  }
+  return SHOP_IMAGE_KEY_MAP.digital || fallbackCoverPath;
+}
+function interpolateTemplate(template, vars) {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_m, key) => vars[key] ?? "");
+}
+function trimSeoDescription(text, maxLen = 165) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}\u2026`;
+}
+function resolveSeoForRequest(rawUrl, reqOrOrigin, db, overrideConfig) {
+  const seo = overrideConfig || normalizeSeoConfig(db.settings?.seoConfig, db.settings?.siteName, db.settings?.siteTagline);
+  const origin = typeof reqOrOrigin === "string" ? normalizeCanonicalBaseUrl(reqOrOrigin) || "http://localhost:3000" : resolveRequestOrigin(reqOrOrigin, seo);
+  const siteName = seo.siteName || db.settings?.siteName || "Lottery Winner";
+  const currencySymbol = db.settings?.currencySymbol || "\u09F3";
+  const currencyCode = db.settings?.checkoutBrand?.currencyCode || "BDT";
+  const rawPathAndQuery = (rawUrl || "/").trim();
+  const [rawPathname, rawSearch = ""] = rawPathAndQuery.split("?");
+  const pathname = rawPathname || "/";
+  const defaultOgPath = seo.ogImageUrl || normalizeSeoImageField(db.settings?.checkoutBrand?.logoUrl) || DEFAULT_OG_COVER_PATH;
+  const orgLogoUrl = toAbsoluteSeoUrl(
+    origin,
+    seo.orgLogoUrl || normalizeSeoImageField(db.settings?.checkoutBrand?.logoUrl) || DEFAULT_ORG_LOGO_PATH
+  );
+  const baseOrganizationJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: siteName,
+    url: origin,
+    logo: orgLogoUrl
+  };
+  const baseWebsiteJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: siteName,
+    url: origin,
+    potentialAction: {
+      "@type": "SearchAction",
+      target: `${origin}/shop?q={search_term_string}`,
+      "query-input": "required name=search_term_string"
+    }
+  };
+  if (/^\/(?:admin|agent|wallet|profile|my-lottery|support\/rep|install)(?:\/|$)/i.test(pathname)) {
+    const label = pathname.startsWith("/admin") ? "Admin Console" : pathname.startsWith("/agent") ? "Agent Portal" : pathname.startsWith("/wallet") ? "Wallet & Payments" : pathname.startsWith("/install") ? "Platform Installer" : "Member Account";
+    return {
+      path: pathname,
+      routeKind: "private",
+      title: `${label}${seo.titleSeparator}${siteName}`,
+      description: seo.defaultDescription,
+      keywords: seo.defaultKeywords,
+      author: seo.author,
+      robots: seo.disallowPrivateRoutes ? "noindex, nofollow" : seo.robotsDefault,
+      canonicalUrl: `${origin}${pathname}`,
+      siteName,
+      locale: seo.locale,
+      themeColor: seo.themeColor,
+      ogType: "website",
+      ogImageUrl: toAbsoluteSeoUrl(origin, defaultOgPath),
+      ogImageAlt: seo.ogImageAlt,
+      twitterCard: seo.twitterCard,
+      twitterHandle: seo.twitterHandle,
+      facebookAppId: seo.facebookAppId,
+      googleSiteVerification: seo.googleSiteVerification,
+      bingSiteVerification: seo.bingSiteVerification,
+      yandexVerification: seo.yandexVerification,
+      jsonLdBlocks: []
+    };
+  }
+  const searchParams = new URLSearchParams(rawSearch);
+  const matchShopProd = pathname.match(/^\/(?:shop-panel|shop)\/(?:product|item)\/([^/?#]+)/i);
+  const matchShopSlug = !matchShopProd && !/^\/(?:shop-panel|shop)\/(?:cart|checkout)(?:\/|$)/i.test(pathname) ? pathname.match(/^\/(?:shop-panel|shop)\/([^/?#]+)/i) : null;
+  const queryProductId = /^\/(?:shop-panel|shop)(?:\/|$)/i.test(pathname) ? searchParams.get("product") : null;
+  const targetProductKey = matchShopProd ? decodeURIComponent(matchShopProd[1]) : matchShopSlug ? decodeURIComponent(matchShopSlug[1]) : queryProductId?.trim() || "";
+  if (targetProductKey) {
+    const product = (db.shopItems || []).find(
+      (item) => item.id === targetProductKey || item.id.toLowerCase() === targetProductKey.toLowerCase()
+    );
+    if (product) {
+      const catLabel = getShopCategoryLabelForSeo(product.category);
+      const priceText = String(product.price);
+      const vars = {
+        name: product.title,
+        category: catLabel,
+        price: priceText,
+        currency: currencySymbol,
+        siteName
+      };
+      const title2 = interpolateTemplate(seo.productTitleTemplate, vars).trim() || `${product.title} \u2014 ${currencySymbol}${priceText}${seo.titleSeparator}${siteName}`;
+      const rawDesc = product.description && product.description.trim().length >= 30 ? `${product.description.trim()} (${currencySymbol}${priceText} \xB7 ${catLabel})` : interpolateTemplate(seo.productDescriptionTemplate, vars);
+      const description2 = trimSeoDescription(rawDesc, 165);
+      const imagePath = resolveServerShopProductImagePath(product, defaultOgPath);
+      const ogImageUrl2 = toAbsoluteSeoUrl(origin, imagePath);
+      const canonicalUrl2 = `${origin}/shop/product/${encodeURIComponent(product.id)}`;
+      const isProductActive = product.isActive !== false;
+      const inStock = isProductActive && (product.stock === null || product.stock === void 0 || product.stock > 0);
+      const jsonLdBlocks2 = seo.enableJsonLd ? [
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          name: product.title,
+          description: description2,
+          image: [ogImageUrl2],
+          sku: product.id,
+          category: catLabel,
+          brand: {
+            "@type": "Brand",
+            name: siteName
+          },
+          offers: {
+            "@type": "Offer",
+            url: canonicalUrl2,
+            priceCurrency: currencyCode,
+            price: String(product.price),
+            availability: inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+            seller: {
+              "@type": "Organization",
+              name: siteName
+            }
+          }
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "Home", item: `${origin}/` },
+            { "@type": "ListItem", position: 2, name: "Shop", item: `${origin}/shop` },
+            { "@type": "ListItem", position: 3, name: product.title, item: canonicalUrl2 }
+          ]
+        }
+      ] : [];
+      return {
+        path: `/shop/product/${product.id}`,
+        routeKind: "product",
+        title: title2,
+        description: description2,
+        keywords: `${product.title}, ${catLabel}, ${seo.defaultKeywords}`,
+        author: seo.author,
+        robots: isProductActive ? seo.robotsDefault : "noindex, follow",
+        canonicalUrl: canonicalUrl2,
+        siteName,
+        locale: seo.locale,
+        themeColor: seo.themeColor,
+        ogType: "product",
+        ogImageUrl: ogImageUrl2,
+        ogImageAlt: `${product.title} \u2014 ${currencySymbol}${priceText}`,
+        twitterCard: "summary_large_image",
+        twitterHandle: seo.twitterHandle,
+        facebookAppId: seo.facebookAppId,
+        googleSiteVerification: seo.googleSiteVerification,
+        bingSiteVerification: seo.bingSiteVerification,
+        yandexVerification: seo.yandexVerification,
+        priceAmount: product.price,
+        priceCurrency: currencyCode,
+        availability: inStock ? "instock" : "oos",
+        jsonLdBlocks: jsonLdBlocks2
+      };
+    }
+  }
+  const matchLottery = pathname.match(/^\/(?:lottery|campaign)\/([^/?#]+)/i);
+  if (matchLottery) {
+    const slugOrId = decodeURIComponent(matchLottery[1]).toLowerCase();
+    const campaign = (db.lotteries || []).find(
+      (l) => l.slug.toLowerCase() === slugOrId || l.id.toLowerCase() === slugOrId
+    );
+    if (campaign) {
+      const vars = {
+        name: campaign.name,
+        prize: String(campaign.prizeAmount),
+        fee: String(campaign.entryFee),
+        currency: currencySymbol,
+        status: campaign.status,
+        siteName
+      };
+      const title2 = interpolateTemplate(seo.lotteryTitleTemplate, vars).trim() || `${campaign.name}${seo.titleSeparator}${siteName}`;
+      const rawDesc = campaign.details && campaign.details.trim().length >= 30 ? `${campaign.details.trim()} \xB7 Entry ${currencySymbol}${campaign.entryFee} \xB7 Prize ${currencySymbol}${campaign.prizeAmount}` : interpolateTemplate(seo.lotteryDescriptionTemplate, vars);
+      const description2 = trimSeoDescription(rawDesc, 165);
+      const popupImg = normalizeSeoImageField(db.settings?.popupEvent?.imageUrl);
+      const campaignImgPath = popupImg || defaultOgPath;
+      const ogImageUrl2 = toAbsoluteSeoUrl(origin, campaignImgPath);
+      const canonicalUrl2 = `${origin}/lottery/${encodeURIComponent(campaign.slug)}`;
+      const jsonLdBlocks2 = seo.enableJsonLd ? [
+        {
+          "@context": "https://schema.org",
+          "@type": "Event",
+          name: campaign.name,
+          description: description2,
+          startDate: campaign.startAt,
+          endDate: campaign.endAt,
+          eventStatus: campaign.status === "refunded" ? "https://schema.org/EventCancelled" : "https://schema.org/EventScheduled",
+          image: [ogImageUrl2],
+          organizer: {
+            "@type": "Organization",
+            name: siteName,
+            url: origin
+          },
+          offers: {
+            "@type": "Offer",
+            url: canonicalUrl2,
+            price: String(campaign.entryFee),
+            priceCurrency: currencyCode,
+            availability: campaign.status === "active" ? "https://schema.org/InStock" : "https://schema.org/SoldOut"
+          }
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "Home", item: `${origin}/` },
+            { "@type": "ListItem", position: 2, name: campaign.name, item: canonicalUrl2 }
+          ]
+        }
+      ] : [];
+      return {
+        path: `/lottery/${campaign.slug}`,
+        routeKind: "lottery",
+        title: title2,
+        description: description2,
+        keywords: `${campaign.name}, ${campaign.category}, ${seo.defaultKeywords}`,
+        author: seo.author,
+        robots: seo.robotsDefault,
+        canonicalUrl: canonicalUrl2,
+        siteName,
+        locale: seo.locale,
+        themeColor: seo.themeColor,
+        ogType: "website",
+        ogImageUrl: ogImageUrl2,
+        ogImageAlt: `${campaign.name} \u2014 Win ${currencySymbol}${campaign.prizeAmount}`,
+        twitterCard: "summary_large_image",
+        twitterHandle: seo.twitterHandle,
+        facebookAppId: seo.facebookAppId,
+        googleSiteVerification: seo.googleSiteVerification,
+        bingSiteVerification: seo.bingSiteVerification,
+        yandexVerification: seo.yandexVerification,
+        jsonLdBlocks: jsonLdBlocks2
+      };
+    }
+  }
+  let pageKey = "home";
+  let canonicalPath = "/";
+  if (/^\/(?:shop-panel|shop)(?:\/|$)/i.test(pathname)) {
+    pageKey = "shop";
+    canonicalPath = "/shop";
+  } else if (/^\/(?:referrals|profile\/referrals)(?:\/|$)/i.test(pathname)) {
+    pageKey = "referrals";
+    canonicalPath = "/referrals";
+  } else if (/^\/lucky-wheel(?:\/|$)/i.test(pathname)) {
+    pageKey = "lucky_wheel";
+    canonicalPath = "/lucky-wheel";
+  } else if (/^\/daily-task(?:\/|$)/i.test(pathname)) {
+    pageKey = "daily_task";
+    canonicalPath = "/daily-task";
+  } else if (/^\/chat(?:\/|$)/i.test(pathname)) {
+    pageKey = "chat";
+    canonicalPath = "/chat";
+  }
+  const ov = seo.pageOverrides[pageKey];
+  const title = ov?.title?.trim() || seo.defaultTitle;
+  const description = trimSeoDescription(ov?.description?.trim() || seo.defaultDescription, 175);
+  const keywords = ov?.keywords?.trim() || seo.defaultKeywords;
+  const pageOgPath = ov?.ogImageUrl || (pageKey === "shop" ? SHOP_IMAGE_KEY_MAP.digital : defaultOgPath) || defaultOgPath;
+  const ogImageUrl = toAbsoluteSeoUrl(origin, pageOgPath);
+  const canonicalUrl = `${origin}${canonicalPath}`;
+  const robots = ov?.robots || seo.robotsDefault;
+  const jsonLdBlocks = [];
+  if (seo.enableJsonLd) {
+    jsonLdBlocks.push(baseOrganizationJsonLd, baseWebsiteJsonLd);
+    if (pageKey === "shop") {
+      const topProducts = (db.shopItems || []).filter((item) => item.isActive !== false).slice(0, 8).map((item, idx) => ({
+        "@type": "ListItem",
+        position: idx + 1,
+        url: `${origin}/shop/product/${encodeURIComponent(item.id)}`,
+        name: item.title
+      }));
+      jsonLdBlocks.push({
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        name: title,
+        description,
+        url: canonicalUrl,
+        mainEntity: {
+          "@type": "ItemList",
+          itemListElement: topProducts
+        }
+      });
+    }
+  }
+  return {
+    path: canonicalPath,
+    routeKind: pageKey,
+    title,
+    description,
+    keywords,
+    author: seo.author,
+    robots,
+    canonicalUrl,
+    siteName,
+    locale: seo.locale,
+    themeColor: seo.themeColor,
+    ogType: "website",
+    ogImageUrl,
+    ogImageAlt: seo.ogImageAlt || title,
+    twitterCard: seo.twitterCard,
+    twitterHandle: seo.twitterHandle,
+    facebookAppId: seo.facebookAppId,
+    googleSiteVerification: seo.googleSiteVerification,
+    bingSiteVerification: seo.bingSiteVerification,
+    yandexVerification: seo.yandexVerification,
+    jsonLdBlocks
+  };
+}
+function escapeHtmlAttr(value) {
+  return String(value || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function escapeHtmlText(value) {
+  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function safeJsonLdStringify(data) {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+function buildSeoHeadTags(meta) {
+  const lines = [
+    `<title>${escapeHtmlText(meta.title)}</title>`,
+    `<meta name="description" content="${escapeHtmlAttr(meta.description)}" />`
+  ];
+  if (meta.keywords) {
+    lines.push(`<meta name="keywords" content="${escapeHtmlAttr(meta.keywords)}" />`);
+  }
+  if (meta.author) {
+    lines.push(`<meta name="author" content="${escapeHtmlAttr(meta.author)}" />`);
+  }
+  lines.push(`<meta name="robots" content="${escapeHtmlAttr(meta.robots)}" />`);
+  lines.push(`<link rel="canonical" href="${escapeHtmlAttr(meta.canonicalUrl)}" />`);
+  if (meta.googleSiteVerification) {
+    lines.push(
+      `<meta name="google-site-verification" content="${escapeHtmlAttr(meta.googleSiteVerification)}" />`
+    );
+  }
+  if (meta.bingSiteVerification) {
+    lines.push(`<meta name="msvalidate.01" content="${escapeHtmlAttr(meta.bingSiteVerification)}" />`);
+  }
+  if (meta.yandexVerification) {
+    lines.push(`<meta name="yandex-verification" content="${escapeHtmlAttr(meta.yandexVerification)}" />`);
+  }
+  lines.push(`<meta property="og:site_name" content="${escapeHtmlAttr(meta.siteName)}" />`);
+  lines.push(`<meta property="og:locale" content="${escapeHtmlAttr(meta.locale)}" />`);
+  lines.push(`<meta property="og:type" content="${escapeHtmlAttr(meta.ogType)}" />`);
+  lines.push(`<meta property="og:url" content="${escapeHtmlAttr(meta.canonicalUrl)}" />`);
+  lines.push(`<meta property="og:title" content="${escapeHtmlAttr(meta.title)}" />`);
+  lines.push(`<meta property="og:description" content="${escapeHtmlAttr(meta.description)}" />`);
+  lines.push(`<meta property="og:image" content="${escapeHtmlAttr(meta.ogImageUrl)}" />`);
+  lines.push(`<meta property="og:image:secure_url" content="${escapeHtmlAttr(meta.ogImageUrl)}" />`);
+  lines.push(`<meta property="og:image:width" content="1200" />`);
+  lines.push(`<meta property="og:image:height" content="630" />`);
+  lines.push(`<meta property="og:image:alt" content="${escapeHtmlAttr(meta.ogImageAlt)}" />`);
+  if (meta.facebookAppId) {
+    lines.push(`<meta property="fb:app_id" content="${escapeHtmlAttr(meta.facebookAppId)}" />`);
+  }
+  if (meta.ogType === "product" && typeof meta.priceAmount === "number") {
+    lines.push(`<meta property="product:price:amount" content="${escapeHtmlAttr(String(meta.priceAmount))}" />`);
+    lines.push(
+      `<meta property="product:price:currency" content="${escapeHtmlAttr(meta.priceCurrency || "BDT")}" />`
+    );
+    if (meta.availability) {
+      lines.push(`<meta property="product:availability" content="${escapeHtmlAttr(meta.availability)}" />`);
+    }
+  }
+  lines.push(`<meta name="twitter:card" content="${escapeHtmlAttr(meta.twitterCard)}" />`);
+  lines.push(`<meta name="twitter:title" content="${escapeHtmlAttr(meta.title)}" />`);
+  lines.push(`<meta name="twitter:description" content="${escapeHtmlAttr(meta.description)}" />`);
+  lines.push(`<meta name="twitter:image" content="${escapeHtmlAttr(meta.ogImageUrl)}" />`);
+  lines.push(`<meta name="twitter:image:alt" content="${escapeHtmlAttr(meta.ogImageAlt)}" />`);
+  if (meta.twitterHandle) {
+    const handle = meta.twitterHandle.startsWith("@") ? meta.twitterHandle : `@${meta.twitterHandle}`;
+    lines.push(`<meta name="twitter:site" content="${escapeHtmlAttr(handle)}" />`);
+  }
+  if (meta.jsonLdBlocks.length > 0) {
+    const payload = meta.jsonLdBlocks.length === 1 ? meta.jsonLdBlocks[0] : meta.jsonLdBlocks;
+    lines.push(
+      `<script id="lw-seo-jsonld" type="application/ld+json">${safeJsonLdStringify(payload)}</script>`
+    );
+  }
+  return lines.join("\n    ");
+}
+function injectSeoIntoHtml(html, meta) {
+  let cleaned = html.replace(/<title\b[^>]*>[\s\S]*?<\/title>\s*/gi, "").replace(
+    /<meta\b[^>]*\b(?:name|property)\s*=\s*["'](?:description|keywords|author|robots|google-site-verification|msvalidate\.01|yandex-verification|og:[^"']+|twitter:[^"']+|product:[^"']+|fb:app_id)["'][^>]*\/?>\s*/gi,
+    ""
+  ).replace(/<link\b[^>]*\brel\s*=\s*["']canonical["'][^>]*\/?>\s*/gi, "").replace(/<script\b[^>]*id\s*=\s*["']lw-seo-jsonld["'][^>]*>[\s\S]*?<\/script>\s*/gi, "");
+  const seoBlock = buildSeoHeadTags(meta);
+  if (/<head\b[^>]*>/i.test(cleaned)) {
+    cleaned = cleaned.replace(/<head\b([^>]*)>/i, `<head$1>
+    ${seoBlock}`);
+  } else if (/<\/head>/i.test(cleaned)) {
+    cleaned = cleaned.replace(/<\/head>/i, `    ${seoBlock}
+  </head>`);
+  }
+  return cleaned;
+}
+function escapeXml(value) {
+  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function buildRobotsTxt(origin, seo) {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  if (!seo.enableRobotsTxt) {
+    return `User-agent: *
+Allow: /
+`;
+  }
+  const lines = [
+    `User-agent: *`,
+    `Allow: /`,
+    `Allow: /shop`,
+    `Allow: /shop/product/`,
+    `Allow: /lottery/`
+  ];
+  if (seo.disallowPrivateRoutes) {
+    lines.push(
+      `Disallow: /admin`,
+      `Disallow: /agent`,
+      `Disallow: /wallet`,
+      `Disallow: /profile`,
+      `Disallow: /install`,
+      `Disallow: /api/`
+    );
+  }
+  if (seo.enableSitemap) {
+    lines.push(``, `Sitemap: ${cleanOrigin}/sitemap.xml`);
+  }
+  return `${lines.join("\n")}
+`;
+}
+function buildSitemapXml(origin, db, seo) {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const entries = [
+    {
+      loc: `${cleanOrigin}/`,
+      lastmod: seo.updatedAt || nowIso,
+      changefreq: "daily",
+      priority: "1.0",
+      imageLoc: toAbsoluteSeoUrl(cleanOrigin, seo.ogImageUrl || DEFAULT_OG_COVER_PATH),
+      imageTitle: seo.siteName || "Lottery Winner"
+    },
+    {
+      loc: `${cleanOrigin}/shop`,
+      lastmod: seo.updatedAt || nowIso,
+      changefreq: "daily",
+      priority: "0.9"
+    },
+    {
+      loc: `${cleanOrigin}/referrals`,
+      lastmod: seo.updatedAt || nowIso,
+      changefreq: "weekly",
+      priority: "0.7"
+    },
+    {
+      loc: `${cleanOrigin}/lucky-wheel`,
+      lastmod: seo.updatedAt || nowIso,
+      changefreq: "weekly",
+      priority: "0.7"
+    },
+    {
+      loc: `${cleanOrigin}/daily-task`,
+      lastmod: seo.updatedAt || nowIso,
+      changefreq: "daily",
+      priority: "0.8"
+    },
+    {
+      loc: `${cleanOrigin}/chat`,
+      lastmod: seo.updatedAt || nowIso,
+      changefreq: "daily",
+      priority: "0.6"
+    }
+  ];
+  for (const item of db.shopItems || []) {
+    if (item.isActive === false) continue;
+    const imgPath = resolveServerShopProductImagePath(item, seo.ogImageUrl || DEFAULT_OG_COVER_PATH);
+    entries.push({
+      loc: `${cleanOrigin}/shop/product/${encodeURIComponent(item.id)}`,
+      lastmod: item.updatedAt || item.submittedAt || nowIso,
+      changefreq: "daily",
+      priority: "0.85",
+      imageLoc: toAbsoluteSeoUrl(cleanOrigin, imgPath),
+      imageTitle: item.title
+    });
+  }
+  for (const lot of db.lotteries || []) {
+    entries.push({
+      loc: `${cleanOrigin}/lottery/${encodeURIComponent(lot.slug)}`,
+      lastmod: lot.updatedAt || lot.createdAt || nowIso,
+      changefreq: lot.status === "active" ? "hourly" : "weekly",
+      priority: lot.status === "active" ? "0.9" : "0.5"
+    });
+  }
+  const body = entries.map((entry) => {
+    const imgTag = entry.imageLoc ? `
+    <image:image>
+      <image:loc>${escapeXml(entry.imageLoc)}</image:loc>${entry.imageTitle ? `
+      <image:title>${escapeXml(entry.imageTitle)}</image:title>` : ""}
+    </image:image>` : "";
+    return `  <url>
+    <loc>${escapeXml(entry.loc)}</loc>
+    <lastmod>${escapeXml(
+      entry.lastmod
+    )}</lastmod>
+    <changefreq>${escapeXml(entry.changefreq)}</changefreq>
+    <priority>${escapeXml(
+      entry.priority
+    )}</priority>${imgTag}
+  </url>`;
+  }).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${body}
+</urlset>
+`;
+}
+function computeSeoAudit(seo, db, origin) {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  const activeProducts = (db.shopItems || []).filter((i) => i.isActive !== false).length;
+  const lotteriesCount = (db.lotteries || []).length;
+  const checks = [
+    {
+      id: "og_image",
+      label: "Social Share Cover Photo (OG & Twitter Image)",
+      status: Boolean(seo.ogImageUrl && !seo.ogImageUrl.startsWith("data:")) ? "pass" : "warn",
+      detail: seo.ogImageUrl ? `Active share cover: ${seo.ogImageUrl}` : "Upload a 1200\xD7630 share photo so WhatsApp/Facebook/Telegram previews look crisp.",
+      weight: 20
+    },
+    {
+      id: "title_len",
+      label: "Default Title Tag Optimization (30\u201370 chars)",
+      status: seo.defaultTitle.trim().length >= 25 && seo.defaultTitle.trim().length <= 80 ? "pass" : "warn",
+      detail: `Current length: ${seo.defaultTitle.trim().length} characters`,
+      weight: 15
+    },
+    {
+      id: "desc_len",
+      label: "Meta Description Optimization (80\u2013165 chars)",
+      status: seo.defaultDescription.trim().length >= 70 && seo.defaultDescription.trim().length <= 180 ? "pass" : "warn",
+      detail: `Current length: ${seo.defaultDescription.trim().length} characters`,
+      weight: 15
+    },
+    {
+      id: "keywords",
+      label: "Target Ranking Keywords Configured",
+      status: seo.defaultKeywords.split(",").filter((k) => k.trim()).length >= 4 ? "pass" : "warn",
+      detail: `${seo.defaultKeywords.split(",").filter((k) => k.trim()).length} keyword phrases configured`,
+      weight: 10
+    },
+    {
+      id: "jsonld",
+      label: "Schema.org Structured Data (Rich Snippets)",
+      status: seo.enableJsonLd ? "pass" : "warn",
+      detail: seo.enableJsonLd ? "Organization, WebSite, Product Offers, Events & Breadcrumbs enabled" : "Enable JSON-LD for Google Rich Results.",
+      weight: 15
+    },
+    {
+      id: "sitemap_robots",
+      label: "XML Sitemap & Robots.txt Crawling",
+      status: seo.enableSitemap && seo.enableRobotsTxt ? "pass" : "warn",
+      detail: `${activeProducts} products + ${lotteriesCount} campaigns indexed automatically`,
+      weight: 15
+    },
+    {
+      id: "canonical_url",
+      label: "Production Canonical Domain Lock",
+      status: Boolean(seo.canonicalBaseUrl) ? "pass" : "warn",
+      detail: seo.canonicalBaseUrl ? `Canonical base locked to ${seo.canonicalBaseUrl}` : `Auto-detecting from Host (${cleanOrigin}). Set your primary https:// domain for strict canonicalization.`,
+      weight: 5
+    },
+    {
+      id: "search_console",
+      label: "Google / Bing Search Console Verification",
+      status: Boolean(seo.googleSiteVerification || seo.bingSiteVerification) ? "pass" : "warn",
+      detail: seo.googleSiteVerification ? "Google Site Verification meta tag active" : "Optional: Add your Google Search Console verification code to verify ownership.",
+      weight: 5
+    }
+  ];
+  const score = checks.reduce((sum, ch) => sum + (ch.status === "pass" ? ch.weight : 0), 0);
+  return {
+    score,
+    checks,
+    indexedProductsCount: activeProducts,
+    indexedLotteriesCount: lotteriesCount,
+    sitemapUrl: `${cleanOrigin}/sitemap.xml`,
+    robotsUrl: `${cleanOrigin}/robots.txt`
+  };
 }
 
 // server/db.ts
@@ -1745,6 +2921,25 @@ function createSeedDatabase() {
       currencyCode: "BDT",
       footerNote: "Secured Instant Checkout",
       updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    seoConfig: createDefaultSeoConfig(
+      "Lottery Winner",
+      "Audited Multi-Tier Lottery & MFS Wallet Platform"
+    ),
+    notificationFlags: {
+      notificationsEnabled: true,
+      agentDepositNotifications: true,
+      lotteryResultsNotifications: true,
+      depositApprovedNotifications: true,
+      shopOrderNotifications: true,
+      withdrawalApprovedNotifications: true,
+      nativePushBarAlerts: true,
+      pushLogoUrl: null,
+      messagePushNotifications: true,
+      messagePushUser: true,
+      messagePushAdmin: true,
+      messagePushAgent: true,
+      messagePushRepresentative: true
     }
   };
   const auditLogs = [
@@ -3341,6 +4536,11 @@ function loadDbFromDisk() {
         cancelLabel: typeof parsed.settings.popupEvent.cancelLabel === "string" && parsed.settings.popupEvent.cancelLabel.trim() ? parsed.settings.popupEvent.cancelLabel : "Cancel"
       };
     }
+    parsed.settings.seoConfig = normalizeSeoConfig(
+      parsed.settings.seoConfig,
+      parsed.settings.siteName,
+      parsed.settings.siteTagline
+    );
     if (!parsed.security || typeof parsed.security !== "object") {
       parsed.security = createDefaultSecurityRoom();
     } else {
@@ -3599,6 +4799,8 @@ function toPublicUser(user) {
     pinLockEnabled: Boolean(user.pinLockEnabled),
     registeredIp: user.registeredIp ?? null,
     lastLoginIp: user.lastLoginIp ?? null,
+    lastLoginAt: user.lastLoginAt ?? null,
+    lastLoginUserAgent: user.lastLoginUserAgent ?? null,
     deviceFingerprint: user.deviceFingerprint ?? null,
     registrationMethod: user.registrationMethod || "standard",
     suspendedReason: user.suspendedReason ?? null,
@@ -3826,6 +5028,30 @@ function emitSupportToRepresentative(representativeId, event, payload) {
   for (const ws of supportSockets) {
     if (ws.readyState !== import_ws2.WebSocket.OPEN) continue;
     if (ws.actorType === "admin" || ws.actorType === "representative" && ws.actorId === representativeId) {
+      sendJson(ws, event, payload);
+    }
+  }
+}
+function emitSupportToExactRepresentative(representativeId, event, payload) {
+  for (const ws of supportSockets) {
+    if (ws.readyState !== import_ws2.WebSocket.OPEN) continue;
+    if (ws.actorType === "representative" && ws.actorId === representativeId) {
+      sendJson(ws, event, payload);
+    }
+  }
+}
+function emitSupportToAllRepresentatives(event, payload) {
+  for (const ws of supportSockets) {
+    if (ws.readyState !== import_ws2.WebSocket.OPEN) continue;
+    if (ws.actorType === "representative") {
+      sendJson(ws, event, payload);
+    }
+  }
+}
+function emitSupportToCustomer(chatId, event, payload) {
+  for (const ws of supportSockets) {
+    if (ws.readyState !== import_ws2.WebSocket.OPEN) continue;
+    if (ws.actorType === "customer" && ws.authorizedChatIds?.has(chatId)) {
       sendJson(ws, event, payload);
     }
   }
@@ -4077,6 +5303,167 @@ var import_net = __toESM(require("net"), 1);
 var import_os = __toESM(require("os"), 1);
 var import_path5 = __toESM(require("path"), 1);
 var import_express3 = __toESM(require("express"), 1);
+
+// server/services/messagePushService.ts
+function isMessagePushAllowedForRole(db, role) {
+  const nf = db.settings?.notificationFlags;
+  if (!nf) return true;
+  if (nf.notificationsEnabled === false) return false;
+  if (nf.messagePushNotifications === false) return false;
+  switch (role) {
+    case "user":
+      return nf.messagePushUser !== false;
+    case "admin":
+      return nf.messagePushAdmin !== false;
+    case "agent":
+      return nf.messagePushAgent !== false;
+    case "representative":
+      return nf.messagePushRepresentative !== false;
+    default:
+      return true;
+  }
+}
+function classifyUserPushRole(userRole) {
+  if (userRole === "admin" || userRole === "moderator") return "admin";
+  if (userRole === "agent" || userRole === "sub_agent") return "agent";
+  return "user";
+}
+function dispatchMessagePushToUsers(options) {
+  const db = getDbSnapshot();
+  const senderId = options.senderId || null;
+  const uniqueIds = Array.from(new Set(options.recipientUserIds.filter(Boolean))).filter(
+    (id) => !senderId || id !== senderId
+  );
+  if (uniqueIds.length === 0) return;
+  const userById = new Map(db.users.map((u) => [u.id, u]));
+  const buckets = {
+    user: [],
+    admin: [],
+    agent: []
+  };
+  for (const uid of uniqueIds) {
+    const u = userById.get(uid);
+    if (!u || u.status !== "active") continue;
+    const roleGroup = classifyUserPushRole(u.role);
+    buckets[roleGroup].push(u.id);
+  }
+  for (const roleGroup of ["user", "admin", "agent"]) {
+    const targetIds = buckets[roleGroup];
+    if (targetIds.length === 0) continue;
+    if (!isMessagePushAllowedForRole(db, roleGroup)) continue;
+    sendChatEventToUsers(targetIds, "notification:new", {
+      id: options.tag,
+      title: options.title,
+      message: options.message,
+      type: "info",
+      url: options.urlByRole?.[roleGroup] || options.defaultUrl || "/",
+      tag: options.tag,
+      targetRole: roleGroup,
+      category: options.category || "direct_message",
+      senderName: options.senderName,
+      channel: options.channel
+    });
+  }
+}
+function dispatchMessagePushToAdmins(options) {
+  const db = getDbSnapshot();
+  if (!isMessagePushAllowedForRole(db, "admin")) return;
+  const excluded = /* @__PURE__ */ new Set([
+    ...options.senderId ? [options.senderId] : [],
+    ...options.excludeUserIds || []
+  ]);
+  const adminIds = db.users.filter(
+    (u) => u.status === "active" && (u.role === "admin" || u.role === "moderator") && !excluded.has(u.id)
+  ).map((u) => u.id);
+  if (adminIds.length === 0) return;
+  sendChatEventToUsers(adminIds, "notification:new", {
+    id: options.tag,
+    title: options.title,
+    message: options.message,
+    type: "info",
+    url: options.url || "/admin",
+    tag: options.tag,
+    targetRole: "admin",
+    category: options.category || "direct_message",
+    senderName: options.senderName
+  });
+}
+function dispatchMessagePushToCommunity(options) {
+  const db = getDbSnapshot();
+  const eligibleIds = db.users.filter((u) => {
+    if (u.status !== "active" || u.id === options.senderId) return false;
+    if (options.channel === "agents") {
+      return u.role === "agent" || u.role === "sub_agent" || u.role === "admin" || u.role === "moderator";
+    }
+    return true;
+  }).map((u) => u.id);
+  if (eligibleIds.length === 0) return;
+  const channelTitle = options.channel === "agents" ? "Agent Lounge" : options.channel === "winners" ? "Winners Circle" : "Community Chat";
+  dispatchMessagePushToUsers({
+    senderId: options.senderId,
+    recipientUserIds: eligibleIds,
+    title: `${channelTitle} \xB7 ${options.senderName}`,
+    message: options.message.slice(0, 140),
+    tag: `msg_comm_${options.msgId}`,
+    defaultUrl: "/chat/community",
+    category: "community_message",
+    senderName: options.senderName,
+    channel: options.channel
+  });
+}
+function dispatchMessagePushToRepresentative(options) {
+  const db = getDbSnapshot();
+  if (!isMessagePushAllowedForRole(db, "representative")) return;
+  emitSupportToExactRepresentative(options.representativeId, "support:message_push", {
+    id: options.msgId,
+    chatId: options.chatId,
+    ticketCode: options.ticketCode || null,
+    title: options.title,
+    message: options.message.slice(0, 160),
+    tag: `rep_msg_${options.msgId}`,
+    url: "/support/rep",
+    targetRole: "representative",
+    category: "support_message"
+  });
+}
+function dispatchMessagePushToAllRepresentatives(options) {
+  const db = getDbSnapshot();
+  if (db.settings?.notificationFlags?.notificationsEnabled === false) return;
+  emitSupportToAllRepresentatives("support:broadcast_push", {
+    id: options.tag,
+    title: options.title,
+    message: options.message,
+    tag: options.tag,
+    url: options.url || "/support/rep",
+    targetRole: "representative"
+  });
+}
+function dispatchMessagePushToSupportCustomer(options) {
+  const db = getDbSnapshot();
+  if (!isMessagePushAllowedForRole(db, "user")) return;
+  const tag = `support_msg_${options.msgId}`;
+  const preview = options.message.slice(0, 160);
+  emitSupportToCustomer(options.chatId, "support:message_push", {
+    id: options.msgId,
+    chatId: options.chatId,
+    title: options.title,
+    message: preview,
+    tag,
+    url: "/?openSupport=1",
+    targetRole: "user",
+    category: "support_message"
+  });
+  if (options.customerUserId) {
+    dispatchMessagePushToUsers({
+      recipientUserIds: [options.customerUserId],
+      title: options.title,
+      message: preview,
+      tag,
+      defaultUrl: "/?openSupport=1",
+      category: "support_message"
+    });
+  }
+}
 
 // server/routes/installerRoutes.ts
 var import_crypto4 = __toESM(require("crypto"), 1);
@@ -4803,9 +6190,11 @@ function broadcastQueueRefresh(db) {
 }
 function createSupportRouter() {
   const router = import_express2.default.Router();
-  const chatStartLimiter = createRateLimiter("support_start", 15, 6e4);
+  const chatStartLimiter = createRateLimiter("support_start", 10, 6e4);
   const msgLimiter = createRateLimiter("support_msg", 45, 6e4);
-  const repLoginLimiter = createRateLimiter("support_rep_login", 12, 6e4);
+  const repLoginLimiter = createRateLimiter("support_rep_login", 8, 5 * 6e4, {
+    message: "Too many support login attempts. Please wait before trying again."
+  });
   router.get("/support/config", (_req, res) => {
     const db = getDbSnapshot();
     const support = ensureLiveSupportState(db);
@@ -4967,9 +6356,26 @@ function createSupportRouter() {
             chat: result.chat,
             assignedByType: "auto"
           }, { representativeId: result.assignedRepId });
+          dispatchMessagePushToRepresentative({
+            representativeId: result.assignedRepId,
+            chatId: result.chat.id,
+            ticketCode: result.chat.ticketCode,
+            title: `New Support Chat \xB7 ${result.chat.customerName}`,
+            message: result.chat.lastMessagePreview || `Ticket ${result.chat.ticketCode} started and assigned to you.`,
+            msgId: `start_${result.chat.id}`
+          });
         } else {
           emitSupportToAdmins("support:chat_created", { chat: result.chat });
         }
+        dispatchMessagePushToAdmins({
+          senderId: result.rawChat.customerUserId || null,
+          title: `Live Support \xB7 ${result.chat.customerName} (${result.chat.ticketCode})`,
+          message: result.chat.lastMessagePreview || "Customer started a live support conversation.",
+          tag: `adm_sup_start_${result.chat.id}`,
+          url: "/admin",
+          category: "support_message",
+          senderName: result.chat.customerName
+        });
         broadcastQueueRefresh(result.dbSnapshot);
       }
       res.status(result.wasReused ? 200 : 201).json({
@@ -5084,7 +6490,10 @@ function createSupportRouter() {
         return {
           message: serializeMessageWithAttachments(support, msg),
           chat: serializeChatSummary(support, chat),
-          representativeId: chat.representativeId
+          representativeId: chat.representativeId,
+          customerUserId: chat.customerUserId,
+          customerName: chat.customerName,
+          ticketCode: chat.ticketCode
         };
       });
       emitSupportToChat(
@@ -5093,6 +6502,25 @@ function createSupportRouter() {
         { chatId, message: result.message, chat: result.chat },
         { representativeId: result.representativeId }
       );
+      if (result.representativeId) {
+        dispatchMessagePushToRepresentative({
+          representativeId: result.representativeId,
+          chatId,
+          ticketCode: result.ticketCode,
+          title: `Customer Message \xB7 ${result.customerName}`,
+          message: result.message.body,
+          msgId: result.message.id
+        });
+      }
+      dispatchMessagePushToAdmins({
+        senderId: result.customerUserId || null,
+        title: `Support Msg \xB7 ${result.customerName} (${result.ticketCode})`,
+        message: result.message.body,
+        tag: `adm_sup_${result.message.id}`,
+        url: "/admin",
+        category: "support_message",
+        senderName: result.customerName
+      });
       res.status(201).json({
         success: true,
         message: result.message,
@@ -5364,22 +6792,57 @@ function createSupportRouter() {
   });
   router.post("/support/rep/login", repLoginLimiter, async (req, res) => {
     try {
+      const ip = normalizeClientIp(getClientIp(req));
       const identifier = sanitizeText(req.body?.identifier || "", 120).toLowerCase();
       const password = typeof req.body?.password === "string" ? req.body.password : "";
       if (!identifier || !password) {
         res.status(400).json({ success: false, message: "Username/email and password are required." });
         return;
       }
+      const repAccountKey = `rep:${identifier}`;
+      const lockout = checkLoginLockout(ip, repAccountKey);
+      if (lockout.locked) {
+        res.status(429).json({
+          success: false,
+          message: lockout.scope === "account" ? `This representative account is temporarily locked due to repeated failed attempts. Try again in ${lockout.retryMinutes} minute(s).` : `Too many failed representative login attempts from this network. Try again in ${lockout.retryMinutes} minute(s).`
+        });
+        return;
+      }
+      const snapshot = getDbSnapshot();
+      const policy = snapshot.security?.policy || DEFAULT_SECURITY_POLICY;
+      const supportSnap = ensureLiveSupportState(snapshot);
+      const repCandidate = supportSnap.representatives.find(
+        (r) => r.username.toLowerCase() === identifier || r.email.toLowerCase() === identifier
+      );
+      if (!repCandidate || !verifyPassword(password, repCandidate.passwordHash)) {
+        const fail = recordFailedLogin(ip, policy, repAccountKey);
+        if (fail.triggeredLockout) {
+          await withTransaction((d) => {
+            pushSecurityEvent(d, {
+              type: "BRUTE_FORCE_LOCKOUT",
+              severity: "critical",
+              ip,
+              username: identifier,
+              message: `Brute-force protection locked support login (${fail.scope}) for "${identifier}" after ${fail.attempts} failed attempts (${fail.lockoutMinutes}m).`
+            });
+          });
+        }
+        res.status(401).json({ success: false, message: "Invalid representative credentials." });
+        return;
+      }
+      if (repCandidate.accountStatus !== "active") {
+        res.status(403).json({
+          success: false,
+          message: "Your representative account has been suspended by an administrator."
+        });
+        return;
+      }
+      clearFailedLogins(ip, repAccountKey);
       const result = await withTransaction((db) => {
         const support = ensureLiveSupportState(db);
-        const rep = support.representatives.find(
-          (r) => r.username.toLowerCase() === identifier || r.email.toLowerCase() === identifier
-        );
-        if (!rep || !verifyPassword(password, rep.passwordHash)) {
+        const rep = support.representatives.find((r) => r.id === repCandidate.id);
+        if (!rep) {
           throw new Error("Invalid representative credentials.");
-        }
-        if (rep.accountStatus !== "active") {
-          throw new Error("Your representative account has been suspended by an administrator.");
         }
         const now = (/* @__PURE__ */ new Date()).toISOString();
         rep.lastSeenAt = now;
@@ -5395,7 +6858,7 @@ function createSupportRouter() {
           "support_representative",
           rep.id,
           { status: rep.status, activeCount },
-          getClientIp(req)
+          ip
         );
         return {
           rep: toPublicRepresentative(support, rep),
@@ -5624,7 +7087,11 @@ function createSupportRouter() {
           rep.lastSeenAt = now;
           return {
             message: serializeMessageWithAttachments(support, msg),
-            chat: serializeChatSummary(support, chat)
+            chat: serializeChatSummary(support, chat),
+            customerUserId: chat.customerUserId,
+            customerName: chat.customerName,
+            repName: rep.name,
+            ticketCode: chat.ticketCode
           };
         });
         emitSupportToChat(
@@ -5633,6 +7100,21 @@ function createSupportRouter() {
           { chatId, message: result.message, chat: result.chat },
           { representativeId: repId }
         );
+        dispatchMessagePushToSupportCustomer({
+          chatId,
+          customerUserId: result.customerUserId,
+          title: `Support Reply \xB7 ${result.repName}`,
+          message: result.message.body,
+          msgId: result.message.id
+        });
+        dispatchMessagePushToAdmins({
+          title: `Rep ${result.repName} \u2192 ${result.customerName} (${result.ticketCode})`,
+          message: result.message.body,
+          tag: `adm_rep_sup_${result.message.id}`,
+          url: "/admin",
+          category: "support_message",
+          senderName: result.repName
+        });
         res.status(201).json({
           success: true,
           message: result.message,
@@ -6516,6 +7998,43 @@ function executeLotteryDrawInDb(db, lotteryId, actor, ipAddress, publishImmediat
       t.status = "lost";
     }
   }
+  if (db.settings.notificationFlags?.notificationsEnabled !== false && db.settings.notificationFlags?.lotteryResultsNotifications !== false) {
+    for (const win of createdWinners) {
+      sendChatEventToUsers([win.userId], "notification:new", {
+        id: generateId("notif"),
+        title: `\u{1F389} Congratulations! ${win.prizeTitle} Winner`,
+        message: `Your ticket ${win.ticketNumber} in "${lottery.name}" won ${db.settings.currencySymbol}${win.prizeAmount.toLocaleString()}! Winnings credited to your wallet.`,
+        type: "win",
+        url: `/lottery/${encodeURIComponent(lottery.slug || lottery.id)}`,
+        tag: `lottery_win_${resultId}_${win.ticketId}`
+      });
+    }
+    const lostUserIds = Array.from(
+      new Set(
+        eligibleTickets.filter((t) => !winningTicketIds.has(t.id)).map((t) => t.userId)
+      )
+    );
+    for (const uid of lostUserIds) {
+      const lostNotifId = generateId("notif");
+      db.notifications.unshift({
+        id: lostNotifId,
+        userId: uid,
+        title: `Draw Completed: ${lottery.name}`,
+        message: `Draw concluded for "${lottery.name}". Better luck on the next round! Check winning numbers.`,
+        type: "info",
+        isRead: false,
+        createdAt: drawnAt
+      });
+      sendChatEventToUsers([uid], "notification:new", {
+        id: lostNotifId,
+        title: `Draw Completed: ${lottery.name}`,
+        message: `Draw concluded for "${lottery.name}". Better luck on the next round! Check winning numbers.`,
+        type: "info",
+        url: `/lottery/${encodeURIComponent(lottery.slug || lottery.id)}`,
+        tag: `lottery_result_${resultId}_${uid}`
+      });
+    }
+  }
   const winningNumbers = createdWinners.map((w) => w.ticketNumber);
   const drawSeedHash = computeDrawSeedHash(
     lottery.id,
@@ -7150,8 +8669,9 @@ function issueTicketsForPurchase(db, userId, lotteryIdOrSlug, quantity, requeste
       createdAt: nowIso
     });
   }
+  const notifId = generateId("notif");
   db.notifications.unshift({
-    id: generateId("notif"),
+    id: notifId,
     userId: user.id,
     title: "Tickets Confirmed",
     message: `You purchased ${quantity} ticket${quantity > 1 ? "s" : ""} for "${lottery.name}": ${createdTickets.map((t) => t.ticketNumber).join(", ")}.`,
@@ -7159,6 +8679,16 @@ function issueTicketsForPurchase(db, userId, lotteryIdOrSlug, quantity, requeste
     isRead: false,
     createdAt: nowIso
   });
+  if (db.settings.notificationFlags?.notificationsEnabled !== false && db.settings.notificationFlags?.lotteryResultsNotifications !== false) {
+    sendChatEventToUsers([user.id], "notification:new", {
+      id: notifId,
+      title: "Tickets Confirmed",
+      message: `You purchased ${quantity} ticket${quantity > 1 ? "s" : ""} for "${lottery.name}".`,
+      type: "success",
+      url: `/lottery/${encodeURIComponent(lottery.slug || lottery.id)}`,
+      tag: `ticket_buy_${purchaseId}`
+    });
+  }
   return { tickets: createdTickets, totalCost, lottery };
 }
 
@@ -7633,7 +9163,21 @@ function requireAgent(req, res, next) {
   }
   next();
 }
-var authLimiter = createRateLimiter("auth", 20, 5 * 60 * 1e3);
+var authLimiter = createRateLimiter("auth", 10, 5 * 60 * 1e3, {
+  message: "Too many authentication attempts. Please wait a few minutes before trying again."
+});
+var captchaLimiter = createRateLimiter("captcha", 25, 5 * 60 * 1e3, {
+  message: "Too many security challenge requests. Please wait a moment."
+});
+var pinOtpLimiter = createRateLimiter("pin_otp", 10, 10 * 60 * 1e3, {
+  message: "Too many security PIN or OTP attempts. Please wait before trying again."
+});
+var agentDeskLimiter = createRateLimiter("agent_desk", 25, 5 * 60 * 1e3, {
+  message: "Too many Agent Desk requests. Please slow down briefly."
+});
+var chatWriteLimiter = createRateLimiter("chat_write", 30, 60 * 1e3, {
+  message: "Sending messages too quickly. Please pause for a few seconds."
+});
 var financeLimiter = createRateLimiter("finance", 12, 5 * 60 * 1e3);
 function createApiRouter() {
   const router = import_express3.default.Router();
@@ -7649,7 +9193,11 @@ function createApiRouter() {
     const headerVal = (typeof req.headers["x-device-fingerprint"] === "string" ? req.headers["x-device-fingerprint"] : "") || (typeof req.body?.deviceFingerprint === "string" ? req.body.deviceFingerprint : "");
     return sanitizeText(headerVal, 128);
   }
-  router.get("/auth/captcha", (_req, res) => {
+  function extractDeviceToken(req) {
+    const headerVal = (typeof req.headers["x-device-token"] === "string" ? req.headers["x-device-token"] : "") || (typeof req.body?.deviceToken === "string" ? req.body.deviceToken : "");
+    return sanitizeText(headerVal, 128);
+  }
+  router.get("/auth/captcha", captchaLimiter, (_req, res) => {
     const challenge = issueMathCaptcha();
     res.json({ success: true, ...challenge });
   });
@@ -7657,6 +9205,7 @@ function createApiRouter() {
     try {
       const ip = normalizeClientIp(getClientIp(req));
       const deviceFp = extractDeviceFingerprint(req);
+      const deviceToken = extractDeviceToken(req);
       const snapshot = getDbSnapshot();
       const policy = snapshot.security?.policy || DEFAULT_SECURITY_POLICY;
       if (!policy.oneClickRegistrationEnabled) {
@@ -7690,7 +9239,7 @@ function createApiRouter() {
         }
       }
       const outcome = await withTransaction((db) => {
-        const guard = enforceRegistrationSecurity(db, ip, deviceFp);
+        const guard = enforceRegistrationSecurity(db, ip, deviceFp, deviceToken);
         if (!guard.allowed) {
           return {
             ok: false,
@@ -7700,6 +9249,7 @@ function createApiRouter() {
         }
         const creds = generateOneClickCredentials(db.users);
         const now = (/* @__PURE__ */ new Date()).toISOString();
+        const userAgent = sanitizeText(req.headers["user-agent"], 240) || "Unknown Browser/Device";
         const bonus = db.settings.signupBonusEnabled ? Math.max(0, Number(db.settings.signupBonus) || 0) : 0;
         const userId = generateId("u");
         const refCheck = resolveReferrerForSignup(db, req.body?.referralCode, ip, deviceFp);
@@ -7723,7 +9273,19 @@ function createApiRouter() {
           otpSecret: generateOtpSecret(),
           registeredIp: ip,
           lastLoginIp: ip,
+          lastLoginAt: now,
+          lastLoginUserAgent: userAgent,
+          loginHistory: [
+            {
+              id: generateId("log"),
+              ip,
+              userAgent,
+              method: "one_click",
+              createdAt: now
+            }
+          ],
           deviceFingerprint: deviceFp || null,
+          deviceToken: deviceToken || null,
           registrationMethod: "one_click",
           privacyAcceptedAt: now,
           referralCode: generateUniqueReferralCode(creds.username, db.users),
@@ -7809,6 +9371,7 @@ function createApiRouter() {
     try {
       const ip = normalizeClientIp(getClientIp(req));
       const deviceFp = extractDeviceFingerprint(req);
+      const deviceToken = extractDeviceToken(req);
       const snapshot = getDbSnapshot();
       const policy = snapshot.security?.policy || DEFAULT_SECURITY_POLICY;
       const username = sanitizeText(req.body?.username, 40).replace(/\s+/g, "_");
@@ -7873,7 +9436,7 @@ function createApiRouter() {
         return;
       }
       const outcome = await withTransaction((db) => {
-        const guard = enforceRegistrationSecurity(db, ip, deviceFp);
+        const guard = enforceRegistrationSecurity(db, ip, deviceFp, deviceToken);
         if (!guard.allowed) {
           return {
             ok: false,
@@ -7888,6 +9451,7 @@ function createApiRouter() {
           throw new Error("That email address is already registered.");
         }
         const now = (/* @__PURE__ */ new Date()).toISOString();
+        const userAgent = sanitizeText(req.headers["user-agent"], 240) || "Unknown Browser/Device";
         const bonus = db.settings.signupBonusEnabled ? Math.max(0, Number(db.settings.signupBonus) || 0) : 0;
         const userId = generateId("u");
         const refCheck = resolveReferrerForSignup(db, req.body?.referralCode, ip, deviceFp);
@@ -7911,7 +9475,19 @@ function createApiRouter() {
           otpSecret: generateOtpSecret(),
           registeredIp: ip,
           lastLoginIp: ip,
+          lastLoginAt: now,
+          lastLoginUserAgent: userAgent,
+          loginHistory: [
+            {
+              id: generateId("log"),
+              ip,
+              userAgent,
+              method: "register",
+              createdAt: now
+            }
+          ],
           deviceFingerprint: deviceFp || null,
+          deviceToken: deviceToken || null,
           registrationMethod: "standard",
           privacyAcceptedAt: now,
           referralCode: generateUniqueReferralCode(username, db.users),
@@ -7977,6 +9553,7 @@ function createApiRouter() {
   router.post("/auth/login", authLimiter, async (req, res) => {
     const ip = normalizeClientIp(getClientIp(req));
     const deviceFp = extractDeviceFingerprint(req);
+    const deviceToken = extractDeviceToken(req);
     const identifier = sanitizeText(req.body?.identifier || req.body?.email || req.body?.username, 140).toLowerCase();
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!identifier || !password) {
@@ -7985,11 +9562,11 @@ function createApiRouter() {
     }
     const db = getDbSnapshot();
     const policy = db.security?.policy || DEFAULT_SECURITY_POLICY;
-    const lockout = checkLoginLockout(ip);
+    const lockout = checkLoginLockout(ip, identifier);
     if (lockout.locked) {
       res.status(429).json({
         success: false,
-        message: `Too many failed login attempts from this IP. Try again in ${lockout.retryMinutes} minute(s).`
+        message: lockout.scope === "account" ? `This account is temporarily locked after repeated failed sign-in attempts. Try again in ${lockout.retryMinutes} minute(s).` : `Too many failed login attempts from this IP. Try again in ${lockout.retryMinutes} minute(s).`
       });
       return;
     }
@@ -8037,7 +9614,7 @@ function createApiRouter() {
       return;
     }
     if (!user || !verifyPassword(password, user.passwordHash)) {
-      const failResult = recordFailedLogin(ip, policy);
+      const failResult = recordFailedLogin(ip, policy, identifier);
       if (failResult.triggeredLockout) {
         await withTransaction((d) => {
           pushSecurityEvent(d, {
@@ -8046,7 +9623,7 @@ function createApiRouter() {
             ip,
             deviceFingerprint: deviceFp || null,
             username: identifier,
-            message: `Brute-force protection locked IP ${ip} after ${failResult.attempts} failed sign-in attempts.`
+            message: `Brute-force protection locked ${failResult.scope === "account" ? `account "${identifier}"` : `IP ${ip}`} after ${failResult.attempts} failed sign-in attempts (${failResult.lockoutMinutes}m).`
           });
         });
       }
@@ -8060,22 +9637,64 @@ function createApiRouter() {
       });
       return;
     }
-    clearFailedLogins(ip);
-    const updatedUser = await withTransaction((d) => {
+    clearFailedLogins(ip, identifier);
+    const userAgent = sanitizeText(req.headers["user-agent"], 240) || "Unknown Browser/Device";
+    const loginOutcome = await withTransaction((d) => {
       const target = d.users.find((u) => u.id === user.id);
-      if (target) {
-        target.lastLoginIp = ip;
-        if (deviceFp && !target.deviceFingerprint) {
-          target.deviceFingerprint = deviceFp;
-        }
-        target.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        return target;
+      if (!target) {
+        return { ok: true, user };
       }
-      return user;
+      const guard = enforceLoginMultiAccountSecurity(d, target, ip, deviceFp, deviceToken);
+      if (!guard.allowed) {
+        return {
+          ok: false,
+          status: guard.httpStatus || 403,
+          message: guard.message || "Security Alert: Multiple accounts detected on the same IP/device."
+        };
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      target.lastLoginIp = ip;
+      target.lastLoginAt = now;
+      target.lastLoginUserAgent = userAgent;
+      const existingLogs = Array.isArray(target.loginHistory) ? target.loginHistory : [];
+      target.loginHistory = [
+        {
+          id: generateId("log"),
+          ip,
+          userAgent,
+          method: "password",
+          createdAt: now
+        },
+        ...existingLogs
+      ].slice(0, 30);
+      if (deviceFp) {
+        target.deviceFingerprint = deviceFp;
+      }
+      if (deviceToken && !target.deviceToken) {
+        target.deviceToken = deviceToken;
+      }
+      target.updatedAt = now;
+      pushAuditLog(
+        d,
+        { id: target.id, username: target.username },
+        "USER_LOGIN",
+        "user",
+        target.id,
+        { method: "password", userAgent },
+        ip
+      );
+      return { ok: true, user: target };
     });
-    const token = signSessionToken(updatedUser.id, updatedUser.role);
+    if (!loginOutcome.ok) {
+      res.status(loginOutcome.status).json({
+        success: false,
+        message: loginOutcome.message
+      });
+      return;
+    }
+    const token = signSessionToken(loginOutcome.user.id, loginOutcome.user.role);
     res.cookie("lw_session", token, { httpOnly: true, sameSite: "lax", maxAge: 7 * 86400 * 1e3 });
-    res.json({ success: true, token, user: toPublicUser(updatedUser) });
+    res.json({ success: true, token, user: toPublicUser(loginOutcome.user) });
   });
   router.post("/auth/logout", (_req, res) => {
     res.clearCookie("lw_session");
@@ -8228,8 +9847,17 @@ function createApiRouter() {
       });
     }
   });
-  router.put("/auth/password", requireAuth, async (req, res) => {
+  router.put("/auth/password", requireAuth, pinOtpLimiter, async (req, res) => {
     try {
+      const userId = req.authUser.id;
+      const pwdLock = checkSecretBruteForceLockout("pwd_change", userId);
+      if (pwdLock.locked) {
+        res.status(429).json({
+          success: false,
+          message: `Too many wrong password attempts. Please wait ${pwdLock.retryMinutes} minute(s) before trying again.`
+        });
+        return;
+      }
       const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
       const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
       if (newPassword.length < 6) {
@@ -8237,11 +9865,15 @@ function createApiRouter() {
         return;
       }
       await withTransaction((db) => {
-        const user = db.users.find((u) => u.id === req.authUser.id);
+        const user = db.users.find((u) => u.id === userId);
         if (!user) throw new Error("User not found.");
         if (!verifyPassword(currentPassword, user.passwordHash)) {
-          throw new Error("Current password is incorrect.");
+          const fail = recordFailedSecretAttempt("pwd_change", userId, 5, 15 * 60 * 1e3);
+          throw new Error(
+            fail.triggeredLockout ? `Current password is incorrect. Password change locked for ${fail.lockoutMinutes} minute(s).` : `Current password is incorrect. ${fail.remainingAttempts} attempt(s) remaining.`
+          );
         }
+        clearSecretAttempts("pwd_change", userId);
         user.passwordHash = hashPassword(newPassword);
         user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
       });
@@ -8250,7 +9882,7 @@ function createApiRouter() {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Failed to update password." });
     }
   });
-  router.put("/auth/security-pin", requireAuth, async (req, res) => {
+  router.put("/auth/security-pin", requireAuth, pinOtpLimiter, async (req, res) => {
     try {
       const pinLockEnabled = Boolean(req.body?.pinLockEnabled);
       const pin = typeof req.body?.pin === "string" ? req.body.pin.trim() : "";
@@ -8318,6 +9950,11 @@ function createApiRouter() {
         maintenanceMode: db.settings.maintenanceMode,
         maintenanceMessage: db.settings.maintenanceMessage,
         popupEvent: db.settings.popupEvent,
+        seoConfig: normalizeSeoConfig(
+          db.settings.seoConfig,
+          db.settings.siteName,
+          db.settings.siteTagline
+        ),
         checkoutBrand: db.settings.checkoutBrand || {
           brandName: db.settings.siteName || "Lottery Winner",
           logoUrl: null,
@@ -8330,6 +9967,21 @@ function createApiRouter() {
           currencyCode: "BDT",
           footerNote: "Secured Instant Checkout"
         },
+        notificationFlags: {
+          notificationsEnabled: db.settings.notificationFlags?.notificationsEnabled ?? true,
+          agentDepositNotifications: db.settings.notificationFlags?.agentDepositNotifications ?? true,
+          lotteryResultsNotifications: db.settings.notificationFlags?.lotteryResultsNotifications ?? true,
+          depositApprovedNotifications: db.settings.notificationFlags?.depositApprovedNotifications ?? true,
+          shopOrderNotifications: db.settings.notificationFlags?.shopOrderNotifications ?? true,
+          withdrawalApprovedNotifications: db.settings.notificationFlags?.withdrawalApprovedNotifications ?? true,
+          nativePushBarAlerts: db.settings.notificationFlags?.nativePushBarAlerts ?? true,
+          pushLogoUrl: db.settings.notificationFlags?.pushLogoUrl ?? null,
+          messagePushNotifications: db.settings.notificationFlags?.messagePushNotifications ?? true,
+          messagePushUser: db.settings.notificationFlags?.messagePushUser ?? true,
+          messagePushAdmin: db.settings.notificationFlags?.messagePushAdmin ?? true,
+          messagePushAgent: db.settings.notificationFlags?.messagePushAgent ?? true,
+          messagePushRepresentative: db.settings.notificationFlags?.messagePushRepresentative ?? true
+        },
         securityFlags: {
           oneClickRegistrationEnabled: db.security?.policy?.oneClickRegistrationEnabled ?? DEFAULT_SECURITY_POLICY.oneClickRegistrationEnabled,
           requirePrivacyConsent: db.security?.policy?.requirePrivacyConsent ?? DEFAULT_SECURITY_POLICY.requirePrivacyConsent,
@@ -8339,6 +9991,7 @@ function createApiRouter() {
         },
         referralFlags: {
           enabled: db.referrals?.config?.enabled ?? DEFAULT_REFERRAL_CONFIG.enabled,
+          requireDepositForCommission: db.referrals?.config?.requireDepositForCommission ?? DEFAULT_REFERRAL_CONFIG.requireDepositForCommission,
           signupBonusForReferrer: db.referrals?.config?.signupBonusForReferrer ?? DEFAULT_REFERRAL_CONFIG.signupBonusForReferrer,
           signupBonusForInvitee: db.referrals?.config?.signupBonusForInvitee ?? DEFAULT_REFERRAL_CONFIG.signupBonusForInvitee,
           depositCommissionPercent: db.referrals?.config?.depositCommissionPercent ?? DEFAULT_REFERRAL_CONFIG.depositCommissionPercent,
@@ -8942,7 +10595,7 @@ function createApiRouter() {
       messages
     });
   });
-  router.post("/chat/direct/:targetType/:targetId", requireAuth, async (req, res) => {
+  router.post("/chat/direct/:targetType/:targetId", requireAuth, chatWriteLimiter, async (req, res) => {
     try {
       const targetType = req.params.targetType === "agent" ? "agent" : "user";
       const targetId = sanitizeText(req.params.targetId, 80);
@@ -9027,12 +10680,17 @@ function createApiRouter() {
         return dm;
       });
       const recipientSockets = [req.authUser.id];
+      let directRecipientUserId = null;
       if (targetType === "user") {
         recipientSockets.push(targetId);
+        directRecipientUserId = targetId;
       } else if (targetType === "agent") {
         const snap = getDbSnapshot();
         const linkedAgent = (snap.agents || []).find((a) => a.id === targetId);
-        if (linkedAgent?.userId) recipientSockets.push(linkedAgent.userId);
+        if (linkedAgent?.userId) {
+          recipientSockets.push(linkedAgent.userId);
+          directRecipientUserId = linkedAgent.userId;
+        }
       }
       sendChatEventToUsers(recipientSockets, "direct:message", created);
       const snapAfter = getDbSnapshot();
@@ -9040,6 +10698,32 @@ function createApiRouter() {
       if (staffIds.length > 0) {
         sendChatEventToUsers(staffIds, "admin:inbox_message", created);
       }
+      if (directRecipientUserId) {
+        dispatchMessagePushToUsers({
+          senderId: req.authUser.id,
+          recipientUserIds: [directRecipientUserId],
+          title: `New Message from ${created.senderFullName || created.senderUsername}`,
+          message: created.message.slice(0, 140),
+          tag: `msg_dm_${created.id}`,
+          urlByRole: {
+            user: `/chat/direct/user/${created.senderId}`,
+            agent: "/agent",
+            admin: `/admin/inbox/${created.senderId}`
+          },
+          category: "direct_message",
+          senderName: created.senderFullName || created.senderUsername
+        });
+      }
+      dispatchMessagePushToAdmins({
+        senderId: req.authUser.id,
+        excludeUserIds: directRecipientUserId ? [directRecipientUserId] : [],
+        title: `Message: @${created.senderUsername} \u2192 @${created.recipientUsername}`,
+        message: created.message.slice(0, 140),
+        tag: `msg_adm_${created.id}`,
+        url: `/admin/inbox/${created.senderId}`,
+        category: "direct_message",
+        senderName: created.senderFullName || created.senderUsername
+      });
       res.status(201).json({ success: true, message: created });
     } catch (err) {
       res.status(400).json({
@@ -9071,7 +10755,7 @@ function createApiRouter() {
       onlineCount: Math.max(1, getOnlineChatCount())
     });
   });
-  router.post("/chat/messages", requireAuth, async (req, res) => {
+  router.post("/chat/messages", requireAuth, chatWriteLimiter, async (req, res) => {
     try {
       const text = sanitizeText(req.body?.message, 600);
       const rawChannel = typeof req.body?.channel === "string" ? req.body.channel.trim().toLowerCase() : "general";
@@ -9124,6 +10808,13 @@ function createApiRouter() {
         return msg;
       });
       broadcastChatEvent("community:message", created);
+      dispatchMessagePushToCommunity({
+        senderId: created.userId,
+        senderName: created.fullName || created.username,
+        message: created.message || (created.imageUrl ? "Sent an image" : "New message"),
+        channel: created.channel,
+        msgId: created.id
+      });
       res.status(201).json({ success: true, message: created });
     } catch (err) {
       res.status(400).json({
@@ -9555,8 +11246,9 @@ function createApiRouter() {
           createdAt: now
         };
         db.payments.unshift(rec);
+        const userNotifId = generateId("notif");
         db.notifications.unshift({
-          id: generateId("notif"),
+          id: userNotifId,
           userId: req.authUser.id,
           title: matchedAgent ? "Agent Cash-In Order Submitted" : "Deposit Submitted for Verification",
           message: matchedAgent ? `Your Cash-In deposit of ${db.settings.currencySymbol}${rec.amount} via @${matchedAgent.username}${agentChannel ? ` (${agentChannel})` : ""} (${matchedAgent.district}, Ref: ${trxId}) is queued.` : `Your ${resolvedGateway} deposit of ${db.settings.currencySymbol}${rec.amount} (TrxID: ${trxId}) is queued for verification.`,
@@ -9564,8 +11256,54 @@ function createApiRouter() {
           isRead: false,
           createdAt: now
         });
-        return { payment: rec, dbSnapshot: db };
+        let targetAgentUserId = null;
+        let agentNotifId = null;
+        const globalNotifEnabled = db.settings.notificationFlags?.notificationsEnabled !== false;
+        if (matchedAgent && globalNotifEnabled && db.settings.notificationFlags?.agentDepositNotifications !== false) {
+          const agentUser = matchedAgent.userId ? db.users.find((u) => u.id === matchedAgent.userId) : db.users.find((u) => u.username.toLowerCase() === matchedAgent.username.toLowerCase());
+          if (agentUser) {
+            targetAgentUserId = agentUser.id;
+            agentNotifId = generateId("notif");
+            db.notifications.unshift({
+              id: agentNotifId,
+              userId: agentUser.id,
+              title: "New Cash-In Deposit Order",
+              message: `Player @${req.authUser.username} sent \u09F3${rec.amount} Cash-In request (${resolvedGateway}, TrxID: ${trxId}). Check Cash-In tab.`,
+              type: "info",
+              isRead: false,
+              createdAt: now
+            });
+          }
+        }
+        return {
+          payment: rec,
+          dbSnapshot: db,
+          targetAgentUserId,
+          agentNotifId,
+          userNotifId,
+          globalNotifEnabled
+        };
       });
+      if (outcome.targetAgentUserId) {
+        sendChatEventToUsers([outcome.targetAgentUserId], "notification:new", {
+          id: outcome.agentNotifId,
+          title: "New Cash-In Deposit Order",
+          message: `Player @${outcome.payment.username} sent \u09F3${outcome.payment.amount} Cash-In request (${outcome.payment.gateway}). Check Cash-In tab.`,
+          type: "info",
+          url: "/agent?tab=cash-in",
+          tag: `agent_deposit_${outcome.payment.id}`
+        });
+      }
+      if (outcome.globalNotifEnabled) {
+        sendChatEventToUsers([req.authUser.id], "notification:new", {
+          id: outcome.userNotifId,
+          title: outcome.payment.agentUsername ? "Cash-In Order Queued" : "Deposit Queued",
+          message: `Your deposit of \u09F3${outcome.payment.amount} (${outcome.payment.gateway}) is pending verification.`,
+          type: "info",
+          url: "/wallet",
+          tag: `user_deposit_${outcome.payment.id}`
+        });
+      }
       dispatchWebhookPlugins(outcome.dbSnapshot, "deposit.submitted", {
         paymentId: outcome.payment.id,
         username: outcome.payment.username,
@@ -9784,12 +11522,34 @@ function createApiRouter() {
         res.status(400).json({ success: false, message: "Withdrawal amount must be positive." });
         return;
       }
+      const pinLock = checkSecretBruteForceLockout("withdrawal_pin", req.authUser.id);
+      if (pinLock.locked) {
+        res.status(429).json({
+          success: false,
+          message: `Withdrawal PIN temporarily locked due to repeated invalid attempts. Try again in ${pinLock.retryMinutes} minute(s).`
+        });
+        return;
+      }
+      const ip = normalizeClientIp(getClientIp(req));
       const result = await withTransaction((db) => {
         const user = db.users.find((u) => u.id === req.authUser.id);
         if (user.pinLockEnabled && user.securityPinHash) {
           if (!verifyPassword(securityPin, user.securityPinHash)) {
-            throw new Error("Invalid 4-digit security PIN.");
+            const fail = recordFailedSecretAttempt("withdrawal_pin", user.id, 5, 15 * 60 * 1e3);
+            if (fail.triggeredLockout) {
+              pushSecurityEvent(db, {
+                type: "BRUTE_FORCE_LOCKOUT",
+                severity: "critical",
+                ip,
+                username: user.username,
+                message: `Withdrawal 4-digit PIN locked for @${user.username} after ${fail.attempts} failed attempts (${fail.lockoutMinutes}m).`
+              });
+            }
+            return {
+              pinError: fail.triggeredLockout ? `Too many wrong 4-digit security PIN attempts. Locked for ${fail.lockoutMinutes} minute(s).` : `Invalid 4-digit security PIN. ${fail.remainingAttempts} attempt(s) remaining.`
+            };
           }
+          clearSecretAttempts("withdrawal_pin", user.id);
         }
         let resolvedGateway = gatewayInput;
         if (gatewayInput !== "Agent") {
@@ -9871,6 +11631,10 @@ function createApiRouter() {
         });
         return { wd, user: toPublicUser(user) };
       });
+      if ("pinError" in result && result.pinError) {
+        res.status(400).json({ success: false, message: result.pinError });
+        return;
+      }
       res.status(201).json({
         success: true,
         message: "Withdrawal request submitted.",
@@ -10666,9 +12430,29 @@ function createApiRouter() {
           { trxId: pay.trxId, gateway: pay.gateway, amount: pay.amount, note: pay.verificationNote },
           ip
         );
-        return pay;
+        const notifyDeposit = db.settings.notificationFlags?.notificationsEnabled !== false && db.settings.notificationFlags?.depositApprovedNotifications !== false;
+        return { payment: pay, notifyDeposit };
       });
-      res.json({ success: true, payment: updated });
+      if (updated.notifyDeposit && updated.payment.status === "approved" && updated.payment.userId) {
+        sendChatEventToUsers([updated.payment.userId], "notification:new", {
+          id: generateId("notif"),
+          title: "Deposit Approved & Money Added",
+          message: `Your ${updated.payment.gateway} deposit of \u09F3${updated.payment.amount} (TrxID: ${updated.payment.trxId}) has been approved and added to your balance!`,
+          type: "success",
+          url: "/wallet",
+          tag: `deposit_approved_${updated.payment.id}`
+        });
+      } else if (updated.notifyDeposit && updated.payment.status === "rejected" && updated.payment.userId) {
+        sendChatEventToUsers([updated.payment.userId], "notification:new", {
+          id: generateId("notif"),
+          title: "Deposit Rejected",
+          message: `Your ${updated.payment.gateway} deposit (TrxID: ${updated.payment.trxId}) was rejected. ${updated.payment.verificationNote || ""}`,
+          type: "warning",
+          url: "/wallet",
+          tag: `deposit_rejected_${updated.payment.id}`
+        });
+      }
+      res.json({ success: true, payment: updated.payment });
     } catch (err) {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Verification failed." });
     }
@@ -10742,12 +12526,136 @@ function createApiRouter() {
           { amount: wd.amount, gateway: wd.gateway, targetAccount: wd.targetAccount, note: wd.adminNote },
           ip
         );
-        return wd;
+        const notifyWithdraw = db.settings.notificationFlags?.notificationsEnabled !== false && db.settings.notificationFlags?.withdrawalApprovedNotifications !== false;
+        return { withdrawal: wd, notifyWithdraw };
       });
-      res.json({ success: true, withdrawal: updated });
+      if (updated.notifyWithdraw && updated.withdrawal.status === "approved" && updated.withdrawal.userId) {
+        sendChatEventToUsers([updated.withdrawal.userId], "notification:new", {
+          id: generateId("notif"),
+          title: "Withdrawal Approved & Disbursed",
+          message: `Your withdrawal of \u09F3${updated.withdrawal.amount} to ${updated.withdrawal.gateway} (${updated.withdrawal.targetAccount}) has been disbursed!`,
+          type: "success",
+          url: "/wallet",
+          tag: `withdraw_approved_${updated.withdrawal.id}`
+        });
+      } else if (updated.notifyWithdraw && updated.withdrawal.status === "rejected" && updated.withdrawal.userId) {
+        sendChatEventToUsers([updated.withdrawal.userId], "notification:new", {
+          id: generateId("notif"),
+          title: "Withdrawal Declined",
+          message: `Your withdrawal of \u09F3${updated.withdrawal.amount} was declined. Funds have been returned to your wallet.`,
+          type: "warning",
+          url: "/wallet",
+          tag: `withdraw_declined_${updated.withdrawal.id}`
+        });
+      }
+      res.json({ success: true, withdrawal: updated.withdrawal });
     } catch (err) {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Processing failed." });
     }
+  });
+  router.get("/admin/users/:id/details", requireAuth, requireStaff, (req, res) => {
+    const db = getDbSnapshot();
+    const targetUserId = decodeURIComponent(String(req.params.id || "")).trim();
+    const targetUser = db.users.find((u) => u.id === targetUserId);
+    if (!targetUser) {
+      res.status(404).json({ success: false, message: "User not found." });
+      return;
+    }
+    const referredByUser = targetUser.referredByUserId ? db.users.find((u) => u.id === targetUser.referredByUserId) || null : null;
+    const agentProfile = db.agents.find(
+      (a) => a.userId === targetUser.id || a.username.toLowerCase() === targetUser.username.toLowerCase()
+    ) || null;
+    const transactions = db.transactions.filter((t) => t.userId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 250);
+    const payments = db.payments.filter((p) => p.userId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 150);
+    const withdrawals = db.withdrawals.filter((w) => w.userId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 150);
+    const tickets = db.tickets.filter((t) => t.userId === targetUser.id).sort((a, b) => new Date(b.purchasedAt).getTime() - new Date(a.purchasedAt).getTime()).slice(0, 200);
+    const shopOrders = db.shopOrders.filter((o) => o.userId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 150);
+    const notifications = db.notifications.filter((n) => n.userId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 100);
+    const auditLogs = db.auditLogs.filter(
+      (log) => log.targetId === targetUser.id || log.actorId === targetUser.id || log.actorUsername.toLowerCase() === targetUser.username.toLowerCase()
+    ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 150);
+    const securityEvents = (db.security?.events || []).filter(
+      (ev) => ev.username?.toLowerCase() === targetUser.username.toLowerCase() || ev.affectedUsernames?.some((n) => n.toLowerCase() === targetUser.username.toLowerCase())
+    ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 100);
+    const storedLoginLogs = Array.isArray(targetUser.loginHistory) ? targetUser.loginHistory : [];
+    const loginLogs = storedLoginLogs.length > 0 ? storedLoginLogs : [
+      {
+        id: `legacy_log_${targetUser.id}`,
+        ip: targetUser.lastLoginIp || targetUser.registeredIp || "unknown",
+        userAgent: targetUser.lastLoginUserAgent || "Recorded prior to session history tracking",
+        method: targetUser.registrationMethod === "one_click" ? "one_click" : "password",
+        createdAt: targetUser.lastLoginAt || targetUser.updatedAt || targetUser.createdAt
+      }
+    ];
+    const ticketsCountByUser = /* @__PURE__ */ new Map();
+    for (const t of db.tickets) {
+      if (t.status !== "refunded") {
+        ticketsCountByUser.set(t.userId, (ticketsCountByUser.get(t.userId) || 0) + 1);
+      }
+    }
+    const commissionByInvitee = /* @__PURE__ */ new Map();
+    for (const c of db.referrals?.commissions || []) {
+      if (c.referrerUserId === targetUser.id) {
+        commissionByInvitee.set(
+          c.referredUserId,
+          Math.round(((commissionByInvitee.get(c.referredUserId) || 0) + c.commissionAmount) * 100) / 100
+        );
+      }
+    }
+    const invitedUsers = db.users.filter((u) => u.referredByUserId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const invitedFriends = invitedUsers.map((u) => ({
+      id: u.id,
+      username: u.username,
+      fullName: u.fullName,
+      avatarUrl: u.avatarUrl || buildSvgAvatar(u.fullName || u.username),
+      status: u.status,
+      totalDeposited: Number(u.totalDeposited) || 0,
+      ticketsBought: ticketsCountByUser.get(u.id) || 0,
+      commissionGenerated: commissionByInvitee.get(u.id) || 0,
+      joinedAt: u.createdAt
+    }));
+    const activeTickets = tickets.filter((t) => t.status !== "refunded");
+    const wonTickets = tickets.filter((t) => t.status === "won");
+    const approvedPayments = payments.filter((p) => p.status === "approved");
+    const approvedWithdrawals = withdrawals.filter((w) => w.status === "approved");
+    const paidShopOrders = shopOrders.filter((o) => o.paymentStatus !== "rejected");
+    res.json({
+      success: true,
+      currencySymbol: db.settings.currencySymbol || "\u09F3",
+      user: {
+        ...toPublicUser(targetUser),
+        lastLoginAt: targetUser.lastLoginAt || storedLoginLogs[0]?.createdAt || targetUser.updatedAt || targetUser.createdAt,
+        referredByUserId: targetUser.referredByUserId ?? null,
+        referredByFullName: referredByUser?.fullName || null,
+        updatedAt: targetUser.updatedAt,
+        privacyAcceptedAt: targetUser.privacyAcceptedAt ?? null
+      },
+      agentProfile,
+      stats: {
+        ticketsCount: activeTickets.length,
+        ticketsWonCount: wonTickets.length,
+        totalTicketSpend: Math.round(activeTickets.reduce((s, t) => s + (Number(t.entryFee) || 0), 0) * 100) / 100,
+        totalPrizeWon: Math.round(wonTickets.reduce((s, t) => s + (Number(t.prizeAmount) || 0), 0) * 100) / 100,
+        paymentsCount: payments.length,
+        approvedPaymentsAmount: Math.round(approvedPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0) * 100) / 100,
+        withdrawalsCount: withdrawals.length,
+        approvedWithdrawalsAmount: Math.round(approvedWithdrawals.reduce((s, w) => s + (Number(w.amount) || 0), 0) * 100) / 100,
+        shopOrdersCount: shopOrders.length,
+        totalShopSpend: Math.round(paidShopOrders.reduce((s, o) => s + (Number(o.amount) || 0), 0) * 100) / 100,
+        invitedFriendsCount: Math.max(invitedUsers.length, Number(targetUser.referralCount) || 0),
+        loginCount: loginLogs.length
+      },
+      loginLogs,
+      auditLogs,
+      securityEvents,
+      transactions,
+      payments,
+      withdrawals,
+      tickets,
+      shopOrders,
+      invitedFriends,
+      notifications
+    });
   });
   router.patch("/admin/users/:id", requireAuth, requireAdminOnly, async (req, res) => {
     try {
@@ -10774,7 +12682,90 @@ function createApiRouter() {
             }
             user.status = req.body.status;
             changes.status = req.body.status;
+            if (req.body.status === "active") {
+              user.suspendedReason = null;
+              user.suspendedAt = null;
+            } else if (req.body.status === "blocked") {
+              user.suspendedAt = user.suspendedAt || (/* @__PURE__ */ new Date()).toISOString();
+              if (typeof req.body?.suspendedReason === "string") {
+                user.suspendedReason = sanitizeText(req.body.suspendedReason, 200) || "Suspended by administrator";
+              }
+            }
           }
+        }
+        if (typeof req.body?.suspendedReason === "string" && user.status === "blocked") {
+          const cleanReason = sanitizeText(req.body.suspendedReason, 200);
+          user.suspendedReason = cleanReason || null;
+          changes.suspendedReason = user.suspendedReason;
+        }
+        if (typeof req.body?.fullName === "string") {
+          const cleanName = sanitizeText(req.body.fullName, 80);
+          if (cleanName.length < 2) {
+            throw new Error("Full name must be at least 2 characters.");
+          }
+          user.fullName = cleanName;
+          changes.fullName = cleanName;
+        }
+        if (typeof req.body?.phone === "string") {
+          const cleanPhone = sanitizeText(req.body.phone, 30);
+          user.phone = cleanPhone;
+          changes.phone = cleanPhone;
+        }
+        if (typeof req.body?.email === "string") {
+          const cleanEmail = sanitizeText(req.body.email, 120).toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+            throw new Error("Please enter a valid email address.");
+          }
+          const emailTaken = db.users.some(
+            (u) => u.id !== user.id && u.email.toLowerCase() === cleanEmail
+          );
+          if (emailTaken) {
+            throw new Error("That email address is already used by another account.");
+          }
+          user.email = cleanEmail;
+          changes.email = cleanEmail;
+        }
+        if ("dateOfBirth" in (req.body || {})) {
+          const rawDob = req.body?.dateOfBirth === null ? "" : sanitizeText(String(req.body?.dateOfBirth || ""), 20);
+          if (rawDob) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDob)) {
+              throw new Error("Date of birth must be in YYYY-MM-DD format.");
+            }
+            const parsedDob = /* @__PURE__ */ new Date(`${rawDob}T00:00:00Z`);
+            if (Number.isNaN(parsedDob.getTime()) || parsedDob.getTime() > Date.now()) {
+              throw new Error("Please enter a valid date of birth.");
+            }
+            user.dateOfBirth = rawDob;
+          } else {
+            user.dateOfBirth = null;
+          }
+          changes.dateOfBirth = user.dateOfBirth;
+        }
+        if (typeof req.body?.referralCode === "string") {
+          const cleanCode = req.body.referralCode.trim().toUpperCase();
+          if (!/^[A-Z0-9_-]{3,24}$/.test(cleanCode)) {
+            throw new Error(
+              "Custom referral code must be 3\u201324 characters using A\u2013Z, 0\u20139, underscore (_) or hyphen (-)."
+            );
+          }
+          const duplicate = db.users.some(
+            (u) => u.id !== user.id && ((u.referralCode || "").toUpperCase() === cleanCode || u.username.toUpperCase() === cleanCode)
+          );
+          if (duplicate) {
+            throw new Error(`Referral code "${cleanCode}" is already assigned to another user.`);
+          }
+          user.referralCode = cleanCode;
+          changes.referralCode = cleanCode;
+        }
+        if (typeof req.body?.spinCredits === "number" && Number.isFinite(req.body.spinCredits)) {
+          const nextSpins = Math.max(0, Math.min(1e5, Math.floor(req.body.spinCredits)));
+          user.spinCredits = nextSpins;
+          changes.spinCredits = nextSpins;
+        }
+        if (req.body?.resetPinLock === true) {
+          user.securityPinHash = null;
+          user.pinLockEnabled = false;
+          changes.resetPinLock = true;
         }
         if (typeof req.body?.balanceAdjustment === "number" && req.body.balanceAdjustment !== 0) {
           const adj = Math.round(req.body.balanceAdjustment * 100) / 100;
@@ -10810,7 +12801,7 @@ function createApiRouter() {
         );
         return toPublicUser(user);
       });
-      res.json({ success: true, user: updated });
+      res.json({ success: true, message: "User details updated successfully.", user: updated });
     } catch (err) {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : "User update failed." });
     }
@@ -10938,6 +12929,37 @@ function createApiRouter() {
         if (typeof body.videoPromoRules === "string") {
           db.settings.videoPromoRules = sanitizeText(body.videoPromoRules, 600);
         }
+        if (body.notificationFlags && typeof body.notificationFlags === "object") {
+          const nf = body.notificationFlags;
+          let resolvedPushLogoUrl = db.settings.notificationFlags?.pushLogoUrl ?? null;
+          if (nf.removePushLogo === true || nf.pushLogoUrl === null || nf.pushLogoUrl === "") {
+            resolvedPushLogoUrl = null;
+          } else if (typeof nf.pushLogoDataUrl === "string" && nf.pushLogoDataUrl.trim().startsWith("data:image/")) {
+            resolvedPushLogoUrl = saveUploadedBrandLogo(nf.pushLogoDataUrl.trim());
+          } else if (typeof nf.pushLogoUrl === "string" && nf.pushLogoUrl.trim()) {
+            const rawLogo = nf.pushLogoUrl.trim();
+            if (rawLogo.startsWith("data:image/")) {
+              resolvedPushLogoUrl = saveUploadedBrandLogo(rawLogo);
+            } else if (rawLogo.startsWith("/api/brand/media/") || rawLogo.startsWith("/pwa-") || /^https?:\/\//i.test(rawLogo)) {
+              resolvedPushLogoUrl = sanitizeText(rawLogo, 400);
+            }
+          }
+          db.settings.notificationFlags = {
+            notificationsEnabled: Boolean(nf.notificationsEnabled),
+            agentDepositNotifications: Boolean(nf.agentDepositNotifications),
+            lotteryResultsNotifications: Boolean(nf.lotteryResultsNotifications),
+            depositApprovedNotifications: Boolean(nf.depositApprovedNotifications),
+            shopOrderNotifications: Boolean(nf.shopOrderNotifications),
+            withdrawalApprovedNotifications: Boolean(nf.withdrawalApprovedNotifications),
+            nativePushBarAlerts: Boolean(nf.nativePushBarAlerts),
+            pushLogoUrl: resolvedPushLogoUrl,
+            messagePushNotifications: nf.messagePushNotifications !== false,
+            messagePushUser: nf.messagePushUser !== false,
+            messagePushAdmin: nf.messagePushAdmin !== false,
+            messagePushAgent: nf.messagePushAgent !== false,
+            messagePushRepresentative: nf.messagePushRepresentative !== false
+          };
+        }
         pushAuditLog(
           db,
           { id: req.authUser.id, username: req.authUser.username },
@@ -10958,6 +12980,251 @@ function createApiRouter() {
       res.json({ success: true, settings: updated });
     } catch (err) {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Failed to save settings." });
+    }
+  });
+  router.get("/admin/seo", requireAuth, requireAdminOnly, (req, res) => {
+    const db = getDbSnapshot();
+    const seoConfig = normalizeSeoConfig(
+      db.settings?.seoConfig,
+      db.settings?.siteName,
+      db.settings?.siteTagline
+    );
+    const origin = resolveRequestOrigin(req, seoConfig);
+    const audit = computeSeoAudit(seoConfig, db, origin);
+    const sampleLinks = [
+      { label: "Homepage (/)", path: "/" },
+      { label: "Shop Catalog (/shop)", path: "/shop" },
+      ...(db.shopItems || []).filter((i) => i.isActive !== false).slice(0, 3).map((i) => ({ label: `Product: ${i.title}`, path: `/shop/product/${i.id}` })),
+      ...(db.lotteries || []).slice(0, 2).map((l) => ({ label: `Lottery: ${l.name}`, path: `/lottery/${l.slug}` })),
+      { label: "Referrals (/referrals)", path: "/referrals" }
+    ];
+    res.json({
+      success: true,
+      origin,
+      seoConfig,
+      audit,
+      sampleLinks
+    });
+  });
+  router.put("/admin/seo", requireAuth, requireAdminOnly, async (req, res) => {
+    try {
+      const ip = getClientIp(req);
+      const body = req.body || {};
+      const incomingRaw = (body.seoConfig && typeof body.seoConfig === "object" ? body.seoConfig : body) || {};
+      let uploadedOgImagePath = null;
+      if (typeof body.ogImageDataUrl === "string" && body.ogImageDataUrl.trim().startsWith("data:image/")) {
+        uploadedOgImagePath = saveUploadedBrandLogo(body.ogImageDataUrl.trim());
+      } else if (typeof incomingRaw.ogImageUrl === "string" && incomingRaw.ogImageUrl.trim().startsWith("data:image/")) {
+        uploadedOgImagePath = saveUploadedBrandLogo(incomingRaw.ogImageUrl.trim());
+      }
+      let uploadedOrgLogoPath = null;
+      if (typeof body.orgLogoDataUrl === "string" && body.orgLogoDataUrl.trim().startsWith("data:image/")) {
+        uploadedOrgLogoPath = saveUploadedBrandLogo(body.orgLogoDataUrl.trim());
+      } else if (typeof incomingRaw.orgLogoUrl === "string" && incomingRaw.orgLogoUrl.trim().startsWith("data:image/")) {
+        uploadedOrgLogoPath = saveUploadedBrandLogo(incomingRaw.orgLogoUrl.trim());
+      }
+      const result = await withTransaction((db) => {
+        const current = normalizeSeoConfig(
+          db.settings.seoConfig,
+          db.settings.siteName,
+          db.settings.siteTagline
+        );
+        const merged = normalizeSeoConfig(
+          {
+            ...current,
+            ...incomingRaw,
+            ogImageUrl: uploadedOgImagePath ? uploadedOgImagePath : incomingRaw.ogImageUrl !== void 0 ? String(incomingRaw.ogImageUrl || "") : current.ogImageUrl,
+            orgLogoUrl: uploadedOrgLogoPath ? uploadedOrgLogoPath : incomingRaw.orgLogoUrl !== void 0 ? String(incomingRaw.orgLogoUrl || "") : current.orgLogoUrl,
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          },
+          db.settings.siteName,
+          db.settings.siteTagline
+        );
+        db.settings.seoConfig = merged;
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "SEO_SETTINGS_UPDATED",
+          "seo",
+          "global",
+          {
+            siteName: merged.siteName,
+            ogImageUrl: merged.ogImageUrl,
+            enableJsonLd: merged.enableJsonLd,
+            enableSitemap: merged.enableSitemap
+          },
+          ip
+        );
+        return { seoConfig: merged, dbSnapshot: db };
+      });
+      const origin = resolveRequestOrigin(req, result.seoConfig);
+      const audit = computeSeoAudit(result.seoConfig, result.dbSnapshot, origin);
+      broadcastChatEvent("lottery:overview_updated", {
+        reason: "seo_updated"
+      });
+      res.json({
+        success: true,
+        origin,
+        seoConfig: result.seoConfig,
+        audit
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to save SEO configuration."
+      });
+    }
+  });
+  router.post("/admin/seo/preview", requireAuth, requireAdminOnly, (req, res) => {
+    const db = getDbSnapshot();
+    const body = req.body || {};
+    const previewPath = typeof body.path === "string" && body.path.trim() ? body.path.trim().startsWith("/") ? body.path.trim() : `/${body.path.trim()}` : "/";
+    const draftConfig = body.seoConfig ? normalizeSeoConfig(body.seoConfig, db.settings.siteName, db.settings.siteTagline) : normalizeSeoConfig(db.settings.seoConfig, db.settings.siteName, db.settings.siteTagline);
+    const meta = resolveSeoForRequest(previewPath, req, db, draftConfig);
+    const headTagsHtml = buildSeoHeadTags(meta);
+    const origin = resolveRequestOrigin(req, draftConfig);
+    const audit = computeSeoAudit(draftConfig, db, origin);
+    res.json({
+      success: true,
+      meta,
+      headTagsHtml,
+      audit
+    });
+  });
+  router.put("/admin/notifications/logo", requireAuth, requireAdminOnly, async (req, res) => {
+    try {
+      const ip = getClientIp(req);
+      const body = req.body || {};
+      let resolvedPushLogoUrl = null;
+      if (body.removeLogo === true || body.pushLogoUrl === null || body.pushLogoUrl === "") {
+        resolvedPushLogoUrl = null;
+      } else if (typeof body.logoDataUrl === "string" && body.logoDataUrl.trim().startsWith("data:image/")) {
+        resolvedPushLogoUrl = saveUploadedBrandLogo(body.logoDataUrl.trim());
+      } else if (typeof body.pushLogoUrl === "string" && body.pushLogoUrl.trim()) {
+        const raw = body.pushLogoUrl.trim();
+        if (raw.startsWith("data:image/")) {
+          resolvedPushLogoUrl = saveUploadedBrandLogo(raw);
+        } else if (raw.startsWith("/api/brand/media/") || raw.startsWith("/pwa-") || /^https?:\/\//i.test(raw)) {
+          resolvedPushLogoUrl = sanitizeText(raw, 400);
+        } else {
+          throw new Error("Push notification logo must be an uploaded image or valid http/https URL.");
+        }
+      }
+      const updatedFlags = await withTransaction((db) => {
+        const current = db.settings.notificationFlags || {
+          notificationsEnabled: true,
+          agentDepositNotifications: true,
+          lotteryResultsNotifications: true,
+          depositApprovedNotifications: true,
+          shopOrderNotifications: true,
+          withdrawalApprovedNotifications: true,
+          nativePushBarAlerts: true,
+          pushLogoUrl: null,
+          messagePushNotifications: true,
+          messagePushUser: true,
+          messagePushAdmin: true,
+          messagePushAgent: true,
+          messagePushRepresentative: true
+        };
+        db.settings.notificationFlags = {
+          ...current,
+          pushLogoUrl: resolvedPushLogoUrl
+        };
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "PUSH_NOTIFICATION_LOGO_UPDATED",
+          "settings",
+          "notification_logo",
+          { pushLogoUrl: resolvedPushLogoUrl },
+          ip
+        );
+        return db.settings.notificationFlags;
+      });
+      broadcastChatEvent("lottery:overview_updated", {
+        reason: "notification_logo_updated"
+      });
+      res.json({
+        success: true,
+        message: resolvedPushLogoUrl ? "Push notification logo updated across mobile alerts!" : "Push notification logo reset to default icon.",
+        pushLogoUrl: updatedFlags.pushLogoUrl ?? null,
+        notificationFlags: updatedFlags
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to update push notification logo."
+      });
+    }
+  });
+  router.post("/admin/notifications/broadcast", requireAuth, requireAdminOnly, async (req, res) => {
+    try {
+      const { title, message, url, targetRole } = req.body || {};
+      if (!title || !message) {
+        return res.status(400).json({ success: false, message: "Title and message required." });
+      }
+      const safeTitle = sanitizeText(title, 120);
+      const safeMessage = sanitizeText(message, 400);
+      const safeUrl = sanitizeText(url || "/", 200);
+      const normalizedRole = targetRole === "user" || targetRole === "admin" || targetRole === "agent" || targetRole === "representative" ? targetRole : "all";
+      const matchedUserIds = await withTransaction((db) => {
+        if (db.settings.notificationFlags && db.settings.notificationFlags.notificationsEnabled === false) {
+          throw new Error("System notifications are globally disabled in settings.");
+        }
+        const ids = [];
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        for (const u of db.users) {
+          if (u.status !== "active") continue;
+          const uGroup = classifyUserPushRole(u.role);
+          if (normalizedRole !== "all" && normalizedRole !== uGroup) continue;
+          if (normalizedRole === "representative") continue;
+          ids.push(u.id);
+          db.notifications.unshift({
+            id: generateId("notif"),
+            userId: u.id,
+            title: safeTitle,
+            message: safeMessage,
+            type: "success",
+            isRead: false,
+            createdAt: nowIso
+          });
+        }
+        return ids;
+      });
+      const broadcastTag = `broadcast_${Date.now()}`;
+      if (normalizedRole === "all") {
+        broadcastChatEvent("notification:broadcast", {
+          title: safeTitle,
+          message: safeMessage,
+          url: safeUrl,
+          tag: broadcastTag
+        });
+        dispatchMessagePushToAllRepresentatives({
+          title: safeTitle,
+          message: safeMessage,
+          tag: broadcastTag,
+          url: "/support/rep"
+        });
+      } else if (normalizedRole === "representative") {
+        dispatchMessagePushToAllRepresentatives({
+          title: safeTitle,
+          message: safeMessage,
+          tag: broadcastTag,
+          url: "/support/rep"
+        });
+      } else if (matchedUserIds.length > 0) {
+        sendChatEventToUsers(matchedUserIds, "notification:broadcast", {
+          title: safeTitle,
+          message: safeMessage,
+          url: safeUrl,
+          tag: broadcastTag,
+          targetRole: normalizedRole
+        });
+      }
+      const targetLabel = normalizedRole === "all" ? "all roles (Users, Admins, Agents & Representatives)" : normalizedRole === "representative" ? "Support Representatives" : `${normalizedRole}s`;
+      res.json({ success: true, message: `Broadcast dispatched to ${targetLabel}.` });
+    } catch (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Broadcast failed." });
     }
   });
   router.put("/admin/brand", requireAuth, requireStaff, async (req, res) => {
@@ -11100,8 +13367,11 @@ function createApiRouter() {
     const ipMap = /* @__PURE__ */ new Map();
     const deviceMap = /* @__PURE__ */ new Map();
     for (const u of regularUsers) {
-      if (u.registeredIp) {
-        const normIp = normalizeClientIp(u.registeredIp);
+      const seenIps = /* @__PURE__ */ new Set();
+      if (u.registeredIp) seenIps.add(normalizeClientIp(u.registeredIp));
+      if (u.lastLoginIp) seenIps.add(normalizeClientIp(u.lastLoginIp));
+      for (const normIp of seenIps) {
+        if (!normIp || normIp === "unknown") continue;
         const list = ipMap.get(normIp) || [];
         list.push(u);
         ipMap.set(normIp, list);
@@ -11338,6 +13608,7 @@ function createApiRouter() {
           user.status = "active";
           user.suspendedReason = null;
           user.suspendedAt = null;
+          user.restoredAt = now;
           user.updatedAt = now;
           pushSecurityEvent(db, {
             type: "USER_RESTORED",
@@ -11697,23 +13968,47 @@ function createApiRouter() {
       });
     }
   });
-  router.post("/user/otp/verify", requireAuth, async (req, res) => {
+  router.post("/user/otp/verify", requireAuth, pinOtpLimiter, async (req, res) => {
     try {
+      const userId = req.authUser.id;
+      const otpLock = checkSecretBruteForceLockout("otp_verify", userId);
+      if (otpLock.locked) {
+        res.status(429).json({
+          success: false,
+          valid: false,
+          message: `Too many failed OTP attempts. Please wait ${otpLock.retryMinutes} minute(s) before trying again.`
+        });
+        return;
+      }
       const candidate = String(req.body?.code || "").trim();
       const db = getDbSnapshot();
-      const user = db.users.find((u) => u.id === req.authUser.id);
+      const user = db.users.find((u) => u.id === userId);
       if (!user || !user.otpSecret) {
         throw new Error("OTP authenticator is not initialized.");
       }
       const valid = verifyTimedOtp(user.otpSecret, candidate, Date.now(), 30);
       if (!valid) {
+        const fail = recordFailedSecretAttempt("otp_verify", userId, 5, 10 * 60 * 1e3);
+        if (fail.triggeredLockout) {
+          const ip = normalizeClientIp(getClientIp(req));
+          await withTransaction((d) => {
+            pushSecurityEvent(d, {
+              type: "BRUTE_FORCE_LOCKOUT",
+              severity: "warning",
+              ip,
+              username: user.username,
+              message: `OTP verification locked for @${user.username} after ${fail.attempts} invalid codes (${fail.lockoutMinutes}m).`
+            });
+          });
+        }
         res.status(400).json({
           success: false,
           valid: false,
-          message: "Invalid or expired OTP code. Please enter the live 6-digit code."
+          message: fail.triggeredLockout ? `Too many invalid OTP attempts. Locked for ${fail.lockoutMinutes} minute(s).` : `Invalid or expired OTP code. ${fail.remainingAttempts} attempt(s) remaining.`
         });
         return;
       }
+      clearSecretAttempts("otp_verify", userId);
       res.json({
         success: true,
         valid: true,
@@ -11727,7 +14022,7 @@ function createApiRouter() {
       });
     }
   });
-  router.post("/user/otp/rotate-secret", requireAuth, async (req, res) => {
+  router.post("/user/otp/rotate-secret", requireAuth, pinOtpLimiter, async (req, res) => {
     try {
       const userId = req.authUser.id;
       let nextSecret = "";
@@ -12867,8 +15162,9 @@ function createApiRouter() {
       smtpJob = recorded.job;
     }
     if (uniqueChannels.includes("notification") && user) {
+      const notifId = generateId("notif");
       db.notifications.unshift({
-        id: generateId("notif"),
+        id: notifId,
         userId: user.id,
         title: opts.subject,
         message: opts.message.slice(0, 220),
@@ -12876,6 +15172,16 @@ function createApiRouter() {
         isRead: false,
         createdAt: nowIso
       });
+      if (db.settings.notificationFlags?.notificationsEnabled !== false && db.settings.notificationFlags?.shopOrderNotifications !== false) {
+        sendChatEventToUsers([user.id], "notification:new", {
+          id: notifId,
+          title: opts.subject,
+          message: opts.message.slice(0, 220),
+          type: opts.notifType || "info",
+          url: "/shop",
+          tag: `shop_order_${order.id}`
+        });
+      }
     }
     let dmToEmit = null;
     const staffIds = db.users.filter((u) => u.role === "admin" || u.role === "moderator").map((u) => u.id);
@@ -13077,6 +15383,37 @@ function createApiRouter() {
       });
       if (result.dmToEmit) {
         sendChatEventToUsers(result.staffIds, "admin:inbox_message", result.dmToEmit);
+      }
+      dispatchMessagePushToAdmins({
+        senderId: req.authUser.id,
+        title: `Shop Inquiry from @${result.msg.username}`,
+        message: `${result.msg.subject}: ${result.msg.message}`.slice(0, 140),
+        tag: `msg_shop_${result.msg.id}`,
+        url: `/admin/inbox/${result.msg.userId}`,
+        category: "shop_message",
+        senderName: result.msg.senderName
+      });
+      if (orderId) {
+        const snap = getDbSnapshot();
+        const order = (snap.shopOrders || []).find((o) => o.id === orderId);
+        const sellerRecipients = [];
+        if (order?.sellerUserId) sellerRecipients.push(order.sellerUserId);
+        if (order?.agentId) {
+          const linkedAgent = (snap.agents || []).find((a) => a.id === order.agentId);
+          if (linkedAgent?.userId) sellerRecipients.push(linkedAgent.userId);
+        }
+        if (sellerRecipients.length > 0) {
+          dispatchMessagePushToUsers({
+            senderId: req.authUser.id,
+            recipientUserIds: sellerRecipients,
+            title: `Shop Order Inquiry #${orderId.slice(-6).toUpperCase()}`,
+            message: result.msg.message.slice(0, 140),
+            tag: `msg_shop_agent_${result.msg.id}`,
+            urlByRole: { agent: "/agent", admin: `/admin/inbox/${result.msg.userId}` },
+            category: "shop_message",
+            senderName: result.msg.senderName
+          });
+        }
       }
       broadcastChatEvent("shop:orders_updated", {
         action: "inbox_message",
@@ -15886,8 +18223,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
     };
   };
   const toSafeServerCluster = (sc) => {
-    const rawKey = sc.php.bridgeApiKey || "";
-    const preview = rawKey.length > 8 ? `${rawKey.slice(0, 4)}\u2022\u2022\u2022\u2022${rawKey.slice(-3)}` : rawKey ? "\u2022\u2022\u2022\u2022\u2022\u2022" : "";
+    const rawKey1 = sc.php.bridgeApiKey || "";
+    const preview1 = rawKey1.length > 8 ? `${rawKey1.slice(0, 4)}\u2022\u2022\u2022\u2022${rawKey1.slice(-3)}` : rawKey1 ? "\u2022\u2022\u2022\u2022\u2022\u2022" : "";
+    const rawKey2 = sc.php.bridge2ApiKey || "";
+    const preview2 = rawKey2.length > 8 ? `${rawKey2.slice(0, 4)}\u2022\u2022\u2022\u2022${rawKey2.slice(-3)}` : rawKey2 ? "\u2022\u2022\u2022\u2022\u2022\u2022" : "";
     return {
       ...sc,
       mysql: {
@@ -15900,9 +18239,14 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         bridgeApiKey: void 0,
         bridgeDbPassword: void 0,
         manualDbPassword: void 0,
-        hasBridgeApiKey: Boolean(rawKey),
-        bridgeApiKeyPreview: preview,
+        hasBridgeApiKey: Boolean(rawKey1),
+        bridgeApiKeyPreview: preview1,
         hasBridgeDbPassword: Boolean(sc.php.bridgeDbPassword),
+        bridge2ApiKey: void 0,
+        bridge2DbPassword: void 0,
+        hasBridge2ApiKey: Boolean(rawKey2),
+        bridge2ApiKeyPreview: preview2,
+        hasBridge2DbPassword: Boolean(sc.php.bridge2DbPassword),
         hasManualDbPassword: Boolean(sc.php.manualDbPassword)
       }
     };
@@ -16011,6 +18355,33 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
           }
           if (typeof body.php.bridgeAllowedOrigins === "string") {
             sc.php.bridgeAllowedOrigins = sanitizeText(body.php.bridgeAllowedOrigins, 300) || "*";
+          }
+          if (typeof body.php.bridge2EndpointUrl === "string") {
+            sc.php.bridge2EndpointUrl = sanitizeText(body.php.bridge2EndpointUrl, 240);
+          }
+          if (typeof body.php.bridge2ApiKey === "string" && body.php.bridge2ApiKey.trim()) {
+            sc.php.bridge2ApiKey = sanitizeText(body.php.bridge2ApiKey, 160);
+          }
+          if (typeof body.php.bridge2HeaderName === "string" && body.php.bridge2HeaderName.trim()) {
+            sc.php.bridge2HeaderName = sanitizeText(body.php.bridge2HeaderName, 60).replace(/[^A-Za-z0-9-_]/g, "") || "X-Bridge-Key";
+          }
+          if (typeof body.php.bridge2DbHost === "string") {
+            sc.php.bridge2DbHost = sanitizeText(body.php.bridge2DbHost, 120) || "localhost";
+          }
+          if (typeof body.php.bridge2DbName === "string") {
+            sc.php.bridge2DbName = sanitizeText(body.php.bridge2DbName, 80);
+          }
+          if (typeof body.php.bridge2DbUser === "string") {
+            sc.php.bridge2DbUser = sanitizeText(body.php.bridge2DbUser, 80);
+          }
+          if (typeof body.php.bridge2DbPassword === "string" && body.php.bridge2DbPassword.length > 0) {
+            sc.php.bridge2DbPassword = body.php.bridge2DbPassword.slice(0, 160);
+          }
+          if (typeof body.php.bridge2AllowedOrigins === "string") {
+            sc.php.bridge2AllowedOrigins = sanitizeText(body.php.bridge2AllowedOrigins, 300) || "*";
+          }
+          if (body.php.activeBridge === "bridge_1" || body.php.activeBridge === "bridge_2") {
+            sc.php.activeBridge = body.php.activeBridge;
           }
           if (typeof body.php.manualDbHost === "string") {
             sc.php.manualDbHost = sanitizeText(body.php.manualDbHost, 120) || "localhost";
@@ -16182,6 +18553,43 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         phpStatus = "configured";
         phpMsg = `Option 1 Configured (X-Bridge-Key \xB7 ${scSnap.php.bridgeDbName || "veloralb_lottery"}) \u2014 paste your cPanel bridge.php URL (e.g. https://yourdomain.com/bridge.php) and click Send Test Request.`;
       }
+      let bridge2HttpCode = null;
+      let bridge2LatencyMs = null;
+      let bridge2Status = scSnap.php.bridge2LastStatus || "configured";
+      let bridge2DetectedVer = scSnap.php.bridge2DetectedVersion || null;
+      let bridge2Msg = scSnap.php.bridge2LastMessage || "Bridge 2 (Secondary) configured.";
+      if (scSnap.php.bridge2EndpointUrl && /^https?:\/\//i.test(scSnap.php.bridge2EndpointUrl)) {
+        const started2 = Date.now();
+        try {
+          const headerName2 = scSnap.php.bridge2HeaderName || "X-Bridge-Key";
+          const apiKey2 = scSnap.php.bridge2ApiKey || "";
+          const resp2 = await fetch(scSnap.php.bridge2EndpointUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              [headerName2]: apiKey2,
+              "X-Bridge-Key": apiKey2,
+              Authorization: `Bearer ${apiKey2}`
+            },
+            body: JSON.stringify({
+              action: "ping",
+              token: apiKey2,
+              timestamp: now
+            }),
+            signal: AbortSignal.timeout(4500)
+          });
+          bridge2LatencyMs = Math.max(1, Date.now() - started2);
+          bridge2HttpCode = resp2.status;
+          const jsonBody2 = await resp2.json().catch(() => null);
+          if (jsonBody2?.php_version) bridge2DetectedVer = `PHP ${jsonBody2.php_version}`;
+          const ok2 = resp2.ok && (jsonBody2?.ok !== false && jsonBody2?.success !== false);
+          bridge2Status = ok2 ? "external_connected" : "unreachable";
+          bridge2Msg = ok2 ? `Bridge 2 pong OK \u2014 HTTP ${resp2.status} (${bridge2LatencyMs} ms)${jsonBody2?.time ? ` \xB7 ${jsonBody2.time}` : ""}${bridge2DetectedVer ? ` \xB7 ${bridge2DetectedVer}` : ""}` : `Bridge 2 returned HTTP ${resp2.status} (${bridge2LatencyMs} ms)${jsonBody2?.error || jsonBody2?.message ? ` \u2014 ${jsonBody2.error || jsonBody2.message}` : ""}`;
+        } catch (err) {
+          bridge2Status = "unreachable";
+          bridge2Msg = `Bridge 2 request failed: ${err instanceof Error ? err.message : "timeout"}`;
+        }
+      }
       const updated = await withTransaction((db) => {
         const sc = db.serverCluster;
         sc.nodes = sc.nodes.map((node) => {
@@ -16201,6 +18609,12 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         sc.mysql.lastMessage = mysqlProbe.ok ? `MySQL TCP ${sc.mysql.host}:${sc.mysql.port} (DB: ${sc.mysql.database}, User: ${sc.mysql.username}) reachable (${mysqlProbe.latencyMs} ms).` : `MySQL TCP ${sc.mysql.host}:${sc.mysql.port} (DB: ${sc.mysql.database}) unreachable (${mysqlProbe.error || "refused"}) \u2014 local JSON persistence active.`;
         sc.php.bridgeLastHttpCode = bridgeHttpCode;
         sc.php.bridgeLastLatencyMs = bridgeLatencyMs;
+        sc.php.bridge2LastHttpCode = bridge2HttpCode;
+        sc.php.bridge2LastLatencyMs = bridge2LatencyMs;
+        sc.php.bridge2LastStatus = bridge2Status;
+        sc.php.bridge2DetectedVersion = bridge2DetectedVer;
+        sc.php.bridge2LastCheckedAt = now;
+        sc.php.bridge2LastMessage = bridge2Msg;
         sc.php.manualDbLastStatus = manualDbProbe.ok ? "connected" : "unreachable";
         sc.php.manualDbLastLatencyMs = manualDbProbe.ok ? manualDbProbe.latencyMs : null;
         sc.php.manualDbLastMessage = manualDbProbe.ok ? `Connected to ${sc.php.manualDbHost}:${sc.php.manualDbPort} (DB: ${sc.php.manualDbName}, User: ${sc.php.manualDbUser}) in ${manualDbProbe.latencyMs} ms.` : `TCP ${sc.php.manualDbHost}:${sc.php.manualDbPort} (DB: ${sc.php.manualDbName}) unreachable (${manualDbProbe.error || "refused"}).`;
@@ -16226,20 +18640,74 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
+  router.post("/admin/server/mysql-test", requireAuth, requireStaff, async (req, res) => {
+    try {
+      const body = req.body || {};
+      const host = sanitizeText(body.host || "", 120) || "localhost";
+      const port = Number(body.port) || 3306;
+      const database = sanitizeText(body.database || "", 80);
+      const username = sanitizeText(body.username || "", 80);
+      const password = typeof body.password === "string" ? body.password : void 0;
+      const probe = await probeTcpPort(host, port, 3e3);
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const updated = await withTransaction((db) => {
+        const sc = db.serverCluster;
+        if (body.host) sc.mysql.host = host;
+        if (Number.isFinite(port)) sc.mysql.port = Math.round(port);
+        if (body.database) sc.mysql.database = database;
+        if (body.username) sc.mysql.username = username;
+        if (password !== void 0 && password.length > 0) {
+          sc.mysql.password = password.slice(0, 160);
+        }
+        sc.mysql.lastStatus = probe.ok ? "connected" : "unreachable";
+        sc.mysql.lastLatencyMs = probe.ok ? probe.latencyMs : null;
+        sc.mysql.lastCheckedAt = now;
+        sc.mysql.lastMessage = probe.ok ? `MySQL TCP connection successful to ${host}:${port} (DB: ${database}) in ${probe.latencyMs} ms.` : `MySQL connection failed to ${host}:${port} (${probe.error || "connection refused"}).`;
+        sc.updatedAt = now;
+        return sc;
+      });
+      res.json({
+        success: true,
+        connected: probe.ok,
+        message: updated.mysql.lastMessage,
+        cluster: toSafeServerCluster(updated)
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "MySQL connection test failed."
+      });
+    }
+  });
+  router.get("/admin/schema-sql/download", requireAuth, requireStaff, (_req, res) => {
+    const schemaPath = import_path5.default.resolve(process.cwd(), "database/schema.sql");
+    if (!import_fs6.default.existsSync(schemaPath)) {
+      res.status(404).send("Schema file not found.");
+      return;
+    }
+    res.setHeader("Content-Type", "application/sql; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="schema.sql"');
+    import_fs6.default.createReadStream(schemaPath).pipe(res);
+  });
   router.post("/admin/server/php-bridge-test", requireAuth, requireStaff, async (req, res) => {
     try {
       const snapshot = getDbSnapshot();
-      const targetUrl = sanitizeText(req.body?.endpointUrl || snapshot.serverCluster.php.endpointUrl || "", 240);
-      const apiKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() || snapshot.serverCluster.php.bridgeApiKey || "";
-      const headerName = sanitizeText(req.body?.bridgeHeaderName || snapshot.serverCluster.php.bridgeHeaderName || "X-Bridge-Key", 60).replace(
+      const bridgeId = req.body?.bridgeId === "bridge_2" ? "bridge_2" : "bridge_1";
+      const isBridge2 = bridgeId === "bridge_2";
+      const defaultUrl = isBridge2 ? snapshot.serverCluster.php.bridge2EndpointUrl || "" : snapshot.serverCluster.php.endpointUrl || "";
+      const defaultKey = isBridge2 ? snapshot.serverCluster.php.bridge2ApiKey || "" : snapshot.serverCluster.php.bridgeApiKey || "";
+      const defaultHeader = isBridge2 ? snapshot.serverCluster.php.bridge2HeaderName || "X-Bridge-Key" : snapshot.serverCluster.php.bridgeHeaderName || "X-Bridge-Key";
+      const targetUrl = sanitizeText(req.body?.endpointUrl || defaultUrl, 240);
+      const apiKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() || defaultKey;
+      const headerName = sanitizeText(req.body?.bridgeHeaderName || defaultHeader, 60).replace(
         /[^A-Za-z0-9-_]/g,
         ""
       ) || "X-Bridge-Key";
       if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-        throw new Error("Please enter a valid bridge.php URL (starting with https:// or http://).");
+        throw new Error(`Please enter a valid ${isBridge2 ? "Bridge 2" : "Bridge 1"} URL (starting with https:// or http://).`);
       }
       if (!apiKey) {
-        throw new Error("Please enter or generate a Bridge Key first.");
+        throw new Error(`Please enter or generate a Bridge Key for ${isBridge2 ? "Bridge 2" : "Bridge 1"} first.`);
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const started = Date.now();
@@ -16287,16 +18755,29 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       }
       const updated = await withTransaction((db) => {
         const php = db.serverCluster.php;
-        php.mode = "bridge_api";
-        php.endpointUrl = targetUrl;
-        php.bridgeApiKey = apiKey;
-        php.bridgeHeaderName = headerName;
-        php.bridgeLastHttpCode = httpStatus;
-        php.bridgeLastLatencyMs = latencyMs;
-        php.detectedVersion = detectedVer || php.detectedVersion;
-        php.lastStatus = ok ? "external_connected" : "unreachable";
-        php.lastCheckedAt = now;
-        php.lastMessage = ok ? `bridge.php pong OK (${headerName}) \u2014 HTTP ${httpStatus} (${latencyMs} ms)${serverTime ? ` \xB7 ${serverTime}` : ""}${detectedVer ? ` \xB7 ${detectedVer}` : ""}` : `bridge.php request failed (${httpStatus ? `HTTP ${httpStatus}` : "Network error"}, ${latencyMs} ms): ${responsePreview}`;
+        const msg = ok ? `${isBridge2 ? "Bridge 2" : "Bridge 1"} pong OK (${headerName}) \u2014 HTTP ${httpStatus} (${latencyMs} ms)${serverTime ? ` \xB7 ${serverTime}` : ""}${detectedVer ? ` \xB7 ${detectedVer}` : ""}` : `${isBridge2 ? "Bridge 2" : "Bridge 1"} request failed (${httpStatus ? `HTTP ${httpStatus}` : "Network error"}, ${latencyMs} ms): ${responsePreview}`;
+        if (isBridge2) {
+          php.bridge2EndpointUrl = targetUrl;
+          php.bridge2ApiKey = apiKey;
+          php.bridge2HeaderName = headerName;
+          php.bridge2LastHttpCode = httpStatus;
+          php.bridge2LastLatencyMs = latencyMs;
+          php.bridge2DetectedVersion = detectedVer || php.bridge2DetectedVersion;
+          php.bridge2LastStatus = ok ? "external_connected" : "unreachable";
+          php.bridge2LastCheckedAt = now;
+          php.bridge2LastMessage = msg;
+        } else {
+          php.mode = "bridge_api";
+          php.endpointUrl = targetUrl;
+          php.bridgeApiKey = apiKey;
+          php.bridgeHeaderName = headerName;
+          php.bridgeLastHttpCode = httpStatus;
+          php.bridgeLastLatencyMs = latencyMs;
+          php.detectedVersion = detectedVer || php.detectedVersion;
+          php.lastStatus = ok ? "external_connected" : "unreachable";
+          php.lastCheckedAt = now;
+          php.lastMessage = msg;
+        }
         db.serverCluster.updatedAt = now;
         return db.serverCluster;
       });
@@ -16306,7 +18787,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         httpStatus,
         latencyMs,
         responsePreview,
-        message: updated.php.lastMessage,
+        message: isBridge2 ? updated.php.bridge2LastMessage : updated.php.lastMessage,
         cluster: toSafeServerCluster(updated)
       });
     } catch (err) {
@@ -16320,9 +18801,14 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
     try {
       const snapshot = getDbSnapshot();
       const php = snapshot.serverCluster.php;
-      const targetUrl = sanitizeText(req.body?.endpointUrl || php.endpointUrl || "", 240);
-      const apiKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() || php.bridgeApiKey || "";
-      const headerName = sanitizeText(req.body?.bridgeHeaderName || php.bridgeHeaderName || "X-Bridge-Key", 60).replace(
+      const bridgeId = req.body?.bridgeId === "bridge_2" ? "bridge_2" : "bridge_1";
+      const isBridge2 = bridgeId === "bridge_2";
+      const defaultUrl = isBridge2 ? php.bridge2EndpointUrl || "" : php.endpointUrl || "";
+      const defaultKey = isBridge2 ? php.bridge2ApiKey || "" : php.bridgeApiKey || "";
+      const defaultHeader = isBridge2 ? php.bridge2HeaderName || "X-Bridge-Key" : php.bridgeHeaderName || "X-Bridge-Key";
+      const targetUrl = sanitizeText(req.body?.endpointUrl || defaultUrl, 240);
+      const apiKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() || defaultKey;
+      const headerName = sanitizeText(req.body?.bridgeHeaderName || defaultHeader, 60).replace(
         /[^A-Za-z0-9-_]/g,
         ""
       ) || "X-Bridge-Key";
@@ -16330,10 +18816,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       const sql = String(req.body?.sql || "").trim();
       const params = Array.isArray(req.body?.params) ? req.body.params : [];
       if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-        throw new Error("Enter your live bridge.php Endpoint URL first.");
+        throw new Error(`Enter live ${isBridge2 ? "Bridge 2" : "Bridge 1"} Endpoint URL first.`);
       }
       if (!apiKey) {
-        throw new Error("Bridge Key is required.");
+        throw new Error(`${isBridge2 ? "Bridge 2" : "Bridge 1"} Key is required.`);
       }
       if (!sql) {
         throw new Error("SQL statement is required.");
@@ -16432,13 +18918,22 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.get("/admin/server/download-bridge-php", requireAuth, requireStaff, (_req, res) => {
+  router.get("/admin/server/download-bridge-php", requireAuth, requireStaff, (req, res) => {
     const db = getDbSnapshot();
     const php = db.serverCluster.php;
+    const isBridge2 = req.query?.bridge === "2";
     const esc = (v) => String(v || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    const origins = (php.bridgeAllowedOrigins || "*").split(",").map((s) => s.trim()).filter(Boolean);
+    const host = isBridge2 ? php.bridge2DbHost || "localhost" : php.bridgeDbHost || "localhost";
+    const dbName = isBridge2 ? php.bridge2DbName || "veloralb_lottery" : php.bridgeDbName || "veloralb_lottery";
+    const dbUser = isBridge2 ? php.bridge2DbUser || "veloralb_billal" : php.bridgeDbUser || "veloralb_billal";
+    const dbPass = isBridge2 ? php.bridge2DbPassword || "" : php.bridgeDbPassword || "";
+    const bridgeKey = isBridge2 ? php.bridge2ApiKey || "Billal2026@bd" : php.bridgeApiKey || "Billal2026@bd";
+    const allowed = isBridge2 ? php.bridge2AllowedOrigins || "*" : php.bridgeAllowedOrigins || "*";
+    const header = isBridge2 ? php.bridge2HeaderName || "X-Bridge-Key" : php.bridgeHeaderName || "X-Bridge-Key";
+    const origins = allowed.split(",").map((s) => s.trim()).filter(Boolean);
     const originsPhp = (origins.length > 0 ? origins : ["*"]).map((o) => `'${esc(o)}'`).join(", ");
-    const safeHeader = (php.bridgeHeaderName || "X-Bridge-Key").replace(/[^A-Za-z0-9-_]/g, "") || "X-Bridge-Key";
+    const safeHeader = header.replace(/[^A-Za-z0-9-_]/g, "") || "X-Bridge-Key";
+    const filename = isBridge2 ? "bridge2.php" : "bridge1.php";
     const code = `<?php
 declare(strict_types=1);
 
@@ -16447,11 +18942,11 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 
 $ENV = [
-    'DB_HOST'    => '${esc(php.bridgeDbHost || "localhost")}',
-    'DB_NAME'    => '${esc(php.bridgeDbName || "veloralb_lottery")}',
-    'DB_USER'    => '${esc(php.bridgeDbUser || "veloralb_billal")}',
-    'DB_PASS'    => '${esc(php.bridgeDbPassword || "")}',
-    'BRIDGE_KEY' => '${esc(php.bridgeApiKey || "Billal2026@bd")}',
+    'DB_HOST'    => '${esc(host)}',
+    'DB_NAME'    => '${esc(dbName)}',
+    'DB_USER'    => '${esc(dbUser)}',
+    'DB_PASS'    => '${esc(dbPass)}',
+    'BRIDGE_KEY' => '${esc(bridgeKey)}',
     'ALLOWED_ORIGINS' => [${originsPhp}],
 ];
 
@@ -16632,7 +19127,7 @@ try {
 }
 `;
     res.setHeader("Content-Type", "application/x-httpd-php; charset=utf-8");
-    res.setHeader("Content-Disposition", 'attachment; filename="bridge.php"');
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.send(code);
   });
   router.get("/admin/server/download-db-config-php", requireAuth, requireStaff, (_req, res) => {
@@ -16867,8 +19362,120 @@ try {
         ticketCommissionsPaid: Math.round(ticketCommissionsPaid * 100) / 100,
         totalEventsCount: state.commissions.length
       },
-      topReferrers: buildTopReferrers(db, 30),
-      commissions: state.commissions.slice(0, 300)
+      topReferrers: buildTopReferrers(db, 100),
+      commissions: state.commissions.slice(0, 500)
+    });
+  });
+  router.get("/admin/referrals/user/:userId", requireAuth, requireStaff, (req, res) => {
+    const db = getDbSnapshot();
+    const state = ensureReferralState(db);
+    const targetUserId = decodeURIComponent(String(req.params.userId || "")).trim();
+    const targetUser = db.users.find((u) => u.id === targetUserId);
+    if (!targetUser) {
+      res.status(404).json({ success: false, message: "User not found." });
+      return;
+    }
+    const referredByUser = targetUser.referredByUserId ? db.users.find((u) => u.id === targetUser.referredByUserId) || null : null;
+    const invitedUsers = db.users.filter((u) => u.referredByUserId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const commissionsEarned = state.commissions.filter((c) => c.referrerUserId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const commissionsGenerated = state.commissions.filter((c) => c.referredUserId === targetUser.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const commissionByInvitee = /* @__PURE__ */ new Map();
+    let signupEarned = 0;
+    let depositEarned = 0;
+    let ticketEarned = 0;
+    let depositEventsCount = 0;
+    let ticketEventsCount = 0;
+    let signupEventsCount = 0;
+    for (const c of commissionsEarned) {
+      commissionByInvitee.set(
+        c.referredUserId,
+        Math.round(((commissionByInvitee.get(c.referredUserId) || 0) + c.commissionAmount) * 100) / 100
+      );
+      if (c.trigger === "signup") {
+        signupEarned += c.commissionAmount;
+        signupEventsCount += 1;
+      } else if (c.trigger === "deposit") {
+        depositEarned += c.commissionAmount;
+        depositEventsCount += 1;
+      } else if (c.trigger === "ticket_purchase") {
+        ticketEarned += c.commissionAmount;
+        ticketEventsCount += 1;
+      }
+    }
+    const ticketsCountByUser = /* @__PURE__ */ new Map();
+    for (const t of db.tickets) {
+      if (t.status !== "refunded") {
+        ticketsCountByUser.set(t.userId, (ticketsCountByUser.get(t.userId) || 0) + 1);
+      }
+    }
+    const invitedFriends = invitedUsers.map((u) => ({
+      id: u.id,
+      username: u.username,
+      fullName: u.fullName,
+      avatarUrl: u.avatarUrl || buildSvgAvatar(u.fullName || u.username),
+      status: u.status,
+      totalDeposited: Number(u.totalDeposited) || 0,
+      ticketsBought: ticketsCountByUser.get(u.id) || 0,
+      commissionGenerated: commissionByInvitee.get(u.id) || 0,
+      joinedAt: u.createdAt
+    }));
+    const walletAudit = db.transactions.filter(
+      (t) => t.userId === targetUser.id && (t.category === "referral_commission" || t.category === "referral_signup_bonus")
+    ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 300).map((t) => ({
+      id: t.id,
+      category: t.category,
+      amount: t.amount,
+      balanceAfter: t.balanceAfter,
+      referenceId: t.referenceId,
+      description: t.description,
+      createdAt: t.createdAt
+    }));
+    const totalEarnedFromRecords = Math.round((signupEarned + depositEarned + ticketEarned) * 100) / 100;
+    const totalGeneratedForReferrer = Math.round(
+      commissionsGenerated.reduce((sum, c) => sum + c.commissionAmount, 0) * 100
+    ) / 100;
+    res.json({
+      success: true,
+      currencySymbol: db.settings.currencySymbol || "\u09F3",
+      config: state.config,
+      user: {
+        id: targetUser.id,
+        fullName: targetUser.fullName,
+        username: targetUser.username,
+        email: targetUser.email,
+        phone: targetUser.phone,
+        role: targetUser.role,
+        status: targetUser.status,
+        avatarUrl: targetUser.avatarUrl || buildSvgAvatar(targetUser.fullName || targetUser.username),
+        balance: Number(targetUser.balance) || 0,
+        totalDeposited: Number(targetUser.totalDeposited) || 0,
+        totalWithdrawn: Number(targetUser.totalWithdrawn) || 0,
+        ticketsBought: ticketsCountByUser.get(targetUser.id) || 0,
+        referralCode: targetUser.referralCode || "",
+        referredByUserId: targetUser.referredByUserId ?? null,
+        referredByUsername: referredByUser?.username || targetUser.referredByUsername || null,
+        referredByFullName: referredByUser?.fullName || null,
+        registeredIp: targetUser.registeredIp || null,
+        lastLoginIp: targetUser.lastLoginIp || null,
+        joinedAt: targetUser.createdAt
+      },
+      stats: {
+        totalInvited: Math.max(invitedUsers.length, Number(targetUser.referralCount) || 0),
+        activeInvited: invitedUsers.filter((u) => u.status === "active").length,
+        totalEarned: Math.max(totalEarnedFromRecords, Number(targetUser.referralEarnings) || 0),
+        signupEarned: Math.round(signupEarned * 100) / 100,
+        depositEarned: Math.round(depositEarned * 100) / 100,
+        ticketEarned: Math.round(ticketEarned * 100) / 100,
+        signupEventsCount,
+        depositEventsCount,
+        ticketEventsCount,
+        totalEventsCount: commissionsEarned.length,
+        totalGeneratedForReferrer
+      },
+      invitedFriends,
+      commissionsEarned,
+      commissionsGenerated,
+      walletAudit
     });
   });
   router.put("/admin/referrals/config", requireAuth, requireStaff, async (req, res) => {
@@ -16884,6 +19491,7 @@ try {
         const cur = state.config;
         state.config = {
           enabled: typeof body.enabled === "boolean" ? body.enabled : cur.enabled,
+          requireDepositForCommission: typeof body.requireDepositForCommission === "boolean" ? body.requireDepositForCommission : cur.requireDepositForCommission,
           signupBonusForReferrer: clampNum(
             body.signupBonusForReferrer,
             0,
@@ -17203,6 +19811,20 @@ try {
         });
         sendChatEventToUsers([req.authUser.id, targetUserId], "direct:message", created.dm);
         sendChatEventToUsers(created.staffIds, "admin:inbox_message", created.dm);
+        dispatchMessagePushToUsers({
+          senderId: req.authUser.id,
+          recipientUserIds: [targetUserId],
+          title: `Admin Support Reply (@${created.dm.senderUsername})`,
+          message: created.dm.message.slice(0, 140),
+          tag: `msg_admin_reply_${created.dm.id}`,
+          urlByRole: {
+            user: `/chat/direct/user/${created.dm.senderId}`,
+            agent: "/agent",
+            admin: `/admin/inbox/${created.dm.senderId}`
+          },
+          category: "direct_message",
+          senderName: created.dm.senderFullName || created.dm.senderUsername
+        });
         res.status(201).json({
           success: true,
           conversationKey: created.dm.conversationKey,
@@ -17404,6 +20026,7 @@ try {
     "/agent/players/lookup",
     requireAuth,
     requireAgent,
+    agentDeskLimiter,
     (req, res) => {
       const rawQ = sanitizeText(String(req.query?.q || ""), 120).replace(/^@+/, "").trim().toLowerCase();
       if (!rawQ) {
@@ -17440,6 +20063,7 @@ try {
     "/agent/cash-out/request-otp",
     requireAuth,
     requireAgent,
+    pinOtpLimiter,
     async (req, res) => {
       try {
         const identifier = sanitizeText(req.body?.playerIdentifier, 120).replace(/^@+/, "").toLowerCase();
@@ -17542,6 +20166,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
     "/agent/cash-out/direct",
     requireAuth,
     requireAgent,
+    pinOtpLimiter,
     async (req, res) => {
       try {
         const identifier = sanitizeText(req.body?.playerIdentifier, 120).replace(/^@+/, "").toLowerCase();
@@ -17552,6 +20177,15 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         const ip = getClientIp(req);
         if (!identifier) {
           res.status(400).json({ success: false, message: "Search and select a player username first." });
+          return;
+        }
+        const cashOutOtpScopeKey = `${req.authUser.id}:${identifier}`;
+        const otpLock = checkSecretBruteForceLockout("agent_cashout_otp", cashOutOtpScopeKey);
+        if (otpLock.locked) {
+          res.status(429).json({
+            success: false,
+            message: `Cash-Out OTP verification temporarily locked due to repeated invalid codes. Try again in ${otpLock.retryMinutes} minute(s).`
+          });
           return;
         }
         if (!Number.isFinite(amount) || amount < 10 || amount > 2e5) {
@@ -17589,10 +20223,25 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             player.otpSecret && verifyTimedOtp(player.otpSecret, otpCode, Date.now(), 30)
           );
           if (!matchedSentOtp && !matchedLiveTotp) {
-            throw new Error(
-              "Invalid or expired 6-digit Player OTP. Cash-Out cannot be completed without valid user OTP."
-            );
+            const fail = recordFailedSecretAttempt("agent_cashout_otp", cashOutOtpScopeKey, 5, 15 * 60 * 1e3);
+            if (fail.triggeredLockout) {
+              agentCashOutOtps.delete(otpKey);
+              pushSecurityEvent(db, {
+                type: "BRUTE_FORCE_LOCKOUT",
+                severity: "critical",
+                ip,
+                username: agentUser.username,
+                message: `Agent @${agent.username} locked from direct OTP Cash-Out for "${player.username}" after ${fail.attempts} invalid OTP guesses.`
+              });
+              return {
+                otpError: `Too many invalid 6-digit OTP attempts. Verification locked for ${fail.lockoutMinutes} minute(s); request a fresh OTP afterward.`
+              };
+            }
+            return {
+              otpError: `Invalid or expired 6-digit Player OTP. ${fail.remainingAttempts} attempt(s) remaining.`
+            };
           }
+          clearSecretAttempts("agent_cashout_otp", cashOutOtpScopeKey);
           if (player.balance < amount) {
             throw new Error(
               `Insufficient player balance (${db.settings.currencySymbol}${player.balance}).`
@@ -17708,6 +20357,13 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             agentNewBalance: agentUser.balance
           };
         });
+        if ("otpError" in outcome && outcome.otpError) {
+          res.status(400).json({
+            success: false,
+            message: outcome.otpError
+          });
+          return;
+        }
         res.json({
           success: true,
           message: `Cash-Out of ${outcome.amount} from @${outcome.playerUsername} completed! Added to your Agent Balance (+${outcome.commission} commission).`,
@@ -17725,6 +20381,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
     "/agent/cash-in/:paymentId/process",
     requireAuth,
     requireAgent,
+    agentDeskLimiter,
     async (req, res) => {
       try {
         const paymentId = sanitizeText(req.params.paymentId, 80);
@@ -17853,8 +20510,28 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             { trxId: pay.trxId, amount: pay.amount, commissionEarned, agentId: agent.id },
             ip
           );
-          return { payment: pay, commissionEarned };
+          const notifyDeposit = db.settings.notificationFlags?.notificationsEnabled !== false && db.settings.notificationFlags?.depositApprovedNotifications !== false;
+          return { payment: pay, commissionEarned, notifyDeposit };
         });
+        if (result.notifyDeposit && result.payment.status === "approved" && result.payment.userId) {
+          sendChatEventToUsers([result.payment.userId], "notification:new", {
+            id: generateId("notif"),
+            title: "Agent Cash-In Approved & Credited",
+            message: `Agent approved your Cash-In deposit of \u09F3${result.payment.amount}. Money added to your wallet!`,
+            type: "success",
+            url: "/wallet",
+            tag: `agent_cashin_${result.payment.id}`
+          });
+        } else if (result.notifyDeposit && result.payment.status === "rejected" && result.payment.userId) {
+          sendChatEventToUsers([result.payment.userId], "notification:new", {
+            id: generateId("notif"),
+            title: "Agent Cash-In Declined",
+            message: `Your Cash-In was declined by agent. ${result.payment.verificationNote || ""}`,
+            type: "warning",
+            url: "/wallet",
+            tag: `agent_cashin_declined_${result.payment.id}`
+          });
+        }
         res.json({
           success: true,
           message: action === "approve" ? `Cash-In approved! Commission earned: ${result.commissionEarned}` : "Cash-In request rejected.",
@@ -17872,6 +20549,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
     "/agent/cash-out/:withdrawalId/process",
     requireAuth,
     requireAgent,
+    agentDeskLimiter,
     async (req, res) => {
       try {
         const withdrawalId = sanitizeText(req.params.withdrawalId, 80);
@@ -17978,8 +20656,28 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             { amount: wd.amount, targetAccount: wd.targetAccount, commissionEarned, agentId: agent.id },
             ip
           );
-          return { withdrawal: wd, commissionEarned };
+          const notifyWithdraw = db.settings.notificationFlags?.notificationsEnabled !== false && db.settings.notificationFlags?.withdrawalApprovedNotifications !== false;
+          return { withdrawal: wd, commissionEarned, notifyWithdraw };
         });
+        if (result.notifyWithdraw && result.withdrawal.status === "approved" && result.withdrawal.userId) {
+          sendChatEventToUsers([result.withdrawal.userId], "notification:new", {
+            id: generateId("notif"),
+            title: "Cash-Out Disbursed",
+            message: `Agent approved your Cash-Out of \u09F3${result.withdrawal.amount}. Money handed over/sent!`,
+            type: "success",
+            url: "/wallet",
+            tag: `agent_cashout_${result.withdrawal.id}`
+          });
+        } else if (result.notifyWithdraw && result.withdrawal.status === "rejected" && result.withdrawal.userId) {
+          sendChatEventToUsers([result.withdrawal.userId], "notification:new", {
+            id: generateId("notif"),
+            title: "Cash-Out Declined",
+            message: `Your Cash-Out was declined and refunded to your wallet.`,
+            type: "warning",
+            url: "/wallet",
+            tag: `agent_cashout_declined_${result.withdrawal.id}`
+          });
+        }
         res.json({
           success: true,
           message: action === "approve" ? `Cash-Out disbursed! Commission earned: ${result.commissionEarned}` : "Cash-Out declined and refunded to player wallet.",
@@ -17997,6 +20695,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
     "/agent/quick-transfer",
     requireAuth,
     requireAgent,
+    agentDeskLimiter,
     async (req, res) => {
       try {
         const identifier = sanitizeText(req.body?.playerIdentifier, 120).replace(/^@+/, "").toLowerCase();
@@ -18111,6 +20810,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             isRead: false,
             createdAt: now
           });
+          creditDepositReferralCommission(db, player, amount, refId);
           pushAuditLog(
             db,
             { id: agentUser.id, username: agentUser.username },
@@ -18456,6 +21156,30 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           return { dm };
         });
         sendChatEventToUsers([req.authUser.id, targetUserId], "direct:message", created.dm);
+        dispatchMessagePushToUsers({
+          senderId: req.authUser.id,
+          recipientUserIds: [targetUserId],
+          title: `Agent Reply (@${created.dm.senderUsername})`,
+          message: created.dm.message.slice(0, 140),
+          tag: `msg_agent_reply_${created.dm.id}`,
+          urlByRole: {
+            user: `/chat/direct/agent/${created.dm.senderId}`,
+            agent: "/agent",
+            admin: `/admin/inbox/${targetUserId}`
+          },
+          category: "direct_message",
+          senderName: created.dm.senderFullName || created.dm.senderUsername
+        });
+        dispatchMessagePushToAdmins({
+          senderId: req.authUser.id,
+          excludeUserIds: [targetUserId],
+          title: `Agent @${created.dm.senderUsername} \u2192 @${created.dm.recipientUsername}`,
+          message: created.dm.message.slice(0, 140),
+          tag: `msg_agent_adm_${created.dm.id}`,
+          url: `/admin/inbox/${targetUserId}`,
+          category: "direct_message",
+          senderName: created.dm.senderFullName || created.dm.senderUsername
+        });
         res.status(201).json({
           success: true,
           message: created.dm
@@ -19690,12 +22414,23 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
 }
 
 // server.ts
-import_dotenv.default.config();
+try {
+  import_dotenv.default.config({ quiet: true });
+} catch {
+}
 var RAW_PORT = process.env.PORT?.trim();
 var PORT = RAW_PORT && /^\d+$/.test(RAW_PORT) ? Number(RAW_PORT) : RAW_PORT || 3e3;
 async function startServer() {
   const app = (0, import_express4.default)();
+  app.disable("x-powered-by");
   app.set("trust proxy", true);
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-XSS-Protection", "0");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    next();
+  });
   app.use(import_express4.default.json({ limit: "25mb" }));
   app.use(import_express4.default.urlencoded({ extended: true, limit: "25mb" }));
   app.get("/api/health", (_req, res) => {
@@ -19707,14 +22442,73 @@ async function startServer() {
       installerUrl: "/install"
     });
   });
-  getDbSnapshot();
-  await syncCampaignStatuses();
+  try {
+    getDbSnapshot();
+  } catch (err) {
+    console.error("[Startup DB Init Warning]", err);
+  }
+  syncCampaignStatuses().catch((err) => {
+    console.error("[Initial Campaign Sync Error]", err);
+  });
   setInterval(() => {
     syncCampaignStatuses().catch((err) => {
       console.error("[Campaign Scheduler Error]", err);
     });
   }, 1e3);
-  app.use("/api", createApiRouter());
+  const globalApiLimiter = createRateLimiter("api_global", 360, 6e4, {
+    skip: (req) => req.path === "/health" || req.path.startsWith("/brand/media/") || req.path.startsWith("/shop/media/") || req.path.startsWith("/gateways/qr/"),
+    message: "Too many API requests from your network. Please slow down briefly."
+  });
+  app.use("/api", globalApiLimiter, createApiRouter());
+  app.get("/robots.txt", (req, res) => {
+    try {
+      const db = getDbSnapshot();
+      const seo = normalizeSeoConfig(
+        db.settings?.seoConfig,
+        db.settings?.siteName,
+        db.settings?.siteTagline
+      );
+      const origin = resolveRequestOrigin(req, seo);
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.send(buildRobotsTxt(origin, seo));
+    } catch {
+      res.type("text/plain").send("User-agent: *\nAllow: /\n");
+    }
+  });
+  app.get("/sitemap.xml", (req, res) => {
+    try {
+      const db = getDbSnapshot();
+      const seo = normalizeSeoConfig(
+        db.settings?.seoConfig,
+        db.settings?.siteName,
+        db.settings?.siteTagline
+      );
+      if (!seo.enableSitemap) {
+        res.status(404).type("text/plain").send("Sitemap disabled");
+        return;
+      }
+      const origin = resolveRequestOrigin(req, seo);
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.send(buildSitemapXml(origin, db, seo));
+    } catch (err) {
+      console.error("[Sitemap XML Error]", err);
+      res.status(500).type("text/plain").send("Failed to generate sitemap");
+    }
+  });
+  const isHtmlPageCandidate = (req) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return false;
+    const reqPath = req.path || "/";
+    if (reqPath.startsWith("/api/") || reqPath === "/api" || reqPath.startsWith("/ws/") || reqPath.startsWith("/@") || reqPath.startsWith("/src/") || reqPath.startsWith("/node_modules/") || reqPath.startsWith("/assets/")) {
+      return false;
+    }
+    if (/\.[a-zA-Z0-9]{1,8}$/.test(reqPath)) {
+      return false;
+    }
+    const accept = String(req.headers.accept || "*/*").toLowerCase();
+    return accept.includes("text/html") || accept.includes("*/*");
+  };
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -19723,6 +22517,31 @@ async function startServer() {
         hmr: process.env.DISABLE_HMR !== "true"
       },
       appType: "spa"
+    });
+    app.use(async (req, res, next) => {
+      if (!isHtmlPageCandidate(req)) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = import_path6.default.resolve(process.cwd(), "index.html");
+        const rawTemplate = import_fs7.default.readFileSync(indexPath, "utf-8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const db = getDbSnapshot();
+        const seo = normalizeSeoConfig(
+          db.settings?.seoConfig,
+          db.settings?.siteName,
+          db.settings?.siteTagline
+        );
+        const finalHtml = seo.enabled ? injectSeoIntoHtml(transformed, resolveSeoForRequest(req.originalUrl, req, db, seo)) : transformed;
+        res.status(200);
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+        res.send(finalHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err);
+        next(err);
+      }
     });
     app.use(vite.middlewares);
   } else {
@@ -19743,6 +22562,8 @@ async function startServer() {
       }
     }
     if (staticDir) {
+      const staticIndexPath = import_path6.default.join(staticDir, "index.html");
+      const cachedIndexHtml = import_fs7.default.existsSync(staticIndexPath) ? import_fs7.default.readFileSync(staticIndexPath, "utf-8") : null;
       app.use(
         import_express4.default.static(staticDir, {
           index: false,
@@ -19757,25 +22578,57 @@ async function startServer() {
           }
         })
       );
-      app.get("*", (_req, res) => {
+      app.get("*", (req, res) => {
+        if (req.path.startsWith("/assets/") || /\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json|xml|txt)$/i.test(req.path)) {
+          res.status(404).type("text/plain").send("Asset not found");
+          return;
+        }
         res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
         res.setHeader("Pragma", "no-cache");
         res.setHeader("Expires", "0");
-        res.sendFile(import_path6.default.join(staticDir, "index.html"));
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        const rawHtml = cachedIndexHtml || (import_fs7.default.existsSync(staticIndexPath) ? import_fs7.default.readFileSync(staticIndexPath, "utf-8") : "");
+        if (!rawHtml) {
+          res.sendFile(staticIndexPath);
+          return;
+        }
+        try {
+          const db = getDbSnapshot();
+          const seo = normalizeSeoConfig(
+            db.settings?.seoConfig,
+            db.settings?.siteName,
+            db.settings?.siteTagline
+          );
+          const finalHtml = seo.enabled ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo)) : rawHtml;
+          res.send(finalHtml);
+        } catch {
+          res.send(rawHtml);
+        }
       });
     }
   }
   const httpServer = import_http.default.createServer(app);
   attachChatWebSocket(httpServer);
   attachSupportWebSocket(httpServer);
-  const isPassenger = typeof globalThis.PhusionPassenger !== "undefined" || Boolean(process.env.PASSENGER_APP_ENV) || Boolean(process.env.LSNODE_ROOT);
+  const isPassenger = typeof globalThis.PhusionPassenger !== "undefined" || Boolean(process.env.PASSENGER_APP_ENV) || Boolean(process.env.LSNODE_ROOT) || process.env.NODE_ENV === "production";
+  let retriedEphemeral = false;
+  httpServer.on("error", (err) => {
+    if (err.code === "EADDRINUSE" && !retriedEphemeral && typeof PORT === "number") {
+      retriedEphemeral = true;
+      console.warn(`[Lottery Winner] Port ${PORT} busy; falling back to dynamic port.`);
+      httpServer.listen(0);
+      return;
+    }
+    console.error("[HTTP Server Error]", err);
+    process.exit(1);
+  });
   if (typeof PORT === "string") {
     httpServer.listen(PORT, () => {
       console.log(`[Lottery Winner] Server listening on socket ${PORT}`);
     });
   } else if (isPassenger) {
     httpServer.listen(PORT, () => {
-      console.log(`[Lottery Winner] Server listening under cPanel Passenger/LiteSpeed (port ${PORT})`);
+      console.log(`[Lottery Winner] Server listening on port ${PORT} (${process.env.NODE_ENV || "production"})`);
     });
   } else {
     httpServer.listen(PORT, "0.0.0.0", () => {

@@ -14,10 +14,14 @@ import {
   hasDispatchedOneMinuteWarning,
   markOneMinuteWarningDispatched,
   registerLotteryServiceWorker,
+  setNativeNotificationConfig,
 } from "./lib/nativeNotifications";
 import { emitRealtimeEvent } from "./lib/realtime";
+import { syncClientSeoMetadata } from "./lib/seoClient";
 import { AdminDashboard } from "./pages/AdminDashboard";
 import { AdminInboxChatPage } from "./pages/admin/AdminInboxChatPage";
+import { AdminReferralUserDetailsPage } from "./pages/admin/AdminReferralUserDetailsPage";
+import { AdminUserDetailsPage } from "./pages/admin/AdminUserDetailsPage";
 import { AgentDashboard } from "./pages/AgentDashboard";
 import { AuthModal } from "./pages/AuthModal";
 import { CampaignDetailsPage } from "./pages/CampaignDetailsPage";
@@ -33,6 +37,9 @@ import { VideoPromotionPage } from "./pages/profile/VideoPromotionPage";
 import { DailyTaskPage } from "./pages/rewards/DailyTaskPage";
 import { LuckyWheelPage } from "./pages/rewards/LuckyWheelPage";
 import { ShopPage } from "./pages/shop/ShopPage";
+import { BlogPage } from "./pages/BlogPage";
+import { WinnersHallPage } from "./pages/WinnersHallPage";
+import { AgentNetworkPage } from "./pages/AgentNetworkPage";
 import { RepresentativePortalPage } from "./pages/support/RepresentativePortalPage";
 import { UserDashboard, type UserTab } from "./pages/UserDashboard";
 import { DepositPage } from "./pages/wallet/DepositPage";
@@ -45,6 +52,7 @@ import type {
   LotteryRefundNoticePayload,
   PublicOverviewResponse,
   PublicUser,
+  ShopItem,
   SocialTargetType,
   TicketRecord,
 } from "./types/lottery";
@@ -71,9 +79,14 @@ type ActiveScreen =
   | "chat-direct"
   | "admin"
   | "admin-inbox-chat"
+  | "admin-referral-user"
+  | "admin-user-details"
   | "agent"
   | "support-rep"
-  | "install";
+  | "install"
+  | "blog"
+  | "winners"
+  | "agent-network";
 
 interface DirectTargetRef {
   targetType: SocialTargetType;
@@ -92,6 +105,8 @@ interface RouteState {
   shopProductId?: string | null;
   directTarget?: DirectTargetRef | null;
   adminInboxTarget?: AdminInboxTargetRef | null;
+  adminReferralUserId?: string | null;
+  adminUserDetailsId?: string | null;
   inAppParent?: boolean;
 }
 
@@ -117,7 +132,14 @@ function getDefaultNavForScreen(screen: ActiveScreen): NavTarget {
   ) {
     return "profile";
   }
-  if (screen === "admin" || screen === "admin-inbox-chat") return "admin";
+  if (
+    screen === "admin" ||
+    screen === "admin-inbox-chat" ||
+    screen === "admin-referral-user" ||
+    screen === "admin-user-details"
+  ) {
+    return "admin";
+  }
   if (screen === "agent") return "agent";
   return "home";
 }
@@ -128,6 +150,8 @@ function parseRoutePath(rawPath: string): {
   shopProductId?: string | null;
   directTarget?: DirectTargetRef | null;
   adminInboxTarget?: AdminInboxTargetRef | null;
+  adminReferralUserId?: string | null;
+  adminUserDetailsId?: string | null;
 } {
   const normalized = rawPath.replace(/^#/, "").trim() || "/";
 
@@ -235,6 +259,22 @@ function parseRoutePath(rawPath: string): {
       },
     };
   }
+  const matchAdminReferralUser = normalized.match(/^\/admin\/referrals\/user\/([^/?#]+)/i);
+  if (matchAdminReferralUser) {
+    return {
+      screen: "admin-referral-user",
+      campaignSlug: null,
+      adminReferralUserId: decodeURIComponent(matchAdminReferralUser[1]),
+    };
+  }
+  const matchAdminUserDetails = normalized.match(/^\/admin\/users\/([^/?#]+)/i);
+  if (matchAdminUserDetails) {
+    return {
+      screen: "admin-user-details",
+      campaignSlug: null,
+      adminUserDetailsId: decodeURIComponent(matchAdminUserDetails[1]),
+    };
+  }
   if (/^\/admin(?:\/|\?|$)/i.test(normalized)) {
     return { screen: "admin", campaignSlug: null };
   }
@@ -269,6 +309,8 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       shopProductId: parsed.shopProductId || null,
       directTarget: parsed.directTarget || null,
       adminInboxTarget: parsed.adminInboxTarget || null,
+      adminReferralUserId: parsed.adminReferralUserId || null,
+      adminUserDetailsId: parsed.adminUserDetailsId || null,
     };
   }
 
@@ -282,6 +324,8 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       shopProductId: parsed.shopProductId || null,
       directTarget: parsed.directTarget || null,
       adminInboxTarget: parsed.adminInboxTarget || null,
+      adminReferralUserId: parsed.adminReferralUserId || null,
+      adminUserDetailsId: parsed.adminUserDetailsId || null,
     };
   }
 
@@ -299,6 +343,8 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       shopProductId: st.shopProductId || null,
       directTarget: st.directTarget || null,
       adminInboxTarget: st.adminInboxTarget || null,
+      adminReferralUserId: st.adminReferralUserId || null,
+      adminUserDetailsId: st.adminUserDetailsId || null,
       inAppParent: st.inAppParent,
     };
   }
@@ -310,6 +356,8 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
     shopProductId: null,
     directTarget: null,
     adminInboxTarget: null,
+    adminReferralUserId: null,
+    adminUserDetailsId: null,
   };
 }
 
@@ -326,13 +374,16 @@ function AppShell() {
   const [activeNav, setActiveNav] = useState<NavTarget>("home");
   const [selectedCampaignSlug, setSelectedCampaignSlug] = useState<string | null>(null);
   const [selectedShopProductId, setSelectedShopProductId] = useState<string | null>(null);
+  const [activeShopProductMeta, setActiveShopProductMeta] = useState<ShopItem | null>(null);
   const [shopOriginScreen, setShopOriginScreen] = useState<"home" | "dashboard">("home");
   const [pendingShopCheckoutAuth, setPendingShopCheckoutAuth] = useState(false);
   const [shopCheckoutResumeTick, setShopCheckoutResumeTick] = useState(0);
   const [adminInitialTab, setAdminInitialTab] = useState<
-    "overview" | "inbox" | "shop-orders" | "shop-add-product" | "shop-coupons"
+    "overview" | "inbox" | "referrals" | "users" | "shop-orders" | "shop-add-product" | "shop-coupons"
   >("overview");
   const [adminInboxTarget, setAdminInboxTarget] = useState<AdminInboxTargetRef | null>(null);
+  const [adminReferralUserId, setAdminReferralUserId] = useState<string | null>(null);
+  const [adminUserDetailsId, setAdminUserDetailsId] = useState<string | null>(null);
   const [dashboardTab, setDashboardTab] = useState<UserTab>("overview");
   const [newlyGeneratedTickets, setNewlyGeneratedTickets] = useState<TicketRecord[]>([]);
   const [pendingNavTarget, setPendingNavTarget] = useState<NavTarget | null>(null);
@@ -355,6 +406,10 @@ function AppShell() {
   const handledRefundEventsRef = useRef<Set<string>>(new Set());
   const handledOneMinuteWarningsRef = useRef<Set<string>>(new Set());
   const countdownFallbackTimerRef = useRef<number | null>(null);
+  const userRef = useRef<PublicUser | null>(null);
+  userRef.current = user;
+  const activeScreenRef = useRef<ActiveScreen>(activeScreen);
+  activeScreenRef.current = activeScreen;
 
   // Register Service Worker early for native-app-like mobile notification bar delivery
   useEffect(() => {
@@ -425,6 +480,8 @@ function AppShell() {
         shopProductId?: string | null;
         directTarget?: DirectTargetRef | null;
         adminInboxTarget?: AdminInboxTargetRef | null;
+        adminReferralUserId?: string | null;
+        adminUserDetailsId?: string | null;
       }
     ) => {
       const nextUrl = buildAppUrl(path);
@@ -435,6 +492,8 @@ function AppShell() {
         shopProductId: options?.shopProductId ?? null,
         directTarget: options?.directTarget ?? null,
         adminInboxTarget: options?.adminInboxTarget ?? null,
+        adminReferralUserId: options?.adminReferralUserId ?? null,
+        adminUserDetailsId: options?.adminUserDetailsId ?? null,
         inAppParent: options?.inAppParent,
       };
       const currentFull = `${window.location.pathname}${window.location.search}`;
@@ -491,6 +550,11 @@ function AppShell() {
     try {
       const data = await apiRequest<PublicOverviewResponse>("/api/public/overview");
       setOverview(data);
+      setNativeNotificationConfig({
+        pushLogoUrl: data.settings?.notificationFlags?.pushLogoUrl ?? null,
+        nativePushBarAlerts: data.settings?.notificationFlags?.nativePushBarAlerts ?? true,
+        notificationsEnabled: data.settings?.notificationFlags?.notificationsEnabled ?? true,
+      });
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Failed to load lottery portal.", "error");
     }
@@ -611,7 +675,82 @@ function AppShell() {
             );
             setLiveDrawCompleted(payload);
             setDashboardRefreshKey((k) => k + 1);
+            const userWon = Boolean(
+              userRef.current &&
+                Array.isArray(payload.winners) &&
+                payload.winners.some((w) => w.userId === userRef.current?.id)
+            );
+            void dispatchNativeBarNotification({
+              title: userWon ? `🎉 You Won! ${payload.lotteryName} Result` : `Draw Concluded: ${payload.lotteryName}`,
+              body: userWon
+                ? `Congratulations! Your ticket won in "${payload.lotteryName}". Open to claim your prize!`
+                : `Official results for "${payload.lotteryName}" are published. Winning numbers: ${payload.result?.winningNumbers?.join(", ") || "Drawn"}.`,
+              tag: `draw_${payload.lotteryId}_${payload.result?.id}`,
+              url: `/lottery/${encodeURIComponent(payload.lotterySlug || payload.lotteryId)}`,
+              requireInteraction: true,
+              vibrate: userWon ? [300, 100, 300, 100, 400] : [200, 80, 200],
+              playSound: true,
+            });
             void loadPublicOverview();
+            void restoreSession();
+          } else if (parsed.event === "notification:new" && parsed.payload) {
+            const notif = parsed.payload as {
+              id?: string;
+              title?: string;
+              message: string;
+              type?: "info" | "success" | "warning" | "win";
+              url?: string;
+              tag?: string;
+              category?: string;
+            };
+            const isTabVisible =
+              typeof document !== "undefined" && document.visibilityState === "visible";
+            const isViewingSameMessageScreen =
+              isTabVisible &&
+              ((notif.category === "community_message" &&
+                activeScreenRef.current === "chat-community") ||
+                (notif.category === "direct_message" &&
+                  (activeScreenRef.current === "chat-direct" ||
+                    activeScreenRef.current === "admin-inbox-chat")));
+
+            if (!isViewingSameMessageScreen) {
+              const toastType =
+                notif.type === "win" || notif.type === "success" ? "success" : "info";
+              const toastText =
+                notif.category && notif.title
+                  ? `${notif.title}: ${notif.message}`
+                  : notif.message;
+              showToast(toastText, toastType);
+              void dispatchNativeBarNotification({
+                title: notif.title || "Notification",
+                body: notif.message,
+                tag: notif.tag || notif.id || `notif_${Date.now()}`,
+                url: notif.url || "/",
+                actionTitle: notif.category ? "Open Message" : "Open",
+                requireInteraction: true,
+                vibrate: notif.type === "win" ? [300, 100, 300, 100, 400] : [220, 90, 220],
+                playSound: true,
+              });
+            }
+            setDashboardRefreshKey((k) => k + 1);
+            void restoreSession();
+          } else if (parsed.event === "notification:broadcast" && parsed.payload) {
+            const b = parsed.payload as {
+              title: string;
+              message: string;
+              url?: string;
+            };
+            showToast(b.message, "info");
+            void dispatchNativeBarNotification({
+              title: b.title,
+              body: b.message,
+              tag: `broadcast_${Date.now()}`,
+              url: b.url || "/",
+              requireInteraction: true,
+              vibrate: [240, 100, 240],
+              playSound: true,
+            });
+            setDashboardRefreshKey((k) => k + 1);
             void restoreSession();
           } else if (parsed.event === "lottery:refund_notice" && parsed.payload) {
             const payload = parsed.payload as LotteryRefundNoticePayload;
@@ -728,6 +867,12 @@ function AppShell() {
       }
       if (parsed.adminInboxTarget) {
         setAdminInboxTarget(parsed.adminInboxTarget);
+      }
+      if (parsed.adminReferralUserId) {
+        setAdminReferralUserId(parsed.adminReferralUserId);
+      }
+      if (parsed.adminUserDetailsId) {
+        setAdminUserDetailsId(parsed.adminUserDetailsId);
       }
       if (/^\/my-lottery(?:\/|\?|$)/i.test(window.location.pathname || "")) {
         setDashboardTab("tickets");
@@ -905,8 +1050,66 @@ function AppShell() {
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [pushRoute]);
 
+  const openAdminReferralUserDetails = useCallback(
+    (userId: string) => {
+      setAdminReferralUserId(userId);
+      setAdminInitialTab("referrals");
+      const current = parseCurrentRoute(window.history.state);
+      if (current.screen !== "admin") {
+        window.history.replaceState(
+          { screen: "admin", nav: "admin", campaignSlug: null },
+          "",
+          buildAppUrl("/admin")
+        );
+      }
+      pushRoute(
+        "admin-referral-user",
+        "admin",
+        `/admin/referrals/user/${encodeURIComponent(userId)}`,
+        { inAppParent: true, adminReferralUserId: userId }
+      );
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [pushRoute]
+  );
+
+  const backToAdminReferrals = useCallback(() => {
+    setAdminInitialTab("referrals");
+    pushRoute("admin", "admin", "/admin", { replace: true });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pushRoute]);
+
+  const openAdminUserDetails = useCallback(
+    (userId: string) => {
+      setAdminUserDetailsId(userId);
+      setAdminInitialTab("users");
+      const current = parseCurrentRoute(window.history.state);
+      if (current.screen !== "admin") {
+        window.history.replaceState(
+          { screen: "admin", nav: "admin", campaignSlug: null },
+          "",
+          buildAppUrl("/admin")
+        );
+      }
+      pushRoute(
+        "admin-user-details",
+        "admin",
+        `/admin/users/${encodeURIComponent(userId)}`,
+        { inAppParent: true, adminUserDetailsId: userId }
+      );
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [pushRoute]
+  );
+
+  const backToAdminUsers = useCallback(() => {
+    setAdminInitialTab("users");
+    pushRoute("admin", "admin", "/admin", { replace: true });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pushRoute]);
+
   const openFeatureRoute = useCallback(
-    (screen: "shop" | "lucky-wheel" | "daily-task") => {
+    (screen: "shop" | "lucky-wheel" | "daily-task" | "blog" | "winners" | "agent-network") => {
       if (screen === "shop") {
         openShopPage("home");
         return;
@@ -958,7 +1161,7 @@ function AppShell() {
     [overview, pushRoute]
   );
 
-  // Navigate directly to lottery details when user taps a mobile notification bar alert
+  // Navigate directly to lottery details or message thread when user taps a mobile notification bar alert
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
     const handleSwMessage = (event: MessageEvent) => {
@@ -966,11 +1169,42 @@ function AppShell() {
       if (!data || data.type !== "LOTTERY_NOTIFICATION_CLICKED") return;
       if (typeof data.lotterySlug === "string" && data.lotterySlug.trim()) {
         openLotteryDetailsBySlugOrId(data.lotterySlug.trim());
+        return;
+      }
+      if (typeof data.url === "string" && data.url.startsWith("/") && data.url !== "/") {
+        const cleanUrl = data.url;
+        if (cleanUrl === "/chat/community") {
+          pushRoute("chat-community", "chat", "/chat/community");
+        } else if (cleanUrl.startsWith("/chat/direct/")) {
+          const parts = cleanUrl.split("/").filter(Boolean);
+          if (parts.length >= 4) {
+            const tType = parts[2] === "agent" ? "agent" : "user";
+            const tId = decodeURIComponent(parts[3]);
+            setPendingDirectPartner({ targetType: tType, targetId: tId });
+            pushRoute("chat-direct", "chat", cleanUrl, {
+              directTarget: { targetType: tType, targetId: tId },
+            });
+          }
+        } else if (cleanUrl.startsWith("/admin/inbox/")) {
+          const uId = decodeURIComponent(cleanUrl.slice("/admin/inbox/".length));
+          if (uId) {
+            setAdminInboxTarget({ userId: uId });
+            pushRoute("admin-inbox-chat", "admin", cleanUrl, {
+              adminInboxTarget: { userId: uId },
+            });
+          }
+        } else if (cleanUrl === "/admin") {
+          pushRoute("admin", "admin", "/admin");
+        } else if (cleanUrl === "/agent") {
+          pushRoute("agent", "agent", "/agent");
+        } else if (cleanUrl === "/support/rep") {
+          pushRoute("support-rep", "home", "/support/rep");
+        }
       }
     };
     navigator.serviceWorker.addEventListener("message", handleSwMessage);
     return () => navigator.serviceWorker.removeEventListener("message", handleSwMessage);
-  }, [openLotteryDetailsBySlugOrId]);
+  }, [openLotteryDetailsBySlugOrId, pushRoute]);
 
   const openMyLotteryPage = useCallback(
     (generatedTickets?: TicketRecord[]) => {
@@ -1100,6 +1334,8 @@ function AppShell() {
     if (
       activeScreen === "admin" ||
       activeScreen === "admin-inbox-chat" ||
+      activeScreen === "admin-referral-user" ||
+      activeScreen === "admin-user-details" ||
       activeScreen === "agent" ||
       activeScreen === "support-rep" ||
       activeScreen === "shop" ||
@@ -1208,10 +1444,99 @@ function AppShell() {
     [handleDismissPopupEvent, openDepositPage, openFeatureRoute, openVideoPromoPage, pushRoute]
   );
 
+  useEffect(() => {
+    if (!overview) return;
+    const activeCamp =
+      selectedCampaignSlug &&
+      (activeScreen === "lottery-details" || activeScreen === "campaign")
+        ? overview.lotteries.find(
+            (l) =>
+              l.slug.toLowerCase() === selectedCampaignSlug.toLowerCase() ||
+              l.id.toLowerCase() === selectedCampaignSlug.toLowerCase()
+          ) || null
+        : null;
+    syncClientSeoMetadata({
+      screen: activeScreen,
+      overview,
+      activeCampaign: activeCamp,
+      activeProduct: activeScreen === "shop-product" ? activeShopProductMeta : null,
+      shopProductId: selectedShopProductId,
+    });
+  }, [activeScreen, overview, selectedCampaignSlug, activeShopProductMeta, selectedShopProductId]);
+
+  const [splashProgress, setSplashProgress] = useState(15);
+  useEffect(() => {
+    if (overview) return;
+    const timer = setInterval(() => {
+      setSplashProgress((prev) => {
+        if (prev >= 95) return 95;
+        return prev + Math.floor(Math.random() * 15) + 5;
+      });
+    }, 200);
+    return () => clearInterval(timer);
+  }, [overview]);
+
   if (!overview) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
-        Loading Lottery Winner Portal...
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#070514] text-white px-6 py-10 overflow-hidden font-sans select-none">
+        {/* Background glowing gradients & stars */}
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          <div className="absolute -top-32 -left-32 w-96 h-96 bg-purple-600/30 rounded-full blur-3xl animate-pulse" />
+          <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-blue-600/30 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-indigo-900/20 rounded-full blur-[120px]" />
+        </div>
+
+        {/* Top Header Section */}
+        <div className="relative z-10 flex flex-col items-center text-center mt-4">
+          <div className="w-16 h-16 mb-2 flex items-center justify-center filter drop-shadow-[0_0_15px_rgba(234,179,8,0.6)] animate-bounce">
+            <span className="text-5xl">👑</span>
+          </div>
+          <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white drop-shadow-md">
+            Lottery <span className="text-yellow-400">Winner</span>
+          </h1>
+          <div className="flex items-center gap-3 mt-1.5 opacity-90">
+            <div className="w-12 h-[1px] bg-gradient-to-r from-transparent to-yellow-400/80" />
+            <span className="text-xs uppercase tracking-widest text-yellow-300 font-semibold">Play • Win • Earn</span>
+            <div className="w-12 h-[1px] bg-gradient-to-l from-transparent to-yellow-400/80" />
+          </div>
+        </div>
+
+        {/* Centerpiece Mockup Graphic */}
+        <div className="relative z-10 my-auto flex flex-col items-center justify-center w-full max-w-sm">
+          <div className="relative w-64 h-64 sm:w-72 sm:h-72 rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(139,92,246,0.3)] border border-purple-500/30 bg-gradient-to-b from-purple-900/40 to-slate-950/80 backdrop-blur-md flex items-center justify-center p-3">
+            <img 
+              src="/public/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png" 
+              alt="Lottery Winner Splash" 
+              className="w-full h-full object-cover rounded-2xl shadow-inner filter saturate-110"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Bottom Loading & Progress Section */}
+        <div className="relative z-10 w-full max-w-xs flex flex-col items-center gap-4 mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="w-5 h-5 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin" />
+            <span className="text-sm font-medium tracking-wide text-slate-200">
+              Loading <span className="text-yellow-400 font-semibold">Lottery Winner</span> Portal...
+            </span>
+          </div>
+
+          {/* Progress Bar */}
+          <div className="w-full h-3 bg-slate-900/80 rounded-full overflow-hidden p-0.5 border border-purple-500/30 shadow-inner">
+            <div 
+              className="h-full bg-gradient-to-r from-purple-600 via-pink-500 to-yellow-400 rounded-full transition-all duration-300 ease-out shadow-[0_0_12px_rgba(236,72,153,0.7)]"
+              style={{ width: `${Math.min(100, splashProgress)}%` }}
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 mt-2 text-xs text-yellow-300/80 font-medium tracking-wide">
+            <span>⭐</span>
+            <span>Your Luck, Our Platform 🚀</span>
+          </div>
+        </div>
       </div>
     );
   }
@@ -1235,16 +1560,23 @@ function AppShell() {
     activeScreen === "shop-cart" ||
     activeScreen === "shop-checkout";
   const isSeparateAdmin =
-    activeScreen === "admin" &&
+    (activeScreen === "admin" ||
+      activeScreen === "admin-referral-user" ||
+      activeScreen === "admin-user-details") &&
     Boolean(user && (user.role === "admin" || user.role === "moderator"));
   const isSeparateAgent =
     activeScreen === "agent" &&
     Boolean(user && (user.role === "agent" || user.role === "sub_agent"));
   const isSeparateSupportRep = activeScreen === "support-rep";
   const isSeparateInstaller = activeScreen === "install";
+  const isFullScreenFeature =
+    activeScreen === "blog" ||
+    activeScreen === "winners" ||
+    activeScreen === "agent-network";
   const hideConsumerChrome =
     isFullScreenChat ||
     isFullScreenShop ||
+    isFullScreenFeature ||
     isSeparateAdmin ||
     isSeparateAgent ||
     isSeparateSupportRep ||
@@ -1297,6 +1629,40 @@ function AppShell() {
           onOpenShop={() => openFeatureRoute("shop")}
           onOpenWheel={() => openFeatureRoute("lucky-wheel")}
           onOpenTasks={() => openFeatureRoute("daily-task")}
+          onOpenBlog={() => openFeatureRoute("blog")}
+          onOpenWinners={() => openFeatureRoute("winners")}
+          onOpenAgentNetwork={() => openFeatureRoute("agent-network")}
+        />
+      )}
+
+      {activeScreen === "blog" && (
+        <BlogPage
+          currencySymbol={overview.settings.currencySymbol}
+          user={user}
+          onBackHome={() => handleNavigate("home")}
+          onOpenShop={() => openFeatureRoute("shop")}
+          onOpenProfile={() => handleNavigate("profile")}
+          onOpenChat={() => handleNavigate("chat")}
+          onOpenWallet={() => openDepositPage()}
+          onRequireAuth={(mode) => setAuthModal({ open: true, mode })}
+        />
+      )}
+
+      {activeScreen === "winners" && (
+        <WinnersHallPage
+          overview={overview}
+          currencySymbol={overview.settings.currencySymbol}
+          user={user}
+          onBackHome={() => handleNavigate("home")}
+        />
+      )}
+
+      {activeScreen === "agent-network" && (
+        <AgentNetworkPage
+          currencySymbol={overview.settings.currencySymbol}
+          user={user}
+          onBackHome={() => handleNavigate("home")}
+          onOpenAgentPortal={() => handleNavigate("agent")}
         />
       )}
 
@@ -1355,6 +1721,7 @@ function AppShell() {
           }}
           onUserUpdated={(u) => setUser(u)}
           onRefreshPublic={loadPublicOverview}
+          onActiveProductMetaChange={setActiveShopProductMeta}
         />
       )}
 
@@ -1523,6 +1890,8 @@ function AppShell() {
             onOpenShop={() => openShopPage("home")}
             onLogout={handleLogout}
             onOpenInboxConversation={openAdminInboxChat}
+            onOpenReferralUserDetails={openAdminReferralUserDetails}
+            onOpenUserDetails={openAdminUserDetails}
             onOpenSupportRepPortal={() => {
               pushRoute("support-rep", "home", "/support/rep");
               window.scrollTo({ top: 0, behavior: "auto" });
@@ -1540,6 +1909,34 @@ function AppShell() {
             conversationKey={adminInboxTarget.conversationKey}
             currencySymbol={overview.settings.currencySymbol}
             onBackToInbox={backToAdminInbox}
+          />
+        )}
+
+      {activeScreen === "admin-referral-user" &&
+        user &&
+        (user.role === "admin" || user.role === "moderator") &&
+        adminReferralUserId && (
+          <AdminReferralUserDetailsPage
+            userId={adminReferralUserId}
+            currencySymbol={overview.settings.currencySymbol}
+            onBack={backToAdminReferrals}
+            onSelectUser={openAdminReferralUserDetails}
+          />
+        )}
+
+      {activeScreen === "admin-user-details" &&
+        user &&
+        (user.role === "admin" || user.role === "moderator") &&
+        adminUserDetailsId && (
+          <AdminUserDetailsPage
+            currentAdmin={user}
+            userId={adminUserDetailsId}
+            currencySymbol={overview.settings.currencySymbol}
+            onBack={backToAdminUsers}
+            onSelectUser={openAdminUserDetails}
+            onOpenInboxChat={(uid) => openAdminInboxChat({ userId: uid })}
+            onOpenReferralDetails={openAdminReferralUserDetails}
+            onRefreshParent={loadPublicOverview}
           />
         )}
 

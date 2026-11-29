@@ -15,6 +15,7 @@ import {
   Eye,
   Gamepad2,
   Heart,
+  Home,
   Inbox,
   Layers,
   LayoutGrid,
@@ -56,6 +57,8 @@ import {
   ShopCouponsWorkspace,
 } from "../../components/shop/ShopCouponsWorkspace";
 import { ShopHeroCartArt } from "../../components/shop/ShopHeroCartArt";
+import { ShopInboxWorkspace } from "../../components/shop/ShopInboxWorkspace";
+import { ShopOrdersWorkspace } from "../../components/shop/ShopOrdersWorkspace";
 import { formatTaka } from "../../components/LotteryVisuals";
 import { useToast } from "../../components/ToastProvider";
 import { UserAvatar } from "../../components/UserAvatar";
@@ -114,6 +117,7 @@ interface ShopPageProps {
   onRequireAuth: (mode: "login" | "register", forCheckout?: boolean) => void;
   onUserUpdated: (user: PublicUser) => void;
   onRefreshPublic: () => void;
+  onActiveProductMetaChange?: (product: ShopItem | null) => void;
 }
 
 type ShopCategoryFilter = "all" | ShopCategory;
@@ -342,6 +346,7 @@ export function ShopPage({
   onRequireAuth,
   onUserUpdated,
   onRefreshPublic,
+  onActiveProductMetaChange,
 }: ShopPageProps) {
   const { showToast } = useToast();
 
@@ -433,6 +438,10 @@ export function ShopPage({
       setCustomerPhone(user.phone);
     }
   }, [user?.email, user?.phone, customerEmail, customerPhone]);
+
+  useEffect(() => {
+    onActiveProductMetaChange?.(productId ? selectedProduct : null);
+  }, [productId, selectedProduct, onActiveProductMetaChange]);
 
   // 1. Fetch ONLY user's wallet balance (lightweight endpoint, never 401 for guests)
   const fetchWalletBalance = useCallback(async () => {
@@ -1828,11 +1837,17 @@ export function ShopPage({
   }
 
   const isDarkCatalogView = !productId && (panelTab === "catalog" || panelTab === "agent-store");
+  const isDarkShopSurface = isDarkCatalogView || Boolean(productId);
+  const isLightPortalView = !productId && (panelTab === "inbox" || panelTab === "orders");
 
   return (
     <div
       className={`min-h-screen w-full flex overflow-x-clip ${
-        isDarkCatalogView ? "bg-[#050C20] text-white" : "bg-[#F6F8FB] text-slate-900"
+        isDarkShopSurface
+          ? "bg-[#050C20] text-white"
+          : isLightPortalView
+          ? "bg-[#F2F5FF] text-slate-900"
+          : "bg-[#F6F8FB] text-slate-900"
       }`}
     >
       {/* Desktop Dedicated Shop Panel Sidebar */}
@@ -2051,898 +2066,704 @@ export function ShopPage({
 
           {/* VIEW A: PRODUCT DETAIL PAGE (/shop/product/:id) */}
           {productId ? (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 pb-24 lg:pb-12">
-            {/* Breadcrumb & Share Link Row */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-slate-200">
-              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-500">
-                <button
-                  type="button"
-                  onClick={() => onSelectProduct(null)}
-                  className="hover:text-slate-900 font-medium cursor-pointer"
-                >
-                  Shop
-                </button>
-                <span aria-hidden="true">/</span>
-                {selectedProduct ? (
-                  <>
+          <div className="relative min-h-full bg-gradient-to-b from-[#04091E] via-[#081538] to-[#04091E] text-white overflow-hidden">
+            {/* Subtle Royal Indigo & Violet Ambient Glows */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-24 -left-24 w-80 h-80 rounded-full bg-indigo-500/20 blur-3xl"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-40 -right-24 w-80 h-80 rounded-full bg-violet-600/20 blur-3xl"
+            />
+
+            <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-9 pb-28 lg:pb-14">
+              {/* Breadcrumb & Share Link Row */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-white/10">
+                <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-indigo-200/80 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(null)}
+                    className="inline-flex items-center gap-1.5 hover:text-white font-medium cursor-pointer shrink-0 transition-colors"
+                  >
+                    <Home className="w-3.5 h-3.5 text-indigo-300" />
+                    <span>Shop</span>
+                  </button>
+                  <ChevronRight className="w-3.5 h-3.5 text-indigo-400/60 shrink-0" aria-hidden="true" />
+                  {selectedProduct ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCategoryFilter(resolveShopCategory(selectedProduct));
+                          onSelectProduct(null);
+                        }}
+                        className="hover:text-white cursor-pointer shrink-0 transition-colors"
+                      >
+                        {getShopCategoryLabel(resolveShopCategory(selectedProduct))}
+                      </button>
+                      <ChevronRight className="w-3.5 h-3.5 text-indigo-400/60 shrink-0" aria-hidden="true" />
+                      <span className="text-amber-300 font-semibold truncate max-w-[170px] sm:max-w-xs">
+                        {selectedProduct.title}
+                      </span>
+                    </>
+                  ) : (
+                    <span>Product</span>
+                  )}
+                </nav>
+
+                {selectedProduct && (
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setCategoryFilter(resolveShopCategory(selectedProduct));
-                        onSelectProduct(null);
-                      }}
-                      className="hover:text-slate-900 cursor-pointer"
+                      onClick={() => void handleCopyProductLink(selectedProduct)}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl border border-blue-400/25 bg-[#101C42] hover:bg-[#17285C] hover:border-amber-400/45 text-xs font-semibold text-indigo-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {getShopCategoryLabel(resolveShopCategory(selectedProduct))}
+                      {copiedKey === `link:${selectedProduct.id}` ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          Link Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-indigo-300" />
+                          Copy Link
+                        </>
+                      )}
                     </button>
-                    <span aria-hidden="true">/</span>
-                    <span className="text-slate-900 font-semibold truncate max-w-[180px] sm:max-w-xs">
-                      {selectedProduct.title}
-                    </span>
-                  </>
-                ) : (
-                  <span>Product</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleNativeShareProduct(selectedProduct)}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl border border-blue-400/25 bg-[#101C42] hover:bg-[#17285C] hover:border-amber-400/45 text-xs font-semibold text-indigo-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Share2 className="w-3.5 h-3.5 text-indigo-300" />
+                      Share
+                    </button>
+                  </div>
                 )}
-              </nav>
+              </div>
 
-              {selectedProduct && (
-                <div className="flex items-center gap-2">
+              {productLoading ? (
+                <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+                  <div className="lg:col-span-7 aspect-[4/3] rounded-[24px] bg-[#0F1C44]/70 border border-blue-400/15 animate-pulse" />
+                  <div className="lg:col-span-5 h-96 rounded-[24px] bg-[#0F1C44]/70 border border-blue-400/15 animate-pulse" />
+                </div>
+              ) : productNotFound || !selectedProduct ? (
+                <div className="mt-12 rounded-[24px] border border-blue-400/25 bg-[#0E1A3D]/95 p-10 text-center max-w-lg mx-auto shadow-2xl">
+                  <ShoppingBag className="w-10 h-10 text-amber-300 mx-auto" />
+                  <h1 className="mt-4 text-xl font-extrabold text-white">Product Not Found</h1>
+                  <p className="mt-2 text-sm text-indigo-200/80">
+                    This product link may have expired or been removed from the storefront catalog.
+                  </p>
                   <button
                     type="button"
-                    onClick={() => void handleCopyProductLink(selectedProduct)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={() => onSelectProduct(null)}
+                    className="mt-6 min-h-[44px] px-5 py-2.5 rounded-2xl bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-400 hover:from-yellow-200 hover:to-amber-300 text-sm font-extrabold text-[#071128] cursor-pointer"
                   >
-                    {copiedKey === `link:${selectedProduct.id}` ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        Link Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 text-slate-500" />
-                        Copy Product Link
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleNativeShareProduct(selectedProduct)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Share2 className="w-3.5 h-3.5 text-slate-500" />
-                    Share
+                    Browse All Shop Products
                   </button>
                 </div>
-              )}
-            </div>
-
-            {productLoading ? (
-              <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
-                <div className="lg:col-span-7 aspect-[4/3] rounded-xl bg-slate-200/70 animate-pulse" />
-                <div className="lg:col-span-5 h-96 rounded-xl bg-slate-200/70 animate-pulse" />
-              </div>
-            ) : productNotFound || !selectedProduct ? (
-              <div className="mt-12 rounded-xl border border-slate-200 bg-white p-10 text-center max-w-lg mx-auto">
-                <ShoppingBag className="w-10 h-10 text-slate-400 mx-auto" />
-                <h1 className="mt-4 text-xl font-bold text-slate-900">Product Not Found</h1>
-                <p className="mt-2 text-sm text-slate-600">
-                  This product link may have expired or been removed from the storefront catalog.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onSelectProduct(null)}
-                  className="mt-6 min-h-[44px] px-5 py-2.5 rounded-lg bg-[#0B1221] hover:bg-slate-800 text-sm font-semibold text-white cursor-pointer"
-                >
-                  Browse All Shop Products
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-                  {/* Left: Interactive Studio Product Photo Stage + Specifications */}
-                  <div className="lg:col-span-7 space-y-8">
-                    <ProductDetailPhotoStage
-                      product={selectedProduct}
-                      currencySymbol={sym}
-                      activeCoupons={getProductEffectiveCoupons(selectedProduct)}
-                      isSaved={wishlistIds.includes(selectedProduct.id)}
-                      onToggleWishlist={() =>
-                        toggleWishlist(selectedProduct.id, selectedProduct.title)
-                      }
-                    />
-
-                    <ProductDetailsPanel
-                      product={selectedProduct}
-                      currencySymbol={sym}
-                      activeCoupons={getProductEffectiveCoupons(selectedProduct)}
-                      copiedKey={copiedKey}
-                      onCopyText={(val, key, msg) => void copyText(val, key, msg)}
-                      onCopyProductLink={(prod) => void handleCopyProductLink(prod)}
-                    />
-                  </div>
-
-                  {/* Right: Sticky Contiguous Purchase Module */}
-                  <aside className="lg:col-span-5 lg:sticky lg:top-24 rounded-xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6">
-                    <div>
-                      <p className="text-xs font-medium text-slate-500">
-                        {getShopCategoryLabel(resolveShopCategory(selectedProduct))}
-                        <span aria-hidden="true"> · </span>
-                        <span
-                          className={
-                            resolveDeliveryMode(selectedProduct) === "auto_email"
-                              ? "text-emerald-700 font-semibold"
-                              : "text-amber-700 font-semibold"
-                          }
-                        >
-                          {getDeliveryModeLabel(resolveDeliveryMode(selectedProduct))}
-                        </span>
-                      </p>
-
-                      <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance leading-tight">
-                        {selectedProduct.title}
-                      </h1>
-
-                      <p className="mt-4 text-3xl font-mono font-bold text-slate-950 tabular-nums">
-                        {formatTaka(selectedProduct.price, sym)}
-                      </p>
-
-                      <p className="mt-4 text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-                        {selectedProduct.description}
-                      </p>
-                    </div>
-
-                    <div className="h-px bg-slate-200" />
-
-                    {/* Quantity Selector */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-700">Quantity</span>
-                        <span className="text-slate-500 font-mono tabular-nums">
-                          Subtotal: {formatTaka(selectedProduct.price * pdpQuantity, sym)}
-                        </span>
-                      </div>
-
-                      <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50">
-                        <button
-                          type="button"
-                          onClick={() => setPdpQuantity((q) => Math.max(1, q - 1))}
-                          aria-label="Decrease quantity"
-                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-700 hover:bg-slate-200/70 rounded-l-lg cursor-pointer"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <span className="w-12 text-center font-mono text-sm font-bold text-slate-900 tabular-nums">
-                          {pdpQuantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setPdpQuantity((q) => Math.min(20, q + 1))}
-                          aria-label="Increase quantity"
-                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-700 hover:bg-slate-200/70 rounded-r-lg cursor-pointer"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Agent Wallet & Owned Wallet Showcase on Product Page */}
-                    {selectedProduct.submittedByRole === "agent" ||
-                    selectedProduct.submittedByRole === "sub_agent" ||
-                    Boolean(selectedProduct.agentId) ||
-                    (selectedProduct.sellerPaymentGateways &&
-                      selectedProduct.sellerPaymentGateways.length > 0) ? (
-                      <div className="space-y-3">
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <CreditCard className="w-4 h-4 text-emerald-700 shrink-0" />
-                                <h3 className="text-xs sm:text-sm font-bold text-emerald-950">
-                                  Agent Wallet (Seller Direct Payment)
-                                </h3>
-                              </div>
-                              <p className="text-[11px] text-emerald-800 mt-0.5">
-                                Seller:{" "}
-                                <strong>
-                                  {selectedProduct.submittedByRole === "sub_agent"
-                                    ? "Sub-Agent"
-                                    : "Agent"}{" "}
-                                  @{selectedProduct.submittedByUsername || "seller"}
-                                </strong>
-                                {selectedProduct.agentDistrict
-                                  ? ` · ${selectedProduct.agentDistrict}`
-                                  : ""}{" "}
-                                · Live numbers synced from Agent Desk
-                              </p>
-                            </div>
-                            <span
-                              className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
-                                selectedProduct.sellerAgentOnline
-                                  ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                  : "bg-white text-slate-600 border-slate-200"
-                              }`}
-                            >
-                              {selectedProduct.sellerAgentOnline ? "Agent Online" : "Agent Wallet"}
-                            </span>
-                          </div>
-
-                          {selectedProduct.sellerPaymentGateways &&
-                          selectedProduct.sellerPaymentGateways.length > 0 ? (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {selectedProduct.sellerPaymentGateways.map((gw) => (
-                                <div
-                                  key={`pdp_agent_${gw.gateway}`}
-                                  className="rounded-lg border border-emerald-200 bg-white px-3 py-2.5 flex items-center justify-between gap-2"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleDirectCheckout(selectedProduct, pdpQuantity, {
-                                        owner: "agent_wallet",
-                                        method: gw.gateway,
-                                      })
-                                    }
-                                    className="min-w-0 flex-1 text-left cursor-pointer group"
-                                  >
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="text-xs font-bold text-slate-950 group-hover:text-emerald-700">
-                                        {gw.gateway}
-                                      </span>
-                                      <span className="text-[10px] text-emerald-700 font-semibold">
-                                        ({gw.accountType})
-                                      </span>
-                                    </div>
-                                    <p className="font-mono text-xs font-bold text-slate-800 tabular-nums truncate">
-                                      {gw.accountNumber}
-                                    </p>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void copyText(
-                                        gw.accountNumber,
-                                        `pdp_gw:${gw.gateway}`,
-                                        `${gw.gateway} Agent number copied!`
-                                      )
-                                    }
-                                    aria-label={`Copy ${gw.gateway} number`}
-                                    className="min-h-[30px] px-2 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                                  >
-                                    {copiedKey === `pdp_gw:${gw.gateway}` ? (
-                                      <Check className="w-3 h-3 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="w-3 h-3" />
-                                    )}
-                                    Copy
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-2">
-                              Seller Agent has not added mobile banking numbers yet — you can pay
-                              using <strong>Owned Wallet (Website)</strong> below.
-                            </p>
-                          )}
-
-                          <p className="text-[11px] text-emerald-900">
-                            Tap any Agent Wallet option above to pay directly, or choose{" "}
-                            <strong>Owned Wallet (Website &amp; Admin)</strong> during checkout.
-                            Both Agent Desk &amp; Admin can approve your order.
-                          </p>
-                        </div>
-
-                        {!user && (
-                          <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-4 py-2.5 flex items-start gap-2 text-xs text-slate-600">
-                            <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                            <span>
-                              Guest preview mode — clicking <strong>Proceed to Checkout</strong>{" "}
-                              will open Sign In or 1-Click Sign Up.
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-4 py-3 text-xs space-y-1.5">
-                        <div className="flex items-center gap-2 font-semibold text-slate-800">
-                          <CreditCard className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                          <span>Pay with Store Wallet, bKash, Nagad, Rocket or Upay</span>
-                        </div>
-                        {!user && (
-                          <div className="flex items-start gap-2 text-slate-600 pt-1">
-                            <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                            <span>
-                              Guest preview mode — clicking <strong>Proceed to Checkout</strong>{" "}
-                              will open Sign In or 1-Click Sign Up.
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Product Coupon Offers (Displayed when Admin or Agent assigns active coupon(s) to this product) */}
-                    {(() => {
-                      const productCoupons = getProductEffectiveCoupons(selectedProduct);
-                      if (productCoupons.length === 0) return null;
-                      const lineSub =
-                        Math.round(selectedProduct.price * pdpQuantity * 100) / 100;
-                      const firstCode = productCoupons[0].code;
-
-                      return (
-                        <div className="rounded-xl border border-emerald-200 bg-[#F4FBF7] p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                              <TicketPercent className="w-4 h-4 text-emerald-700 shrink-0" />
-                              Available Coupon{" "}
-                              {productCoupons.length > 1
-                                ? `Offers (${productCoupons.length})`
-                                : "Offer"}
-                            </p>
-                            <span className="text-[11px] font-medium text-emerald-700">
-                              Valid on this product
-                            </span>
-                          </div>
-
-                          <div className="space-y-2">
-                            {productCoupons.map((cpn) => {
-                              const minOrder = Number(cpn.minOrderAmount || 0);
-                              const meetsMin = lineSub >= minOrder;
-                              const shortBy = Math.max(
-                                0,
-                                Math.round((minOrder - lineSub) * 100) / 100
-                              );
-                              let estDisc = 0;
-                              if (meetsMin) {
-                                estDisc =
-                                  cpn.discountType === "fixed"
-                                    ? cpn.discountValue
-                                    : Math.round(
-                                        lineSub * (Math.min(90, cpn.discountValue) / 100) * 100
-                                      ) / 100;
-                                if (
-                                  cpn.discountType === "percent" &&
-                                  typeof cpn.maxDiscount === "number" &&
-                                  cpn.maxDiscount > 0
-                                ) {
-                                  estDisc = Math.min(estDisc, cpn.maxDiscount);
-                                }
-                                estDisc = Math.min(Math.max(0, lineSub - 1), estDisc);
-                              }
-                              const estFinal = Math.max(
-                                1,
-                                Math.round((lineSub - estDisc) * 100) / 100
-                              );
-                              const isApplied = appliedCouponCode === cpn.code;
-
-                              return (
-                                <div
-                                  key={cpn.id}
-                                  className={`rounded-lg border px-3 py-2.5 space-y-1.5 ${
-                                    isApplied
-                                      ? "border-emerald-500 bg-emerald-50"
-                                      : "border-emerald-200/90 bg-white"
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          void copyText(
-                                            cpn.code,
-                                            `pdp_coupon:${cpn.id}`,
-                                            `Coupon ${cpn.code} copied!`
-                                          )
-                                        }
-                                        className="inline-flex items-center gap-1 font-mono text-xs font-bold text-slate-950 hover:text-emerald-700 cursor-pointer"
-                                      >
-                                        <span>{cpn.code}</span>
-                                        {copiedKey === `pdp_coupon:${cpn.id}` ? (
-                                          <Check className="w-3 h-3 text-emerald-600" />
-                                        ) : (
-                                          <Copy className="w-3 h-3 text-slate-400" />
-                                        )}
-                                      </button>
-                                      <span className="text-slate-300">·</span>
-                                      <span className="font-mono text-xs font-bold text-emerald-700">
-                                        {formatCouponDiscountBadge(cpn, sym)}
-                                      </span>
-                                    </div>
-
-                                    <button
-                                      type="button"
-                                      disabled={couponValidating}
-                                      onClick={async () => {
-                                        const ok = await validateAndApplyCoupon(cpn.code, [
-                                          { itemId: selectedProduct.id, quantity: pdpQuantity },
-                                        ]);
-                                        if (ok) setPdpCouponInput(cpn.code);
-                                      }}
-                                      className={`min-h-[30px] px-2.5 rounded-md text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
-                                        isApplied
-                                          ? "bg-emerald-700 text-white"
-                                          : "bg-slate-950 hover:bg-emerald-700 text-white"
-                                      }`}
-                                    >
-                                      {isApplied ? "Applied" : "Apply"}
-                                    </button>
-                                  </div>
-
-                                  {cpn.title && (
-                                    <p className="text-[11px] font-medium text-slate-700">
-                                      {cpn.title}
-                                    </p>
-                                  )}
-
-                                  <p className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                    <span>
-                                      {minOrder > 0
-                                        ? meetsMin
-                                          ? `Min ${formatTaka(minOrder, sym)} met · Pay ${formatTaka(
-                                              estFinal,
-                                              sym
-                                            )}`
-                                          : `Min buy ${formatTaka(
-                                              minOrder,
-                                              sym
-                                            )} (add ${formatTaka(shortBy, sym)} more)`
-                                        : estDisc > 0
-                                        ? `Pay ${formatTaka(estFinal, sym)} instead of ${formatTaka(
-                                            lineSub,
-                                            sym
-                                          )}`
-                                        : "No min spend"}
-                                    </span>
-                                    {cpn.expiresAt && (
-                                      <>
-                                        <span className="text-slate-300">·</span>
-                                        <span className="font-medium text-amber-700 inline-flex items-center gap-1">
-                                          <Clock className="w-3 h-3" />
-                                          {formatCouponTimeRemaining(cpn.expiresAt)}
-                                        </span>
-                                      </>
-                                    )}
-                                  </p>
-                                </div>
-                              );
-                            })}
-                          </div>
-
-                          <div className="flex items-center gap-2 pt-1">
-                            <input
-                              type="text"
-                              value={pdpCouponInput}
-                              onChange={(e) =>
-                                setPdpCouponInput(
-                                  e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "")
-                                )
-                              }
-                              placeholder={`Or enter code (e.g. ${firstCode})`}
-                              maxLength={24}
-                              className="flex-1 min-h-[38px] rounded-lg border border-emerald-300 bg-white px-3 text-xs font-mono font-bold uppercase text-slate-950 placeholder:font-sans placeholder:font-normal placeholder:normal-case placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              disabled={couponValidating}
-                              onClick={async () => {
-                                const codeToApply = (pdpCouponInput || firstCode)
-                                  .trim()
-                                  .toUpperCase();
-                                const ok = await validateAndApplyCoupon(codeToApply, [
-                                  { itemId: selectedProduct.id, quantity: pdpQuantity },
-                                ]);
-                                if (ok) setPdpCouponInput(codeToApply);
-                              }}
-                              className="min-h-[38px] px-3.5 rounded-lg bg-[#0B1221] hover:bg-emerald-700 text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
-                            >
-                              Apply Code
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Purchase Actions */}
-                    <div className="space-y-3">
-                      {(() => {
-                        const rawTotal =
-                          Math.round(selectedProduct.price * pdpQuantity * 100) / 100;
-                        const matchedCpn = appliedCouponCode
-                          ? getProductEffectiveCoupons(selectedProduct).find(
-                              (c) => c.code === appliedCouponCode
-                            )
-                          : undefined;
-                        let estDisc = 0;
-                        if (matchedCpn && rawTotal >= Number(matchedCpn.minOrderAmount || 0)) {
-                          estDisc =
-                            matchedCpn.discountType === "fixed"
-                              ? matchedCpn.discountValue
-                              : Math.round(
-                                  rawTotal *
-                                    (Math.min(90, matchedCpn.discountValue) / 100) *
-                                    100
-                                ) / 100;
-                          if (
-                            matchedCpn.discountType === "percent" &&
-                            typeof matchedCpn.maxDiscount === "number" &&
-                            matchedCpn.maxDiscount > 0
-                          ) {
-                            estDisc = Math.min(estDisc, matchedCpn.maxDiscount);
-                          }
-                          estDisc = Math.min(Math.max(0, rawTotal - 1), estDisc);
+              ) : (
+                <>
+                  <div className="mt-6 sm:mt-8 grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start">
+                    {/* Left: Frosted Indigo Studio Photo Stage + Specifications */}
+                    <div className="lg:col-span-7 space-y-6 sm:space-y-8">
+                      <ProductDetailPhotoStage
+                        product={selectedProduct}
+                        currencySymbol={sym}
+                        activeCoupons={getProductEffectiveCoupons(selectedProduct)}
+                        isSaved={wishlistIds.includes(selectedProduct.id)}
+                        onToggleWishlist={() =>
+                          toggleWishlist(selectedProduct.id, selectedProduct.title)
                         }
-                        const btnTotal = Math.max(
-                          1,
-                          Math.round((rawTotal - estDisc) * 100) / 100
-                        );
-                        return (
+                      />
+
+                      <ProductDetailsPanel
+                        product={selectedProduct}
+                        currencySymbol={sym}
+                        activeCoupons={getProductEffectiveCoupons(selectedProduct)}
+                        copiedKey={copiedKey}
+                        onCopyText={(val, key, msg) => void copyText(val, key, msg)}
+                        onCopyProductLink={(prod) => void handleCopyProductLink(prod)}
+                      />
+                    </div>
+
+                    {/* Right: Sticky Contiguous Royal Indigo-Navy Purchase Module */}
+                    <aside className="lg:col-span-5 lg:sticky lg:top-24 rounded-[24px] border border-indigo-400/25 bg-gradient-to-b from-[#0E1B42]/95 to-[#09122D]/95 p-5 sm:p-7 space-y-5 shadow-[0_22px_54px_rgba(5,10,32,0.7)]">
+                      <div>
+                        <p className="text-xs font-medium text-indigo-200/80">
+                          {getShopCategoryLabel(resolveShopCategory(selectedProduct))}
+                          <span aria-hidden="true"> · </span>
+                          <span
+                            className={
+                              resolveDeliveryMode(selectedProduct) === "auto_email"
+                                ? "text-emerald-300 font-semibold"
+                                : "text-amber-300 font-semibold"
+                            }
+                          >
+                            {getDeliveryModeLabel(resolveDeliveryMode(selectedProduct))}
+                          </span>
+                        </p>
+
+                        <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-white text-balance leading-tight">
+                          {selectedProduct.title}
+                        </h1>
+
+                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                          <p className="text-3xl sm:text-4xl font-mono font-extrabold text-amber-300 tabular-nums drop-shadow-[0_2px_12px_rgba(250,204,21,0.22)]">
+                            {formatTaka(selectedProduct.price, sym)}
+                          </p>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-violet-600 to-indigo-600 border border-violet-400/40 text-[11px] font-bold text-white shadow-sm">
+                            <Zap className="w-3 h-3 text-amber-300 fill-amber-300" />
+                            <span>{selectedProduct.badgeText || "Best Deal"}</span>
+                          </span>
+                        </div>
+
+                        <p className="mt-3.5 text-sm text-indigo-100/85 leading-relaxed">
+                          {selectedProduct.description}
+                        </p>
+                      </div>
+
+                      <div className="h-px bg-white/10" />
+
+                      {/* Quantity Selector */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-indigo-100">Quantity</span>
+                          <span className="text-indigo-200/80 font-mono tabular-nums">
+                            Subtotal:{" "}
+                            <strong className="text-amber-300">
+                              {formatTaka(selectedProduct.price * pdpQuantity, sym)}
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="inline-flex items-center rounded-xl border border-blue-400/25 bg-[#132048]">
                           <button
                             type="button"
-                            onClick={() => handleDirectCheckout(selectedProduct, pdpQuantity)}
-                            className="w-full min-h-[48px] px-5 py-3 rounded-lg bg-[#0B1221] hover:bg-emerald-700 text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                            onClick={() => setPdpQuantity((q) => Math.max(1, q - 1))}
+                            aria-label="Decrease quantity"
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-indigo-100 hover:bg-white/10 rounded-l-xl cursor-pointer transition-colors"
                           >
-                            Proceed to Checkout — {formatTaka(btnTotal, sym)}
-                            {estDisc > 0 ? ` (Saved ${formatTaka(estDisc, sym)})` : ""}
+                            <Minus className="w-4 h-4" />
                           </button>
+                          <span className="w-12 text-center font-mono text-sm font-bold text-white tabular-nums">
+                            {pdpQuantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPdpQuantity((q) => Math.min(20, q + 1))}
+                            aria-label="Increase quantity"
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-indigo-100 hover:bg-white/10 rounded-r-xl cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Agent Wallet & Owned Wallet Showcase on Product Page */}
+                      {selectedProduct.submittedByRole === "agent" ||
+                      selectedProduct.submittedByRole === "sub_agent" ||
+                      Boolean(selectedProduct.agentId) ||
+                      (selectedProduct.sellerPaymentGateways &&
+                        selectedProduct.sellerPaymentGateways.length > 0) ? (
+                        <div className="space-y-3">
+                          <div className="rounded-2xl border border-emerald-400/30 bg-emerald-950/45 p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <CreditCard className="w-4 h-4 text-emerald-400 shrink-0" />
+                                  <h3 className="text-xs sm:text-sm font-bold text-white">
+                                    Agent Wallet (Seller Direct Payment)
+                                  </h3>
+                                </div>
+                                <p className="text-[11px] text-emerald-200/85 mt-0.5">
+                                  Seller:{" "}
+                                  <strong className="text-white">
+                                    {selectedProduct.submittedByRole === "sub_agent"
+                                      ? "Sub-Agent"
+                                      : "Agent"}{" "}
+                                    @{selectedProduct.submittedByUsername || "seller"}
+                                  </strong>
+                                  {selectedProduct.agentDistrict
+                                    ? ` · ${selectedProduct.agentDistrict}`
+                                    : ""}{" "}
+                                  · Live numbers synced from Agent Desk
+                                </p>
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                                  selectedProduct.sellerAgentOnline
+                                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                                    : "bg-white/10 text-indigo-100 border-white/15"
+                                }`}
+                              >
+                                {selectedProduct.sellerAgentOnline ? "Agent Online" : "Agent Wallet"}
+                              </span>
+                            </div>
+
+                            {selectedProduct.sellerPaymentGateways &&
+                            selectedProduct.sellerPaymentGateways.length > 0 ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {selectedProduct.sellerPaymentGateways.map((gw) => (
+                                  <div
+                                    key={`pdp_agent_${gw.gateway}`}
+                                    className="rounded-xl border border-emerald-400/25 bg-[#0A1533] px-3 py-2.5 flex items-center justify-between gap-2 hover:border-amber-400/50 transition-colors"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDirectCheckout(selectedProduct, pdpQuantity, {
+                                          owner: "agent_wallet",
+                                          method: gw.gateway,
+                                        })
+                                      }
+                                      className="min-w-0 flex-1 text-left cursor-pointer group"
+                                    >
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
+                                          {gw.gateway}
+                                        </span>
+                                        <span className="text-[10px] text-emerald-300 font-semibold">
+                                          ({gw.accountType})
+                                        </span>
+                                      </div>
+                                      <p className="font-mono text-xs font-bold text-indigo-100 tabular-nums truncate">
+                                        {gw.accountNumber}
+                                      </p>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void copyText(
+                                          gw.accountNumber,
+                                          `pdp_gw:${gw.gateway}`,
+                                          `${gw.gateway} Agent number copied!`
+                                        )
+                                      }
+                                      aria-label={`Copy ${gw.gateway} number`}
+                                      className="min-h-[30px] px-2 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                    >
+                                      {copiedKey === `pdp_gw:${gw.gateway}` ? (
+                                        <Check className="w-3 h-3 text-emerald-400" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                      Copy
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-indigo-100 bg-[#0A1533] border border-white/15 rounded-xl px-3 py-2">
+                                Seller Agent has not added mobile banking numbers yet — you can pay
+                                using <strong className="text-white">Owned Wallet (Website)</strong> below.
+                              </p>
+                            )}
+
+                            <p className="text-[11px] text-emerald-200/85">
+                              Tap any Agent Wallet option above to pay directly, or choose{" "}
+                              <strong className="text-white">Owned Wallet (Website &amp; Admin)</strong> during checkout.
+                              Both Agent Desk &amp; Admin can approve your order.
+                            </p>
+                          </div>
+
+                          {!user && (
+                            <div className="rounded-xl bg-[#101C40] border border-blue-400/20 px-4 py-2.5 flex items-start gap-2 text-xs text-indigo-200/85">
+                              <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                              <span>
+                                Guest preview mode — clicking <strong className="text-white">Checkout Now</strong>{" "}
+                                will open Sign In or 1-Click Sign Up.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl bg-[#101C40]/90 border border-blue-400/20 px-4 py-3 text-xs space-y-1.5">
+                          <div className="flex items-center gap-2 font-semibold text-white">
+                            <CreditCard className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            <span>Pay with Store Wallet, bKash, Nagad, Rocket or Upay</span>
+                          </div>
+                          {!user && (
+                            <div className="flex items-start gap-2 text-indigo-200/80 pt-1">
+                              <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                              <span>
+                                Guest preview mode — clicking <strong className="text-white">Checkout Now</strong>{" "}
+                                will open Sign In or 1-Click Sign Up.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Product Coupon Offers (Displayed when Admin or Agent assigns active coupon(s) to this product) */}
+                      {(() => {
+                        const productCoupons = getProductEffectiveCoupons(selectedProduct);
+                        if (productCoupons.length === 0) return null;
+                        const lineSub =
+                          Math.round(selectedProduct.price * pdpQuantity * 100) / 100;
+                        const firstCode = productCoupons[0].code;
+
+                        return (
+                          <div className="rounded-2xl border border-emerald-400/30 bg-emerald-950/40 p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                                <TicketPercent className="w-4 h-4 text-emerald-400 shrink-0" />
+                                Available Coupon{" "}
+                                {productCoupons.length > 1
+                                  ? `Offers (${productCoupons.length})`
+                                  : "Offer"}
+                              </p>
+                              <span className="text-[11px] font-medium text-emerald-300">
+                                Valid on this product
+                              </span>
+                            </div>
+
+                            <div className="space-y-2">
+                              {productCoupons.map((cpn) => {
+                                const minOrder = Number(cpn.minOrderAmount || 0);
+                                const meetsMin = lineSub >= minOrder;
+                                const shortBy = Math.max(
+                                  0,
+                                  Math.round((minOrder - lineSub) * 100) / 100
+                                );
+                                let estDisc = 0;
+                                if (meetsMin) {
+                                  estDisc =
+                                    cpn.discountType === "fixed"
+                                      ? cpn.discountValue
+                                      : Math.round(
+                                          lineSub * (Math.min(90, cpn.discountValue) / 100) * 100
+                                        ) / 100;
+                                  if (
+                                    cpn.discountType === "percent" &&
+                                    typeof cpn.maxDiscount === "number" &&
+                                    cpn.maxDiscount > 0
+                                  ) {
+                                    estDisc = Math.min(estDisc, cpn.maxDiscount);
+                                  }
+                                  estDisc = Math.min(Math.max(0, lineSub - 1), estDisc);
+                                }
+                                const estFinal = Math.max(
+                                  1,
+                                  Math.round((lineSub - estDisc) * 100) / 100
+                                );
+                                const isApplied = appliedCouponCode === cpn.code;
+
+                                return (
+                                  <div
+                                    key={cpn.id}
+                                    className={`rounded-xl border px-3 py-2.5 space-y-1.5 ${
+                                      isApplied
+                                        ? "border-emerald-400 bg-emerald-500/15"
+                                        : "border-emerald-400/25 bg-[#0A1533]"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void copyText(
+                                              cpn.code,
+                                              `pdp_coupon:${cpn.id}`,
+                                              `Coupon ${cpn.code} copied!`
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1 font-mono text-xs font-bold text-white hover:text-amber-300 cursor-pointer"
+                                        >
+                                          <span>{cpn.code}</span>
+                                          {copiedKey === `pdp_coupon:${cpn.id}` ? (
+                                            <Check className="w-3 h-3 text-emerald-400" />
+                                          ) : (
+                                            <Copy className="w-3 h-3 text-indigo-300" />
+                                          )}
+                                        </button>
+                                        <span className="text-white/25">·</span>
+                                        <span className="font-mono text-xs font-bold text-emerald-300">
+                                          {formatCouponDiscountBadge(cpn, sym)}
+                                        </span>
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        disabled={couponValidating}
+                                        onClick={async () => {
+                                          const ok = await validateAndApplyCoupon(cpn.code, [
+                                            { itemId: selectedProduct.id, quantity: pdpQuantity },
+                                          ]);
+                                          if (ok) setPdpCouponInput(cpn.code);
+                                        }}
+                                        className={`min-h-[30px] px-3 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
+                                          isApplied
+                                            ? "bg-emerald-500 text-[#071128]"
+                                            : "bg-amber-400 hover:bg-amber-300 text-[#071128]"
+                                        }`}
+                                      >
+                                        {isApplied ? "Applied" : "Apply"}
+                                      </button>
+                                    </div>
+
+                                    {cpn.title && (
+                                      <p className="text-[11px] font-medium text-indigo-100">
+                                        {cpn.title}
+                                      </p>
+                                    )}
+
+                                    <p className="text-[11px] text-indigo-200/80 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      <span>
+                                        {minOrder > 0
+                                          ? meetsMin
+                                            ? `Min ${formatTaka(minOrder, sym)} met · Pay ${formatTaka(
+                                                estFinal,
+                                                sym
+                                              )}`
+                                            : `Min buy ${formatTaka(
+                                                minOrder,
+                                                sym
+                                              )} (add ${formatTaka(shortBy, sym)} more)`
+                                          : estDisc > 0
+                                          ? `Pay ${formatTaka(estFinal, sym)} instead of ${formatTaka(
+                                              lineSub,
+                                              sym
+                                            )}`
+                                          : "No min spend"}
+                                      </span>
+                                      {cpn.expiresAt && (
+                                        <>
+                                          <span className="text-white/25">·</span>
+                                          <span className="font-medium text-amber-300 inline-flex items-center gap-1">
+                                            <Clock className="w-3 h-3" />
+                                            {formatCouponTimeRemaining(cpn.expiresAt)}
+                                          </span>
+                                        </>
+                                      )}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex items-center gap-2 pt-1">
+                              <input
+                                type="text"
+                                value={pdpCouponInput}
+                                onChange={(e) =>
+                                  setPdpCouponInput(
+                                    e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "")
+                                  )
+                                }
+                                placeholder={`Or enter code (e.g. ${firstCode})`}
+                                maxLength={24}
+                                className="flex-1 min-h-[38px] rounded-xl border border-emerald-400/35 bg-[#09132E] px-3 text-xs font-mono font-bold uppercase text-white placeholder:font-sans placeholder:font-normal placeholder:normal-case placeholder:text-indigo-300/60 focus:border-amber-400 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={couponValidating}
+                                onClick={async () => {
+                                  const codeToApply = (pdpCouponInput || firstCode)
+                                    .trim()
+                                    .toUpperCase();
+                                  const ok = await validateAndApplyCoupon(codeToApply, [
+                                    { itemId: selectedProduct.id, quantity: pdpQuantity },
+                                  ]);
+                                  if (ok) setPdpCouponInput(codeToApply);
+                                }}
+                                className="min-h-[38px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#071128] text-xs font-extrabold shrink-0 cursor-pointer transition-colors"
+                              >
+                                Apply Code
+                              </button>
+                            </div>
+                          </div>
                         );
                       })()}
 
-                      <button
-                        type="button"
-                        onClick={() => addToCart(selectedProduct, pdpQuantity, false)}
-                        className="w-full min-h-[44px] px-5 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        Add to Cart
-                      </button>
-                    </div>
+                      {/* Purchase Actions */}
+                      <div className="space-y-3">
+                        {(() => {
+                          const rawTotal =
+                            Math.round(selectedProduct.price * pdpQuantity * 100) / 100;
+                          const matchedCpn = appliedCouponCode
+                            ? getProductEffectiveCoupons(selectedProduct).find(
+                                (c) => c.code === appliedCouponCode
+                              )
+                            : undefined;
+                          let estDisc = 0;
+                          if (matchedCpn && rawTotal >= Number(matchedCpn.minOrderAmount || 0)) {
+                            estDisc =
+                              matchedCpn.discountType === "fixed"
+                                ? matchedCpn.discountValue
+                                : Math.round(
+                                    rawTotal *
+                                      (Math.min(90, matchedCpn.discountValue) / 100) *
+                                      100
+                                  ) / 100;
+                            if (
+                              matchedCpn.discountType === "percent" &&
+                              typeof matchedCpn.maxDiscount === "number" &&
+                              matchedCpn.maxDiscount > 0
+                            ) {
+                              estDisc = Math.min(estDisc, matchedCpn.maxDiscount);
+                            }
+                            estDisc = Math.min(Math.max(0, rawTotal - 1), estDisc);
+                          }
+                          const btnTotal = Math.max(
+                            1,
+                            Math.round((rawTotal - estDisc) * 100) / 100
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handleDirectCheckout(selectedProduct, pdpQuantity)}
+                              className="w-full min-h-[50px] px-5 py-3 rounded-2xl bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-400 hover:from-yellow-200 hover:to-amber-300 text-[#071128] text-sm font-extrabold shadow-[0_8px_24px_rgba(250,204,21,0.3)] transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-2"
+                            >
+                              <ShoppingCart className="w-4 h-4 stroke-[2.3]" />
+                              <span>
+                                Checkout Now — {formatTaka(btnTotal, sym)}
+                                {estDisc > 0 ? ` (Saved ${formatTaka(estDisc, sym)})` : ""}
+                              </span>
+                              <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                          );
+                        })()}
 
-                    <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>
-                        {resolveDeliveryMode(selectedProduct) === "auto_email"
-                          ? "Digital product — auto-sent to your email on payment"
-                          : "Manual Admin verification & direct delivery tracking"}
+                        <button
+                          type="button"
+                          onClick={() => addToCart(selectedProduct, pdpQuantity, false)}
+                          className="w-full min-h-[46px] px-5 py-2.5 rounded-2xl border border-indigo-300/30 bg-[#121F46] hover:bg-[#1B2D62] hover:border-amber-400/50 text-white text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Add to Cart
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-xs text-indigo-200/80 pt-1">
+                        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>
+                          {resolveDeliveryMode(selectedProduct) === "auto_email"
+                            ? "Digital product — auto-sent to your email on payment"
+                            : "Manual Admin verification & direct delivery tracking"}
+                        </span>
+                      </div>
+                    </aside>
+                  </div>
+
+                  {/* Related Products Strip (Royal Midnight-Navy Cards) */}
+                  {relatedProducts.length > 0 && (
+                    <section className="mt-14 pt-9 border-t border-white/10">
+                      <div className="flex items-center justify-between gap-4 mb-6">
+                        <h2 className="text-lg sm:text-xl font-extrabold text-white">
+                          Related Products
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(null)}
+                          className="text-xs font-bold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        >
+                          View All Products <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                        {relatedProducts.map((rel, relIdx) => (
+                          <motion.article
+                            key={rel.id}
+                            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.98 }}
+                            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                            viewport={{ once: true, amount: "some" }}
+                            whileHover={prefersReducedMotion ? undefined : { y: -4 }}
+                            transition={{
+                              duration: 0.35,
+                              delay: prefersReducedMotion ? 0 : Math.min(relIdx * 0.05, 0.2),
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                            className="group rounded-2xl border border-blue-400/20 bg-[#0B1535] overflow-hidden flex flex-col justify-between transition-all duration-200 hover:shadow-[0_14px_34px_rgba(12,18,64,0.65)] hover:border-amber-400/45"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectProduct(rel.id)}
+                              className="text-left block w-full cursor-pointer"
+                            >
+                              <ProductImageFrame item={rel} />
+                              <div className="p-4">
+                                <p className="text-xs text-indigo-200/75 truncate">
+                                  {getShopCategoryLabel(resolveShopCategory(rel))} · {rel.badgeText}
+                                </p>
+                                <h3 className="mt-1 text-sm font-bold text-white group-hover:text-amber-300 transition-colors line-clamp-2">
+                                  {rel.title}
+                                </h3>
+                                <p className="mt-2 text-base font-mono font-extrabold text-amber-300 tabular-nums">
+                                  {formatTaka(rel.price, sym)}
+                                </p>
+                              </div>
+                            </button>
+                          </motion.article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Mobile Sticky Bottom Checkout Bar (Royal Midnight-Navy & Gold CTA) */}
+                  <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 min-h-[72px] bg-[#060E28]/95 backdrop-blur-xl border-t border-indigo-400/25 px-4 pr-20 py-2.5 flex items-center justify-between gap-3 shadow-[0_-10px_30px_rgba(4,8,24,0.7)]">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-indigo-200/80 leading-none">
+                        Total ({pdpQuantity})
+                      </p>
+                      <p className="mt-1 text-xl font-mono font-extrabold text-amber-300 tabular-nums leading-none">
+                        {formatTaka(selectedProduct.price * pdpQuantity, sym)}
+                      </p>
+                      <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-600/90 text-[10px] font-bold text-white leading-none">
+                        <Zap className="w-2.5 h-2.5 text-amber-300 fill-amber-300" />
+                        <span>{selectedProduct.badgeText || "Best Deal"}</span>
                       </span>
                     </div>
-                  </aside>
-                </div>
 
-                {/* Related Products Strip */}
-                {relatedProducts.length > 0 && (
-                  <section className="mt-16 pt-10 border-t border-slate-200">
-                    <div className="flex items-center justify-between gap-4 mb-6">
-                      <h2 className="text-lg sm:text-xl font-bold text-slate-900">
-                        Related Products
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => onSelectProduct(null)}
-                        className="text-xs font-semibold text-slate-700 hover:text-slate-950 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        View All Products <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <div className="h-10 w-px bg-white/15 shrink-0" aria-hidden="true" />
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                      {relatedProducts.map((rel, relIdx) => (
-                        <motion.article
-                          key={rel.id}
-                          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.98 }}
-                          whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                          viewport={{ once: true, amount: "some" }}
-                          whileHover={prefersReducedMotion ? undefined : { y: -4 }}
-                          transition={{
-                            duration: 0.35,
-                            delay: prefersReducedMotion ? 0 : Math.min(relIdx * 0.05, 0.2),
-                            ease: [0.16, 1, 0.3, 1],
-                          }}
-                          className="group rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col justify-between transition-shadow duration-200 hover:shadow-lg hover:border-slate-300"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onSelectProduct(rel.id)}
-                            className="text-left block w-full cursor-pointer"
-                          >
-                            <ProductImageFrame item={rel} />
-                            <div className="p-4">
-                              <p className="text-xs text-slate-500 truncate">
-                                {getShopCategoryLabel(resolveShopCategory(rel))} · {rel.badgeText}
-                              </p>
-                              <h3 className="mt-1 text-sm font-semibold text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-2">
-                                {rel.title}
-                              </h3>
-                              <p className="mt-2 text-sm font-mono font-bold text-slate-950 tabular-nums">
-                                {formatTaka(rel.price, sym)}
-                              </p>
-                            </div>
-                          </button>
-                        </motion.article>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Mobile Sticky Bottom Buy Bar */}
-                <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] text-slate-500">Total ({pdpQuantity})</p>
-                    <p className="text-base font-mono font-bold text-slate-950 tabular-nums leading-tight">
-                      {formatTaka(selectedProduct.price * pdpQuantity, sym)}
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleDirectCheckout(selectedProduct, pdpQuantity)}
+                      className="flex-1 max-w-[210px] min-h-[46px] px-4 py-2.5 rounded-full bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-400 hover:from-yellow-200 hover:to-amber-300 text-[#071128] text-sm font-extrabold shadow-[0_6px_20px_rgba(250,204,21,0.34)] inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-transform"
+                    >
+                      <ShoppingCart className="w-4 h-4 stroke-[2.4] shrink-0" />
+                      <span>Checkout Now</span>
+                      <ChevronRight className="w-4 h-4 stroke-[2.5] shrink-0" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDirectCheckout(selectedProduct, pdpQuantity)}
-                    className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#0B1221] hover:bg-emerald-700 text-white text-sm font-bold whitespace-nowrap cursor-pointer"
-                  >
-                    Checkout Now
-                  </button>
-                </div>
-              </>
-            )}
+                </>
+              )}
+            </div>
           </div>
         ) : panelTab === "orders" ? (
           /* VIEW C: FULL-PAGE MY ORDERS WORKSPACE INSIDE SEPARATE SHOP PANEL */
-          <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-slate-950">My Shop Orders</h1>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  Track Digital files, Cyber Packs, Physical shipments, SMM orders &amp; Agent Wallet payments.
-                </p>
-              </div>
-              {user && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void fetchMyOrders()}
-                    className="min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? "animate-spin" : ""}`} />
-                    Refresh
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openPanelSection("inbox")}
-                    className="min-h-[38px] px-3.5 rounded-lg bg-[#0B1221] hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Inbox className="w-3.5 h-3.5 text-amber-300" />
-                    Shop Inbox ({shopInboxMessages.length})
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {!user ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-10 text-center space-y-3">
-                <Lock className="w-9 h-9 text-slate-400 mx-auto" />
-                <p className="text-base font-bold text-slate-900">Sign in to view your Shop orders</p>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Access instant digital downloads, email delivery logs, and live order fulfillment updates.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onRequireAuth("login", false)}
-                  className="min-h-[42px] px-5 py-2 rounded-lg bg-[#0B1221] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                >
-                  Sign In
-                </button>
-              </div>
-            ) : loadingOrders && myOrders.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
-                Loading your Shop orders...
-              </div>
-            ) : myOrders.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-12 text-center space-y-3">
-                <Receipt className="w-10 h-10 text-slate-300 mx-auto" />
-                <p className="text-sm font-bold text-slate-900">No Shop orders yet</p>
-                <p className="text-xs text-slate-500">
-                  Browse Digital products, Cyber Packs, Physical items, or Agent Store offers to place your first order.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => openPanelSection("catalog")}
-                  className="min-h-[40px] px-4 py-2 rounded-lg bg-[#0B1221] text-white text-xs font-semibold cursor-pointer"
-                >
-                  Browse Store Catalog
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {myOrders.map((ord) => {
-                  const status = formatOrderStatusLabel(ord);
-                  return (
-                    <div
-                      key={ord.id}
-                      className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 text-xs"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-950 text-sm sm:text-base">{ord.itemTitle}</p>
-                          <p className="text-slate-500 mt-0.5">
-                            {ord.paymentTargetLabel
-                              ? ord.paymentTargetLabel
-                              : ord.paymentMethod === "wallet" || !ord.paymentMethod
-                              ? "Store Wallet"
-                              : `${ord.paymentMethod} (${ord.trxId || "Trx"})`}
-                            {ord.trxId && ord.paymentTargetLabel ? ` (${ord.trxId})` : ""} ·{" "}
-                            {new Date(ord.createdAt).toLocaleString()}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className="font-mono font-bold text-slate-950 text-base tabular-nums">
-                            {formatTaka(ord.amount, sym)}
-                          </p>
-                          <p className={`font-semibold mt-0.5 ${status.toneClass}`}>
-                            {status.text}
-                          </p>
-                        </div>
-                      </div>
-
-                      {ord.customerEmail && (
-                        <p className="text-slate-600 flex items-center gap-1.5">
-                          <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>
-                            Email: <strong className="text-slate-800">{ord.customerEmail}</strong>
-                            {ord.emailSent ? " (Sent)" : " (Queued)"}
-                          </span>
-                        </p>
-                      )}
-
-                      {ord.downloadUrl && ord.paymentStatus === "paid" && (
-                        <a
-                          href={ord.downloadUrl}
-                          download={ord.digitalFileName || undefined}
-                          className="w-full sm:w-auto min-h-[40px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center justify-center gap-2 transition-colors"
-                        >
-                          <Download className="w-4 h-4" />
-                          Download Digital File{ord.digitalFileName ? ` (${ord.digitalFileName})` : ""}
-                        </a>
-                      )}
-
-                      {ord.deliveredContent ? (
-                        <div className="rounded-lg bg-slate-950 text-emerald-300 p-3 font-mono text-[11px] break-all whitespace-pre-wrap flex items-start justify-between gap-2">
-                          <span>{ord.deliveredContent}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyText(
-                                ord.deliveredContent || "",
-                                `ord_page:${ord.id}`,
-                                "Delivery details copied!"
-                              )
-                            }
-                            className="p-1 text-slate-300 hover:text-white shrink-0 cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <p className="text-slate-500 flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>{ord.rewardSummary}</span>
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          <ShopOrdersWorkspace
+            user={user}
+            siteName={siteName}
+            currencySymbol={sym}
+            orders={myOrders}
+            catalogProducts={products}
+            loading={loadingOrders}
+            copiedKey={copiedKey}
+            onCopyText={copyText}
+            onRefresh={() => void fetchMyOrders()}
+            onOpenCatalog={() => openPanelSection("catalog")}
+            onRequireAuth={() => onRequireAuth("login", false)}
+          />
         ) : panelTab === "inbox" ? (
           /* VIEW D: FULL-PAGE SHOP INBOX WORKSPACE INSIDE SEPARATE SHOP PANEL */
-          <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-slate-950">Shop Inbox</h1>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  Order confirmations, digital file attachments, Cyber Pack deliveries &amp; support replies.
-                </p>
-              </div>
-              {user && (
-                <button
-                  type="button"
-                  onClick={() => void fetchMyOrders()}
-                  className="min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? "animate-spin" : ""}`} />
-                  Refresh
-                </button>
-              )}
-            </div>
-
-            {!user ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-10 text-center space-y-3">
-                <Inbox className="w-9 h-9 text-slate-400 mx-auto" />
-                <p className="text-base font-bold text-slate-900">Sign in to access your Shop Inbox</p>
-                <button
-                  type="button"
-                  onClick={() => onRequireAuth("login", false)}
-                  className="min-h-[42px] px-5 py-2 rounded-lg bg-[#0B1221] hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                >
-                  Sign In
-                </button>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="p-5 space-y-3 max-h-[520px] overflow-y-auto">
-                  {shopInboxMessages.length === 0 ? (
-                    <div className="py-14 text-center space-y-2">
-                      <Inbox className="w-9 h-9 text-slate-300 mx-auto" />
-                      <p className="text-sm font-semibold text-slate-800">Shop Inbox is empty</p>
-                      <p className="text-xs text-slate-500">
-                        Order updates and messages with Shop Admin / Agents will appear here.
-                      </p>
-                    </div>
-                  ) : (
-                    shopInboxMessages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={`rounded-xl border p-3.5 space-y-1.5 text-xs ${
-                          msg.senderRole === "user"
-                            ? "border-slate-900 bg-slate-900 text-white"
-                            : "border-slate-200 bg-slate-50 text-slate-900"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-bold">{msg.senderName}</span>
-                          <span
-                            className={`font-mono ${
-                              msg.senderRole === "user" ? "text-slate-300" : "text-slate-400"
-                            }`}
-                          >
-                            {new Date(msg.createdAt).toLocaleString()}
-                          </span>
-                        </div>
-                        <p className="font-bold text-xs">{msg.subject}</p>
-                        <p
-                          className={`whitespace-pre-wrap leading-relaxed ${
-                            msg.senderRole === "user" ? "text-slate-200" : "text-slate-700"
-                          }`}
-                        >
-                          {msg.message}
-                        </p>
-                        {msg.downloadUrl && (
-                          <a
-                            href={msg.downloadUrl}
-                            download={msg.attachmentName || undefined}
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline pt-1"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            Download {msg.attachmentName || "Digital File"}
-                          </a>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <form
-                  onSubmit={handleSendShopInbox}
-                  className="p-4 border-t border-slate-200 bg-slate-50 flex items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    value={inboxDraft}
-                    onChange={(e) => setInboxDraft(e.target.value)}
-                    placeholder="Message Shop Admin about your order..."
-                    className="flex-1 min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-xs sm:text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sendingInbox || !inboxDraft.trim()}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#0B1221] hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Send
-                  </button>
-                </form>
-              </div>
-            )}
-          </section>
+          <ShopInboxWorkspace
+            user={user}
+            messages={shopInboxMessages}
+            loading={loadingOrders}
+            inboxDraft={inboxDraft}
+            sendingInbox={sendingInbox}
+            onInboxDraftChange={setInboxDraft}
+            onRefresh={() => void fetchMyOrders()}
+            onSendMessage={handleSendShopInbox}
+            onRequireAuth={() => onRequireAuth("login", false)}
+          />
         ) : isAgentRole && user && panelTab === "seller-coupons" ? (
           /* VIEW F: AGENT / SUB-AGENT DEDICATED COUPON CODES TAB INSIDE SHOP PANEL */
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8">
             <ShopCouponsWorkspace
               mode="agent"
               currencySymbol={sym}
@@ -2955,7 +2776,7 @@ export function ShopPage({
             panelTab === "seller-manage" ||
             panelTab === "seller-orders") ? (
           /* VIEW E: AGENT / SUB-AGENT SELLER SHOP DESK RIGHT INSIDE SEPARATE SHOP PANEL */
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8">
             <AgentShopPanelWorkspace
               currencySymbol={sym}
               isMasterAgent={isMasterAgent}
@@ -3794,7 +3615,7 @@ export function ShopPage({
       {/* Quiet Storefront Footer */}
       <footer
         className={`mt-auto border-t ${
-          isDarkCatalogView
+          isDarkShopSurface
             ? "border-white/10 bg-[#060E24] text-slate-400"
             : "border-slate-200 bg-white text-slate-500"
         }`}
@@ -3807,7 +3628,7 @@ export function ShopPage({
             <button
               type="button"
               onClick={onBackExit}
-              className={`${isDarkCatalogView ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
+              className={`${isDarkShopSurface ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
             >
               Return to Portal
             </button>
@@ -3815,7 +3636,7 @@ export function ShopPage({
               <button
                 type="button"
                 onClick={() => openPanelSection("orders")}
-                className={`${isDarkCatalogView ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
+                className={`${isDarkShopSurface ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
               >
                 My Orders
               </button>
@@ -3823,14 +3644,14 @@ export function ShopPage({
             <button
               type="button"
               onClick={onOpenWheel}
-              className={`${isDarkCatalogView ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
+              className={`${isDarkShopSurface ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
             >
               Lucky Wheel
             </button>
             <button
               type="button"
               onClick={openCartPage}
-              className={`${isDarkCatalogView ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
+              className={`${isDarkShopSurface ? "hover:text-amber-300" : "hover:text-slate-900"} cursor-pointer`}
             >
               Cart ({cartItemCount})
             </button>

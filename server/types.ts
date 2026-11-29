@@ -1,6 +1,14 @@
 export type UserRole = "user" | "agent" | "sub_agent" | "moderator" | "admin";
 export type UserStatus = "active" | "blocked";
 
+export interface UserLoginLogEntry {
+  id: string;
+  ip: string;
+  userAgent: string;
+  method: "password" | "register" | "one_click" | "admin";
+  createdAt: string;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -23,11 +31,16 @@ export interface User {
   otpSecret?: string;
   registeredIp?: string | null;
   lastLoginIp?: string | null;
+  lastLoginAt?: string | null;
+  lastLoginUserAgent?: string | null;
+  loginHistory?: UserLoginLogEntry[];
   deviceFingerprint?: string | null;
+  deviceToken?: string | null;
   registrationMethod?: "one_click" | "standard";
   privacyAcceptedAt?: string | null;
   suspendedReason?: string | null;
   suspendedAt?: string | null;
+  restoredAt?: string | null;
   referralCode?: string;
   referredByUserId?: string | null;
   referredByUsername?: string | null;
@@ -57,6 +70,8 @@ export interface PublicUser {
   pinLockEnabled: boolean;
   registeredIp?: string | null;
   lastLoginIp?: string | null;
+  lastLoginAt?: string | null;
+  lastLoginUserAgent?: string | null;
   deviceFingerprint?: string | null;
   registrationMethod?: "one_click" | "standard";
   suspendedReason?: string | null;
@@ -441,6 +456,78 @@ export interface PopupEventConfig {
   updatedAt: string;
 }
 
+export type SeoRobotsDirective =
+  | "index, follow"
+  | "index, nofollow"
+  | "noindex, follow"
+  | "noindex, nofollow";
+
+export type SeoPageKey =
+  | "home"
+  | "shop"
+  | "referrals"
+  | "lucky_wheel"
+  | "daily_task"
+  | "chat";
+
+export interface SeoPageOverride {
+  title: string;
+  description: string;
+  keywords: string;
+  ogImageUrl: string;
+  robots: SeoRobotsDirective;
+}
+
+export interface SeoConfig {
+  enabled: boolean;
+  canonicalBaseUrl: string;
+  siteName: string;
+  titleSeparator: string;
+  defaultTitle: string;
+  defaultDescription: string;
+  defaultKeywords: string;
+  author: string;
+  locale: string;
+  themeColor: string;
+  robotsDefault: SeoRobotsDirective;
+  ogImageUrl: string;
+  ogImageAlt: string;
+  orgLogoUrl: string;
+  twitterCard: "summary_large_image" | "summary";
+  twitterHandle: string;
+  facebookAppId: string;
+  googleSiteVerification: string;
+  bingSiteVerification: string;
+  yandexVerification: string;
+  enableJsonLd: boolean;
+  enableSitemap: boolean;
+  enableRobotsTxt: boolean;
+  disallowPrivateRoutes: boolean;
+  productTitleTemplate: string;
+  productDescriptionTemplate: string;
+  lotteryTitleTemplate: string;
+  lotteryDescriptionTemplate: string;
+  pageOverrides: Record<SeoPageKey, SeoPageOverride>;
+  updatedAt: string;
+}
+
+export interface SeoAuditCheck {
+  id: string;
+  label: string;
+  status: "pass" | "warn";
+  detail: string;
+  weight: number;
+}
+
+export interface SeoAuditResult {
+  score: number;
+  checks: SeoAuditCheck[];
+  indexedProductsCount: number;
+  indexedLotteriesCount: number;
+  sitemapUrl: string;
+  robotsUrl: string;
+}
+
 export interface SiteSettings {
   siteName: string;
   siteTagline: string;
@@ -466,6 +553,22 @@ export interface SiteSettings {
   videoPromoRules?: string;
   popupEvent?: PopupEventConfig;
   checkoutBrand?: CheckoutBrandConfig;
+  seoConfig?: SeoConfig;
+  notificationFlags?: {
+    notificationsEnabled: boolean;
+    agentDepositNotifications: boolean;
+    lotteryResultsNotifications: boolean;
+    depositApprovedNotifications: boolean;
+    shopOrderNotifications: boolean;
+    withdrawalApprovedNotifications: boolean;
+    nativePushBarAlerts: boolean;
+    pushLogoUrl?: string | null;
+    messagePushNotifications?: boolean;
+    messagePushUser?: boolean;
+    messagePushAdmin?: boolean;
+    messagePushAgent?: boolean;
+    messagePushRepresentative?: boolean;
+  };
 }
 
 export interface CheckoutBrandConfig {
@@ -833,34 +936,59 @@ export interface MySqlStackConfig {
   lastMessage: string;
 }
 
-export type PhpIntegrationMode = "bridge_api" | "manual_db";
+export type PhpIntegrationMode = "bridge_api" | "dual_bridge" | "manual_db";
 
 export interface PhpStackConfig {
   enabled: boolean;
   mode: PhpIntegrationMode;
-  // Option 1: bridge.php API Key request mode (matches X-Bridge-Key + ping/query/execute)
+  activeBridge?: "bridge_1" | "bridge_2";
+  // Bridge 1 (Primary)
   endpointUrl: string;
   bridgeApiKey: string;
+  hasBridgeApiKey?: boolean;
+  bridgeApiKeyPreview?: string;
   bridgeHeaderName: string;
   bridgeDbHost: string;
   bridgeDbName: string;
   bridgeDbUser: string;
   bridgeDbPassword: string;
+  hasBridgeDbPassword?: boolean;
   bridgeAllowedOrigins: string;
   bridgeLastHttpCode: number | null;
   bridgeLastLatencyMs: number | null;
-  // Option 2: Manual PHP + Direct Load Balancing MySQL Database setup
-  manualDbHost: string;
-  manualDbPort: number;
-  manualDbName: string;
-  manualDbUser: string;
-  manualDbPassword: string;
-  manualDbLastStatus: "connected" | "not_configured" | "unreachable";
-  manualDbLastLatencyMs: number | null;
-  manualDbLastMessage: string;
+  bridgeLastCheckedAt?: string | null;
+  bridgeLastMessage?: string;
+  // Bridge 2 (Secondary / Backup)
+  bridge2EndpointUrl?: string;
+  bridge2HeaderName?: string;
+  bridge2ApiKey?: string;
+  hasBridge2ApiKey?: boolean;
+  bridge2ApiKeyPreview?: string;
+  bridge2DbHost?: string;
+  bridge2DbName?: string;
+  bridge2DbUser?: string;
+  bridge2DbPassword?: string;
+  hasBridge2DbPassword?: boolean;
+  bridge2AllowedOrigins?: string;
+  bridge2LastHttpCode?: number | null;
+  bridge2LastLatencyMs?: number | null;
+  bridge2LastStatus?: "running" | "external_connected" | "configured" | "not_installed" | "unreachable";
+  bridge2DetectedVersion?: string | null;
+  bridge2LastCheckedAt?: string | null;
+  bridge2LastMessage?: string;
+  // Option 2 / Legacy: Manual PHP + Direct Load Balancing MySQL Database setup
+  manualDbHost?: string;
+  manualDbPort?: number;
+  manualDbName?: string;
+  manualDbUser?: string;
+  manualDbPassword?: string;
+  hasManualDbPassword?: boolean;
+  manualDbLastStatus?: "connected" | "not_configured" | "unreachable";
+  manualDbLastLatencyMs?: number | null;
+  manualDbLastMessage?: string;
   // Runtime metadata
-  targetVersion: string;
-  fpmPort: number;
+  targetVersion?: string;
+  fpmPort?: number;
   lastStatus: "running" | "external_connected" | "configured" | "not_installed" | "unreachable";
   detectedVersion: string | null;
   lastCheckedAt: string | null;
@@ -945,6 +1073,7 @@ export type ReferralCommissionTrigger = "signup" | "deposit" | "ticket_purchase"
 
 export interface ReferralProgramConfig {
   enabled: boolean;
+  requireDepositForCommission: boolean;
   signupBonusForReferrer: number;
   signupBonusForInvitee: number;
   depositCommissionPercent: number;
@@ -1222,6 +1351,48 @@ export interface LiveSupportState {
   presence: SupportPresence[];
 }
 
+export interface BlogComment {
+  id: string;
+  postId: string;
+  parentId: string | null;
+  userId: string;
+  username: string;
+  fullName: string;
+  avatarUrl: string;
+  role: UserRole;
+  body: string;
+  likedByUserIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BlogContentMode = "rich" | "html" | "markdown";
+export type BlogPostStatus = "published" | "draft";
+
+export interface BlogPost {
+  id: string;
+  title: string;
+  highlightPhrase?: string;
+  slug: string;
+  category: string;
+  excerpt: string;
+  contentMode: BlogContentMode;
+  content: string;
+  highlights: string[];
+  calloutTitle: string;
+  calloutBody: string;
+  author: string;
+  date: string;
+  readTime: string;
+  views: number;
+  likes: number;
+  likedByUserIds?: string[];
+  imageUrl: string;
+  status: BlogPostStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LotteryDatabase {
   users: User[];
   categories: LotteryCategory[];
@@ -1261,5 +1432,7 @@ export interface LotteryDatabase {
   smtpConfig?: SmtpConfig;
   smtpLogs?: SmtpEmailLogRecord[];
   liveSupport?: LiveSupportState;
+  blogPosts?: BlogPost[];
+  blogComments?: BlogComment[];
 }
 

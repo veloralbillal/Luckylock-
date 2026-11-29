@@ -177,6 +177,51 @@ export function executeLotteryDrawInDb(
     }
   }
 
+  // Dispatch real-time lottery result notifications to winners and participants
+  if (
+    db.settings.notificationFlags?.notificationsEnabled !== false &&
+    db.settings.notificationFlags?.lotteryResultsNotifications !== false
+  ) {
+    for (const win of createdWinners) {
+      sendChatEventToUsers([win.userId], "notification:new", {
+        id: generateId("notif"),
+        title: `🎉 Congratulations! ${win.prizeTitle} Winner`,
+        message: `Your ticket ${win.ticketNumber} in "${lottery.name}" won ${db.settings.currencySymbol}${win.prizeAmount.toLocaleString()}! Winnings credited to your wallet.`,
+        type: "win",
+        url: `/lottery/${encodeURIComponent(lottery.slug || lottery.id)}`,
+        tag: `lottery_win_${resultId}_${win.ticketId}`,
+      });
+    }
+
+    const lostUserIds = Array.from(
+      new Set(
+        eligibleTickets
+          .filter((t) => !winningTicketIds.has(t.id))
+          .map((t) => t.userId)
+      )
+    );
+    for (const uid of lostUserIds) {
+      const lostNotifId = generateId("notif");
+      db.notifications.unshift({
+        id: lostNotifId,
+        userId: uid,
+        title: `Draw Completed: ${lottery.name}`,
+        message: `Draw concluded for "${lottery.name}". Better luck on the next round! Check winning numbers.`,
+        type: "info",
+        isRead: false,
+        createdAt: drawnAt,
+      });
+      sendChatEventToUsers([uid], "notification:new", {
+        id: lostNotifId,
+        title: `Draw Completed: ${lottery.name}`,
+        message: `Draw concluded for "${lottery.name}". Better luck on the next round! Check winning numbers.`,
+        type: "info",
+        url: `/lottery/${encodeURIComponent(lottery.slug || lottery.id)}`,
+        tag: `lottery_result_${resultId}_${uid}`,
+      });
+    }
+  }
+
   const winningNumbers = createdWinners.map((w) => w.ticketNumber);
   const drawSeedHash = computeDrawSeedHash(
     lottery.id,
@@ -1009,8 +1054,9 @@ export function issueTicketsForPurchase(
     });
   }
 
+  const notifId = generateId("notif");
   db.notifications.unshift({
-    id: generateId("notif"),
+    id: notifId,
     userId: user.id,
     title: "Tickets Confirmed",
     message: `You purchased ${quantity} ticket${quantity > 1 ? "s" : ""} for "${lottery.name}": ${createdTickets.map((t) => t.ticketNumber).join(", ")}.`,
@@ -1018,6 +1064,20 @@ export function issueTicketsForPurchase(
     isRead: false,
     createdAt: nowIso,
   });
+
+  if (
+    db.settings.notificationFlags?.notificationsEnabled !== false &&
+    db.settings.notificationFlags?.lotteryResultsNotifications !== false
+  ) {
+    sendChatEventToUsers([user.id], "notification:new", {
+      id: notifId,
+      title: "Tickets Confirmed",
+      message: `You purchased ${quantity} ticket${quantity > 1 ? "s" : ""} for "${lottery.name}".`,
+      type: "success",
+      url: `/lottery/${encodeURIComponent(lottery.slug || lottery.id)}`,
+      tag: `ticket_buy_${purchaseId}`,
+    });
+  }
 
   return { tickets: createdTickets, totalCost, lottery };
 }

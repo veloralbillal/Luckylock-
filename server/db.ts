@@ -8,7 +8,10 @@ import {
   ensureUserReferralFields,
 } from "./services/referralService";
 import { createDefaultSecurityRoom, DEFAULT_SECURITY_POLICY } from "./services/securityRoomService";
+import { createDefaultSeoConfig, normalizeSeoConfig } from "./services/seoService";
 import type {
+  BlogComment,
+  BlogPost,
   InstalledPlugin,
   LiveSupportState,
   LotteryDatabase,
@@ -853,6 +856,25 @@ function createSeedDatabase(): LotteryDatabase {
       footerNote: "Secured Instant Checkout",
       updatedAt: new Date().toISOString(),
     },
+    seoConfig: createDefaultSeoConfig(
+      "Lottery Winner",
+      "Audited Multi-Tier Lottery & MFS Wallet Platform"
+    ),
+    notificationFlags: {
+      notificationsEnabled: true,
+      agentDepositNotifications: true,
+      lotteryResultsNotifications: true,
+      depositApprovedNotifications: true,
+      shopOrderNotifications: true,
+      withdrawalApprovedNotifications: true,
+      nativePushBarAlerts: true,
+      pushLogoUrl: null,
+      messagePushNotifications: true,
+      messagePushUser: true,
+      messagePushAdmin: true,
+      messagePushAgent: true,
+      messagePushRepresentative: true,
+    },
   };
 
   const auditLogs = [
@@ -1233,7 +1255,223 @@ function createSeedDatabase(): LotteryDatabase {
     security: createDefaultSecurityRoom(),
     referrals: createDefaultReferralState(),
     liveSupport: createDefaultLiveSupportState(),
+    blogPosts: createSeedBlogPosts(),
+    blogComments: createSeedBlogComments(),
   };
+}
+
+export function createSeedBlogPosts(): BlogPost[] {
+  const now = Date.now();
+  const agoDays = (days: number) => new Date(now - days * 86400 * 1000).toISOString();
+  return [
+    {
+      id: "blog_1",
+      title: "How Cryptographic Verifiable Draws Ensure 100% Fairness in Lottery Winner",
+      highlightPhrase: "Ensure 100% Fairness",
+      slug: "cryptographic-verifiable-draws-fairness",
+      category: "Draws & Fairness",
+      excerpt:
+        "Discover the advanced random number generation and cryptographic hashing algorithms that guarantee every lottery draw is tamper-proof and fully verifiable.",
+      contentMode: "markdown",
+      content: `In today's digital lottery ecosystem, fairness and transparency are more important than ever. Lottery Winner uses advanced cryptographic verifiable draws to ensure every result is 100% fair, random and tamper-proof.
+
+## The Seed & Hash Architecture
+Every lottery campaign utilizes a pre-committed cryptographic seed hash generated before ticket sales commence. Once the countdown concludes:
+1. **Server Seed Revelation**: The true server seed is publicly hashed and revealed alongside client transaction entropy.
+2. **Algorithmic Selection**: Winning ticket indices are computed mathematically using SHA-256 modulus operations.
+3. **Immutable Audit Trail**: All draw logs are permanently saved to our database audit ledger, allowing any participant to inspect winning hashes instantly.
+
+## Why Verification Matters
+Traditional lottery platforms often operate as black boxes. By providing transparent draw mechanics, our community can independently audit results. Whether you win a daily draw or a grand jackpot, your victory is mathematically verified.`,
+      highlights: [
+        "Fully Transparent Draw Process",
+        "Cryptographic Verification",
+        "No Manual Interference",
+      ],
+      calloutTitle: "Your Trust, Our Priority",
+      calloutBody:
+        "With Lottery Winner, you can play with confidence, knowing every draw is secure and fair.",
+      author: "System Auditor",
+      date: "Nov 28, 2026",
+      readTime: "4 min read",
+      views: 1420,
+      likes: 312,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(1),
+      updatedAt: agoDays(1),
+    },
+    {
+      id: "blog_2",
+      title: "Top 5 Strategies to Maximize Your Winning Odds in 10-Taka Fast Cash Draws",
+      highlightPhrase: "Winning Odds",
+      slug: "strategies-maximize-winning-odds-fast-cash",
+      category: "Draws & Fairness",
+      excerpt:
+        "Smart tips and tactical ticket allocation methods used by seasoned players to increase their probability of winning daily fast cash rounds.",
+      contentMode: "markdown",
+      content: `Fast cash draws offer rapid excitement and instant prize settlement. While lottery outcomes are fundamentally games of chance, experienced players apply disciplined allocation principles.
+
+## 1. Diversify Across Active Campaigns
+Instead of allocating all your balance to a single ticket in one draw, spreading entries across multiple active 10-taka and 20-taka sliders balances risk and multiplies your ticket share.
+
+## 2. Monitor Draw Countdowns
+Entering campaigns during high-activity hours ensures rapid filling and quicker draw execution, minimizing idle wait time.
+
+## 3. Leverage Daily Mission Rewards
+Complete daily micro-tasks and check-in bonuses to collect free wallet credit, allowing you to enter draws without spending additional personal funds.`,
+      highlights: [
+        "Smart Budget Allocation",
+        "Real-Time Countdown Tracking",
+        "Daily Mission Bonus Stacking",
+      ],
+      calloutTitle: "Play Smart Every Round",
+      calloutBody:
+        "Consistent participation combined with daily free spin and task rewards keeps your wallet active responsibly.",
+      author: "VIP Strategist",
+      date: "Nov 27, 2026",
+      readTime: "3 min read",
+      views: 2180,
+      likes: 485,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(2),
+      updatedAt: agoDays(2),
+    },
+    {
+      id: "blog_3",
+      title: "Instant Digital Delivery: How Auto-Email & API License Keys Work in Our Shop",
+      highlightPhrase: "Auto-Email & API",
+      slug: "instant-digital-delivery-auto-email-api",
+      category: "Shop & Digital",
+      excerpt:
+        "A deep dive into our automated digital fulfillment pipeline that delivers game keys, software downloads, and gift cards instantly upon MFS payment.",
+      contentMode: "markdown",
+      content: `Our digital shop bridges the gap between high-speed commerce and secure delivery. When you purchase a digital bundle or Free Fire cyber pack, automated pipelines handle fulfillment within seconds.
+
+## Automated Dispatch Pipeline
+1. **Instant MFS Verification**: Once bKash, Nagad, or Rocket payment is confirmed, our payment gateway webhook instantly marks the order as paid.
+2. **License Key Generation**: The system automatically pulls a verified serial key or download link from our encrypted inventory pool.
+3. **Multi-Channel Delivery**: Your purchase details are instantly dispatched via email, displayed in your Shop Inbox, and archived in your order history.`,
+      highlights: [
+        "Zero-Wait License Dispatch",
+        "Encrypted Key Vault",
+        "Email & Shop Inbox Archive",
+      ],
+      calloutTitle: "Instant Digital Fulfillment",
+      calloutBody:
+        "Every verified digital order is archived permanently inside your Shop Inbox so you never lose a license key.",
+      author: "Lead Architect",
+      date: "Nov 25, 2026",
+      readTime: "5 min read",
+      views: 950,
+      likes: 194,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(4),
+      updatedAt: agoDays(4),
+    },
+    {
+      id: "blog_4",
+      title: "Agent & Sub-Agent Business Program: Earn Daily Commissions in Bangladesh",
+      highlightPhrase: "Earn Daily Commissions",
+      slug: "agent-sub-agent-business-program-commissions",
+      category: "Agent Tips",
+      excerpt:
+        "Learn how to register as an official Agent or Sub-Agent, manage local deposits, and earn attractive daily commissions on ticket sales.",
+      contentMode: "markdown",
+      content: `The Lottery Winner Agent Network is designed for trusted local business owners and digital entrepreneurs across all districts of Bangladesh.
+
+## Program Benefits
+- **Attractive Commission Structure**: Earn percentage commissions on every deposit processed and ticket sold through your agent handle.
+- **Dedicated Management Portal**: Access a robust dashboard to monitor user activations and settlement requests.
+- **Instant MFS Settlements**: Fast withdrawal requests processed securely via bKash, Nagad, and Bank transfer.`,
+      highlights: [
+        "Daily Deposit & Sales Commissions",
+        "Sub-Agent Hierarchy Tools",
+        "Fast bKash & Nagad Settlements",
+      ],
+      calloutTitle: "Build Your Regional Network",
+      calloutBody:
+        "Verified district agents unlock priority liquidity support and multi-tier sub-agent commission tracking.",
+      author: "Director of Partnerships",
+      date: "Nov 22, 2026",
+      readTime: "6 min read",
+      views: 3100,
+      likes: 720,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(7),
+      updatedAt: agoDays(7),
+    },
+  ];
+}
+
+export function createSeedBlogComments(): BlogComment[] {
+  const now = Date.now();
+  const ago = (minutes: number) => new Date(now - minutes * 60 * 1000).toISOString();
+  return [
+    {
+      id: "bcmt_seed_1",
+      postId: "blog_1",
+      parentId: null,
+      userId: "u_player_arif",
+      username: "arif_99",
+      fullName: "Arif Rahman",
+      avatarUrl: buildSvgAvatar("Arif Rahman", 2),
+      role: "user",
+      body: "Verified the SHA-256 draw hash on yesterday's 10-Taka Fast Cash round—completely transparent and matched instantly!",
+      likedByUserIds: ["u_player_nusrat", "u_player_tanvir"],
+      createdAt: ago(190),
+      updatedAt: ago(190),
+    },
+    {
+      id: "bcmt_seed_2",
+      postId: "blog_1",
+      parentId: "bcmt_seed_1",
+      userId: "u_admin_01",
+      username: "Admin",
+      fullName: "System Administrator",
+      avatarUrl: buildSvgAvatar("System Administrator", 0),
+      role: "admin",
+      body: "Thank you @arif_99! Every draw hash is committed before ticket sales open so anyone can audit it.",
+      likedByUserIds: ["u_player_arif"],
+      createdAt: ago(140),
+      updatedAt: ago(140),
+    },
+    {
+      id: "bcmt_seed_3",
+      postId: "blog_1",
+      parentId: null,
+      userId: "u_player_nusrat",
+      username: "nusrat_k",
+      fullName: "Nusrat Karim",
+      avatarUrl: buildSvgAvatar("Nusrat Karim", 4),
+      role: "user",
+      body: "Love seeing the cryptographic proof after every countdown. Makes playing much more trustworthy.",
+      likedByUserIds: ["u_player_arif"],
+      createdAt: ago(75),
+      updatedAt: ago(75),
+    },
+    {
+      id: "bcmt_seed_4",
+      postId: "blog_2",
+      parentId: null,
+      userId: "u_player_tanvir",
+      username: "tanvir_b",
+      fullName: "Tanvir Bashar",
+      avatarUrl: buildSvgAvatar("Tanvir Bashar", 5),
+      role: "user",
+      body: "Spreading tickets across 3 active sliders plus claiming daily task credits really helped me stay in more draws!",
+      likedByUserIds: ["u_player_arif"],
+      createdAt: ago(240),
+      updatedAt: ago(240),
+    },
+  ];
 }
 
 export function createDefaultLiveSupportState(): LiveSupportState {
@@ -2338,6 +2576,12 @@ function loadDbFromDisk(): LotteryDatabase {
     if (!Array.isArray(parsed.microTaskSubmissions)) {
       parsed.microTaskSubmissions = [];
     }
+    if (!Array.isArray(parsed.blogPosts) || parsed.blogPosts.length === 0) {
+      parsed.blogPosts = createSeedBlogPosts();
+    }
+    if (!Array.isArray(parsed.blogComments)) {
+      parsed.blogComments = createSeedBlogComments();
+    }
     if (!parsed.liveSupport || typeof parsed.liveSupport !== "object") {
       parsed.liveSupport = createDefaultLiveSupportState();
     } else {
@@ -2512,6 +2756,11 @@ function loadDbFromDisk(): LotteryDatabase {
             : "Cancel",
       };
     }
+    parsed.settings.seoConfig = normalizeSeoConfig(
+      parsed.settings.seoConfig,
+      parsed.settings.siteName,
+      parsed.settings.siteTagline
+    );
     if (!parsed.security || typeof parsed.security !== "object") {
       parsed.security = createDefaultSecurityRoom();
     } else {
@@ -2793,6 +3042,8 @@ export function toPublicUser(user: User): PublicUser {
     pinLockEnabled: Boolean(user.pinLockEnabled),
     registeredIp: user.registeredIp ?? null,
     lastLoginIp: user.lastLoginIp ?? null,
+    lastLoginAt: user.lastLoginAt ?? null,
+    lastLoginUserAgent: user.lastLoginUserAgent ?? null,
     deviceFingerprint: user.deviceFingerprint ?? null,
     registrationMethod: user.registrationMethod || "standard",
     suspendedReason: user.suspendedReason ?? null,

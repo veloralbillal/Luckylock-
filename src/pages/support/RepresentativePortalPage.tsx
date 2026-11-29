@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
   ArrowRightLeft,
+  Bell,
+  BellRing,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -29,6 +31,13 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../../components/ToastProvider";
+import {
+  dispatchNativeBarNotification,
+  getNativeNotificationPermission,
+  registerLotteryServiceWorker,
+  requestMobileNotificationPermission,
+  setNativeNotificationConfig,
+} from "../../lib/nativeNotifications";
 import {
   buildSupportAttachmentUrl,
   connectSupportSocket,
@@ -110,16 +119,38 @@ export function RepresentativePortalPage({
   );
   const [loadingHistoryDetail, setLoadingHistoryDetail] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [pushPermission, setPushPermission] = useState(() => getNativeNotificationPermission());
 
   const socketRef = useRef<SupportSocketHandle | null>(null);
   const typingTimerRef = useRef<number | null>(null);
   const customerTypingTimerRef = useRef<number | null>(null);
   const lastTypingSentRef = useRef(false);
   const activeChatIdRef = useRef<string | null>(null);
+  const tabRef = useRef<RepTab>(tab);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   activeChatIdRef.current = dashboard?.activeChat?.id || null;
+  tabRef.current = tab;
+
+  // Register Service Worker & sync global push logo/flags for Representative portal
+  useEffect(() => {
+    void registerLotteryServiceWorker();
+    setPushPermission(getNativeNotificationPermission());
+    fetch("/api/public/overview")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const nf = data?.settings?.notificationFlags;
+        if (nf) {
+          setNativeNotificationConfig({
+            notificationsEnabled: nf.notificationsEnabled !== false,
+            nativePushBarAlerts: nf.nativePushBarAlerts !== false,
+            pushLogoUrl: nf.pushLogoUrl || null,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const loadDashboard = useCallback(async (silent = false) => {
     try {
@@ -202,8 +233,55 @@ export function RepresentativePortalPage({
               : "New customer chat assigned to you!",
             "success"
           );
+          if (assignedChat) {
+            void dispatchNativeBarNotification({
+              title: `New Customer Assigned (${assignedChat.ticketCode})`,
+              body: `${assignedChat.customerName} · ${assignedChat.departmentName}`,
+              tag: `rep_assigned_${assignedChat.id}`,
+              url: "/support/rep",
+              actionTitle: "Open Chat",
+              requireInteraction: true,
+              playSound: false,
+            });
+          }
           setTab("desk");
           void loadDashboard(true);
+        } else if (event === "support:message_push") {
+          const title = (payload.title as string | undefined) || "Customer Support Message";
+          const message = (payload.message as string | undefined) || "New incoming message.";
+          const tag = (payload.tag as string | undefined) || `rep_msg_${Date.now()}`;
+          const pushChatId = payload.chatId as string | undefined;
+          const isActivelyViewing =
+            document.visibilityState === "visible" &&
+            tabRef.current === "desk" &&
+            Boolean(pushChatId && activeChatIdRef.current === pushChatId);
+
+          if (!isActivelyViewing) {
+            showToast(`${title}: ${message}`, "info");
+            void dispatchNativeBarNotification({
+              title,
+              body: message,
+              tag,
+              url: "/support/rep",
+              actionTitle: "Open Chat",
+              requireInteraction: true,
+              playSound: true,
+            });
+          }
+        } else if (event === "support:broadcast_push") {
+          const title = (payload.title as string | undefined) || "System Announcement";
+          const message = (payload.message as string | undefined) || "";
+          const tag = (payload.tag as string | undefined) || `rep_broadcast_${Date.now()}`;
+          showToast(`${title}${message ? `: ${message}` : ""}`, "info");
+          void dispatchNativeBarNotification({
+            title,
+            body: message,
+            tag,
+            url: "/support/rep",
+            actionTitle: "View Alert",
+            requireInteraction: true,
+            playSound: true,
+          });
         } else if (event === "support:message_created") {
           const msg = payload.message as SupportMessageRecord | undefined;
           if (!msg) return;
@@ -310,9 +388,25 @@ export function RepresentativePortalPage({
     showToast("Signed out of Representative Panel.", "info");
   };
 
+  const handleEnablePushAlerts = async () => {
+    const next = await requestMobileNotificationPermission();
+    setPushPermission(next);
+    if (next === "granted") {
+      showToast("Push notifications enabled for incoming customer messages.", "success");
+    } else if (next === "denied") {
+      showToast("Push permission is blocked in your browser site settings.", "error");
+    } else if (next === "unsupported") {
+      showToast("Native push notifications are not supported on this device.", "info");
+    }
+  };
+
   const handleToggleAvailability = async (nextStatus: "online" | "offline") => {
     setStatusBusy(true);
     try {
+      if (nextStatus === "online" && getNativeNotificationPermission() === "default") {
+        const perm = await requestMobileNotificationPermission();
+        setPushPermission(perm);
+      }
       const res = await supportRequest<{
         success: boolean;
         representative: SupportPublicRepresentative;
@@ -845,6 +939,38 @@ export function RepresentativePortalPage({
               <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
               {statusMeta.label}
             </span>
+
+            {pushPermission !== "unsupported" && (
+              <button
+                type="button"
+                onClick={() => void handleEnablePushAlerts()}
+                title={
+                  pushPermission === "granted"
+                    ? "Push alerts active for incoming messages"
+                    : "Enable push notifications for incoming messages"
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  pushPermission === "granted"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                    : pushPermission === "denied"
+                    ? "bg-rose-50 border-rose-200 text-rose-700"
+                    : "bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100"
+                }`}
+              >
+                {pushPermission === "granted" ? (
+                  <BellRing className="w-3.5 h-3.5" />
+                ) : (
+                  <Bell className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {pushPermission === "granted"
+                    ? "Push On"
+                    : pushPermission === "denied"
+                    ? "Push Blocked"
+                    : "Enable Push"}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

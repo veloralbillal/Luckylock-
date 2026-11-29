@@ -1,6 +1,14 @@
 export type UserRole = "user" | "agent" | "sub_agent" | "moderator" | "admin";
 export type UserStatus = "active" | "blocked";
 
+export interface UserLoginLogEntry {
+  id: string;
+  ip: string;
+  userAgent: string;
+  method: "password" | "register" | "one_click" | "admin";
+  createdAt: string;
+}
+
 export interface PublicUser {
   id: string;
   username: string;
@@ -20,6 +28,8 @@ export interface PublicUser {
   pinLockEnabled: boolean;
   registeredIp?: string | null;
   lastLoginIp?: string | null;
+  lastLoginAt?: string | null;
+  lastLoginUserAgent?: string | null;
   deviceFingerprint?: string | null;
   registrationMethod?: "one_click" | "standard";
   suspendedReason?: string | null;
@@ -487,6 +497,78 @@ export interface PopupEventConfig {
   updatedAt: string;
 }
 
+export type SeoRobotsDirective =
+  | "index, follow"
+  | "index, nofollow"
+  | "noindex, follow"
+  | "noindex, nofollow";
+
+export type SeoPageKey =
+  | "home"
+  | "shop"
+  | "referrals"
+  | "lucky_wheel"
+  | "daily_task"
+  | "chat";
+
+export interface SeoPageOverride {
+  title: string;
+  description: string;
+  keywords: string;
+  ogImageUrl: string;
+  robots: SeoRobotsDirective;
+}
+
+export interface SeoConfig {
+  enabled: boolean;
+  canonicalBaseUrl: string;
+  siteName: string;
+  titleSeparator: string;
+  defaultTitle: string;
+  defaultDescription: string;
+  defaultKeywords: string;
+  author: string;
+  locale: string;
+  themeColor: string;
+  robotsDefault: SeoRobotsDirective;
+  ogImageUrl: string;
+  ogImageAlt: string;
+  orgLogoUrl: string;
+  twitterCard: "summary_large_image" | "summary";
+  twitterHandle: string;
+  facebookAppId: string;
+  googleSiteVerification: string;
+  bingSiteVerification: string;
+  yandexVerification: string;
+  enableJsonLd: boolean;
+  enableSitemap: boolean;
+  enableRobotsTxt: boolean;
+  disallowPrivateRoutes: boolean;
+  productTitleTemplate: string;
+  productDescriptionTemplate: string;
+  lotteryTitleTemplate: string;
+  lotteryDescriptionTemplate: string;
+  pageOverrides: Record<SeoPageKey, SeoPageOverride>;
+  updatedAt: string;
+}
+
+export interface SeoAuditCheck {
+  id: string;
+  label: string;
+  status: "pass" | "warn";
+  detail: string;
+  weight: number;
+}
+
+export interface SeoAuditResult {
+  score: number;
+  checks: SeoAuditCheck[];
+  indexedProductsCount: number;
+  indexedLotteriesCount: number;
+  sitemapUrl: string;
+  robotsUrl: string;
+}
+
 export interface SiteSettings {
   siteName: string;
   siteTagline: string;
@@ -512,6 +594,22 @@ export interface SiteSettings {
   videoPromoRules?: string;
   popupEvent?: PopupEventConfig;
   checkoutBrand?: CheckoutBrandConfig;
+  seoConfig?: SeoConfig;
+  notificationFlags?: {
+    notificationsEnabled: boolean;
+    agentDepositNotifications: boolean;
+    lotteryResultsNotifications: boolean;
+    depositApprovedNotifications: boolean;
+    shopOrderNotifications: boolean;
+    withdrawalApprovedNotifications: boolean;
+    nativePushBarAlerts: boolean;
+    pushLogoUrl?: string | null;
+    messagePushNotifications?: boolean;
+    messagePushUser?: boolean;
+    messagePushAdmin?: boolean;
+    messagePushAgent?: boolean;
+    messagePushRepresentative?: boolean;
+  };
   securityFlags?: {
     oneClickRegistrationEnabled: boolean;
     requirePrivacyConsent: boolean;
@@ -521,6 +619,7 @@ export interface SiteSettings {
   };
   referralFlags?: {
     enabled: boolean;
+    requireDepositForCommission?: boolean;
     signupBonusForReferrer: number;
     signupBonusForInvitee: number;
     depositCommissionPercent: number;
@@ -666,6 +765,50 @@ export interface ChatMessageRecord {
   isPinned?: boolean;
   editedAt?: string | null;
   createdAt: string;
+}
+
+export interface BlogCommentRecord {
+  id: string;
+  postId: string;
+  parentId: string | null;
+  userId: string;
+  username: string;
+  fullName: string;
+  avatarUrl: string;
+  role: UserRole;
+  body: string;
+  likesCount: number;
+  likedByMe: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BlogContentMode = "rich" | "html" | "markdown";
+export type BlogPostStatus = "published" | "draft";
+
+export interface BlogPostRecord {
+  id: string;
+  title: string;
+  highlightPhrase?: string;
+  slug: string;
+  category: string;
+  excerpt: string;
+  contentMode: BlogContentMode;
+  content: string;
+  highlights: string[];
+  calloutTitle: string;
+  calloutBody: string;
+  author: string;
+  date: string;
+  readTime: string;
+  views: number;
+  likes: number;
+  likedByMe?: boolean;
+  imageUrl: string;
+  status: BlogPostStatus;
+  commentsCount?: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type SocialTargetType = "user" | "agent";
@@ -1427,32 +1570,58 @@ export interface MySqlStackConfig {
   lastMessage: string;
 }
 
-export type PhpIntegrationMode = "bridge_api" | "manual_db";
+export type PhpIntegrationMode = "bridge_api" | "dual_bridge" | "manual_db";
 
 export interface PhpStackConfig {
   enabled: boolean;
   mode: PhpIntegrationMode;
+  activeBridge?: "bridge_1" | "bridge_2";
+  // Bridge 1 (Primary)
   endpointUrl: string;
   bridgeHeaderName: string;
+  bridgeApiKey?: string;
   hasBridgeApiKey?: boolean;
   bridgeApiKeyPreview?: string;
   bridgeDbHost: string;
   bridgeDbName: string;
   bridgeDbUser: string;
+  bridgeDbPassword?: string;
   hasBridgeDbPassword?: boolean;
   bridgeAllowedOrigins: string;
   bridgeLastHttpCode: number | null;
   bridgeLastLatencyMs: number | null;
-  manualDbHost: string;
-  manualDbPort: number;
-  manualDbName: string;
-  manualDbUser: string;
+  bridgeLastCheckedAt?: string | null;
+  bridgeLastMessage?: string;
+  // Bridge 2 (Secondary / Backup)
+  bridge2EndpointUrl?: string;
+  bridge2HeaderName?: string;
+  bridge2ApiKey?: string;
+  hasBridge2ApiKey?: boolean;
+  bridge2ApiKeyPreview?: string;
+  bridge2DbHost?: string;
+  bridge2DbName?: string;
+  bridge2DbUser?: string;
+  bridge2DbPassword?: string;
+  hasBridge2DbPassword?: boolean;
+  bridge2AllowedOrigins?: string;
+  bridge2LastHttpCode?: number | null;
+  bridge2LastLatencyMs?: number | null;
+  bridge2LastStatus?: "running" | "external_connected" | "configured" | "not_installed" | "unreachable";
+  bridge2DetectedVersion?: string | null;
+  bridge2LastCheckedAt?: string | null;
+  bridge2LastMessage?: string;
+  // Legacy / Direct
+  manualDbHost?: string;
+  manualDbPort?: number;
+  manualDbName?: string;
+  manualDbUser?: string;
+  manualDbPassword?: string;
   hasManualDbPassword?: boolean;
-  manualDbLastStatus: "connected" | "not_configured" | "unreachable";
-  manualDbLastLatencyMs: number | null;
-  manualDbLastMessage: string;
-  targetVersion: string;
-  fpmPort: number;
+  manualDbLastStatus?: "connected" | "not_configured" | "unreachable";
+  manualDbLastLatencyMs?: number | null;
+  manualDbLastMessage?: string;
+  targetVersion?: string;
+  fpmPort?: number;
   lastStatus: "running" | "external_connected" | "configured" | "not_installed" | "unreachable";
   detectedVersion: string | null;
   lastCheckedAt: string | null;
@@ -1502,6 +1671,7 @@ export type ReferralCommissionTrigger = "signup" | "deposit" | "ticket_purchase"
 
 export interface ReferralProgramConfig {
   enabled: boolean;
+  requireDepositForCommission: boolean;
   signupBonusForReferrer: number;
   signupBonusForInvitee: number;
   depositCommissionPercent: number;
@@ -1585,6 +1755,58 @@ export interface AdminReferralsResponse {
   };
   topReferrers: TopReferrerEntry[];
   commissions: ReferralCommissionRecord[];
+}
+
+export interface AdminReferralUserDetailsResponse {
+  success: boolean;
+  currencySymbol: string;
+  config: ReferralProgramConfig;
+  user: {
+    id: string;
+    fullName: string;
+    username: string;
+    email: string;
+    phone: string;
+    role: UserRole;
+    status: UserStatus;
+    avatarUrl: string;
+    balance: number;
+    totalDeposited: number;
+    totalWithdrawn: number;
+    ticketsBought: number;
+    referralCode: string;
+    referredByUserId: string | null;
+    referredByUsername: string | null;
+    referredByFullName: string | null;
+    registeredIp: string | null;
+    lastLoginIp: string | null;
+    joinedAt: string;
+  };
+  stats: {
+    totalInvited: number;
+    activeInvited: number;
+    totalEarned: number;
+    signupEarned: number;
+    depositEarned: number;
+    ticketEarned: number;
+    signupEventsCount: number;
+    depositEventsCount: number;
+    ticketEventsCount: number;
+    totalEventsCount: number;
+    totalGeneratedForReferrer: number;
+  };
+  invitedFriends: ReferralInvitedFriend[];
+  commissionsEarned: ReferralCommissionRecord[];
+  commissionsGenerated: ReferralCommissionRecord[];
+  walletAudit: Array<{
+    id: string;
+    category: string;
+    amount: number;
+    balanceAfter: number;
+    referenceId: string | null;
+    description: string;
+    createdAt: string;
+  }>;
 }
 
 export interface AdminInboxThread {
@@ -1737,4 +1959,41 @@ export interface AdminMicroTasksResponse {
   tasks: MicroTaskRecord[];
   submissions: MicroTaskSubmissionRecord[];
 }
+
+export interface AdminUserDetailsResponse {
+  success: boolean;
+  currencySymbol: string;
+  user: PublicUser & {
+    referredByUserId: string | null;
+    referredByFullName: string | null;
+    updatedAt: string;
+    privacyAcceptedAt: string | null;
+  };
+  agentProfile: DistrictAgent | null;
+  stats: {
+    ticketsCount: number;
+    ticketsWonCount: number;
+    totalTicketSpend: number;
+    totalPrizeWon: number;
+    paymentsCount: number;
+    approvedPaymentsAmount: number;
+    withdrawalsCount: number;
+    approvedWithdrawalsAmount: number;
+    shopOrdersCount: number;
+    totalShopSpend: number;
+    invitedFriendsCount: number;
+    loginCount: number;
+  };
+  loginLogs: UserLoginLogEntry[];
+  auditLogs: AuditLogRecord[];
+  securityEvents: SecurityEventRecord[];
+  transactions: TransactionRecord[];
+  payments: PaymentRecord[];
+  withdrawals: WithdrawalRecord[];
+  tickets: TicketRecord[];
+  shopOrders: ShopOrderRecord[];
+  invitedFriends: ReferralInvitedFriend[];
+  notifications: NotificationRecord[];
+}
+
 

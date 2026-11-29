@@ -1,5 +1,7 @@
 import {
   ArrowDownLeft,
+  ArrowRight,
+  Check,
   CheckCircle2,
   Clock,
   Coins,
@@ -7,13 +9,14 @@ import {
   CreditCard,
   Download,
   ExternalLink,
-  Globe,
+  Gem,
+  Info,
   Landmark,
   QrCode,
   RefreshCw,
   ShieldCheck,
-  Smartphone,
-  Store,
+  TrendingUp,
+  Users,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -21,6 +24,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DistrictAgentPicker } from "../../components/DistrictAgentPicker";
 import { formatTaka } from "../../components/LotteryVisuals";
 import { useToast } from "../../components/ToastProvider";
+import {
+  AgentSupportArt,
+  BanglaQrArt,
+  BankBuildingArt,
+  CryptoCoinArt,
+  DepositGiftBannerArt,
+  DepositHeroWalletArt,
+  MobileWalletArt,
+} from "../../components/wallet/DepositArtwork";
 import { apiRequest } from "../../lib/api";
 import type {
   AgentsDirectoryResponse,
@@ -67,6 +79,7 @@ export function DepositPage({
   const { showToast } = useToast();
   const onUserUpdatedRef = useRef(onUserUpdated);
   onUserUpdatedRef.current = onUserUpdated;
+  const formSectionRef = useRef<HTMLDivElement | null>(null);
 
   const sym = settings.currencySymbol || "৳";
 
@@ -322,24 +335,27 @@ export function DepositPage({
     if (group === "agent") {
       setDepGateway("Agent");
       if (!depSender && user.phone) setDepSender(user.phone);
-      return;
-    }
-    const list =
-      group === "mobile_wallet"
-        ? groupedGateways.localMfs
-        : group === "bank"
-        ? groupedGateways.bank
-        : group === "crypto"
-        ? groupedGateways.crypto
-        : groupedGateways.auto;
-    if (list.length > 0) {
-      setDepGateway(list[0].code);
-      if (list[0].category === "international" && !depSender) {
-        setDepSender(user.email || "");
-      } else if (list[0].category === "local_mfs" && !depSender && user.phone) {
-        setDepSender(user.phone);
+    } else {
+      const list =
+        group === "mobile_wallet"
+          ? groupedGateways.localMfs
+          : group === "bank"
+          ? groupedGateways.bank
+          : group === "crypto"
+          ? groupedGateways.crypto
+          : groupedGateways.auto;
+      if (list.length > 0) {
+        setDepGateway(list[0].code);
+        if (list[0].category === "international" && !depSender) {
+          setDepSender(user.email || "");
+        } else if (list[0].category === "local_mfs" && !depSender && user.phone) {
+          setDepSender(user.phone);
+        }
       }
     }
+    window.setTimeout(() => {
+      formSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 60);
   };
 
   const handleSelectGateway = (gw: PublicPaymentGateway) => {
@@ -440,7 +456,7 @@ export function DepositPage({
     }
   };
 
-  const effectiveMin = activeGatewayObj?.minAmount || settings.minDeposit || 50;
+  const effectiveMin = activeGatewayObj?.minAmount || settings.minDeposit || 100;
   const effectiveMax = activeGatewayObj?.maxAmount || settings.maxDeposit || 100000;
 
   const depositPresets = useMemo(() => {
@@ -472,7 +488,10 @@ export function DepositPage({
       id: DepositGroup;
       label: string;
       hint: string;
-      icon: React.ComponentType<{ className?: string }>;
+      artwork: React.ReactNode;
+      buttonIcon: React.ComponentType<{ className?: string }>;
+      buttonStyle: string;
+      buttonIconColor?: string;
     }> = [];
 
     if (groupedGateways.localMfs.length > 0) {
@@ -483,7 +502,11 @@ export function DepositPage({
           .slice(0, 4)
           .map((g) => g.name)
           .join(", "),
-        icon: Smartphone,
+        artwork: <MobileWalletArt className="w-12 h-12 sm:w-14 sm:h-14" />,
+        buttonIcon: Zap,
+        buttonStyle:
+          "bg-gradient-to-r from-[#8B2CF5] to-[#6D28D9] text-white shadow-[0_6px_16px_rgba(124,58,237,0.28)]",
+        buttonIconColor: "text-[#FACC15] fill-[#FACC15]",
       });
     }
 
@@ -495,7 +518,9 @@ export function DepositPage({
           .slice(0, 3)
           .map((g) => g.name)
           .join(", "),
-        icon: Landmark,
+        artwork: <BankBuildingArt className="w-12 h-12 sm:w-14 sm:h-14" />,
+        buttonIcon: Landmark,
+        buttonStyle: "bg-[#E5EEFF] hover:bg-[#D7E4FF] text-[#1040B8]",
       });
     }
 
@@ -507,7 +532,9 @@ export function DepositPage({
           .slice(0, 3)
           .map((g) => g.name)
           .join(", "),
-        icon: Coins,
+        artwork: <CryptoCoinArt className="w-12 h-12 sm:w-14 sm:h-14" />,
+        buttonIcon: Gem,
+        buttonStyle: "bg-[#DCF6EE] hover:bg-[#C9EFE3] text-[#0F5132]",
       });
     }
 
@@ -519,15 +546,19 @@ export function DepositPage({
           .slice(0, 4)
           .map((g) => g.name)
           .join(", "),
-        icon: Zap,
+        artwork: <BanglaQrArt className="w-12 h-12 sm:w-14 sm:h-14" />,
+        buttonIcon: QrCode,
+        buttonStyle: "bg-[#FCEBD6] hover:bg-[#F9DFBE] text-[#1E293B]",
       });
     }
 
     list.push({
       id: "agent",
       label: "Agent",
-      hint: "64 Districts Cash-In",
-      icon: Store,
+      hint: "64 Districts Cash-in",
+      artwork: <AgentSupportArt className="w-14 h-14 sm:w-16 sm:h-16" />,
+      buttonIcon: Users,
+      buttonStyle: "bg-[#E7EEFF] hover:bg-[#D7E3FF] text-[#1040B8]",
     });
 
     return list;
@@ -538,96 +569,200 @@ export function DepositPage({
     activeGatewayObj?.mode === "auto_api" &&
     !useManualForAuto;
 
-  return (
-    <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 md:pb-12 space-y-6">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 truncate">
-            Deposit Funds
-          </h1>
-          <p className="text-xs font-mono text-slate-500 truncate">@{user.username}</p>
-        </div>
+  const minDisplayAmount = settings.minDeposit || 100;
 
-        <div className="rounded-xl bg-[#0B152B] text-white px-4 py-2 border border-amber-400/25 shrink-0">
-          <p className="text-[10px] font-mono uppercase tracking-wider text-amber-300">
-            Main Balance
-          </p>
-          <p className="text-base sm:text-lg font-bold font-mono tabular-nums">
-            {formatTaka(user.balance, sym)}
-          </p>
+  return (
+    <div className="w-full bg-[#F2F5FF] min-h-[calc(100vh-4rem)] pb-24 md:pb-12">
+      {/* Hero Banner */}
+      <div className="max-w-6xl mx-auto sm:px-6 lg:px-8 sm:pt-5">
+        <div className="relative overflow-hidden rounded-b-[26px] sm:rounded-[24px] bg-gradient-to-r from-[#4C32F6] via-[#1C3BE0] to-[#08218C] px-3.5 py-4 sm:px-7 sm:py-6 text-white shadow-[0_14px_34px_rgba(24,52,148,0.25)]">
+          {/* Subtle decorative light waves */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 left-10 w-56 h-56 rounded-full bg-white/15 blur-2xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-16 right-8 w-64 h-44 rounded-full bg-sky-400/20 blur-xl"
+          />
+
+          <div className="relative z-10 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-5">
+            {/* Left Artwork + Copy */}
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+              <DepositHeroWalletArt
+                currencySymbol={sym}
+                className="w-20 h-16 sm:w-28 sm:h-24"
+              />
+              <div
+                aria-hidden="true"
+                className="hidden sm:block w-px h-14 bg-white/25 shrink-0"
+              />
+              <div className="min-w-0">
+                <h1 className="text-[20px] sm:text-[28px] font-extrabold tracking-tight leading-tight">
+                  Deposit <span className="text-[#FACC15]">Funds</span>
+                </h1>
+                <p className="mt-0.5 text-[11px] sm:text-[13px] text-blue-100/95 leading-snug max-w-xs sm:max-w-sm">
+                  Add money to your wallet and start playing the lottery.
+                </p>
+              </div>
+            </div>
+
+            {/* Right Available Balance Box */}
+            <div className="rounded-2xl bg-[#072687]/75 border border-sky-300/35 px-3.5 py-2 sm:px-4.5 sm:py-3 shadow-inner shrink-0 ml-auto">
+              <p className="text-[10px] sm:text-[11px] font-semibold text-blue-100/90 whitespace-nowrap">
+                Available Balance
+              </p>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <span className="font-mono text-base sm:text-xl font-extrabold text-[#FACC15] tabular-nums">
+                  {formatTaka(user.balance, sym)}
+                </span>
+                <TrendingUp className="w-4 h-4 text-[#22C55E] shrink-0 stroke-[2.6]" />
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Dynamic Deposit Categories */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-bold text-slate-800">Choose Deposit Method</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {categoryCards.map((cat) => {
-            const Icon = cat.icon;
-            const active = selectedGroup === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => handleSelectGroup(cat.id)}
-                className={`min-h-[90px] rounded-2xl border p-3.5 sm:p-4 text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                  active
-                    ? "border-amber-400 bg-[#0D1A36] text-white shadow-md"
-                    : "border-slate-200 bg-white text-slate-900 hover:border-amber-400/60 hover:bg-slate-50"
-                }`}
-              >
-                <span
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    active
-                      ? "bg-amber-400 text-slate-950"
-                      : "bg-[#0B152B]/5 text-[#0D1A36]"
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className={`text-sm font-bold truncate ${active ? "text-white" : "text-slate-900"}`}>
-                    {cat.label}
-                  </p>
-                  <p
-                    className={`text-[11px] mt-0.5 truncate ${
-                      active ? "text-amber-300" : "text-slate-500"
+      {/* Main Content Body */}
+      <main className="max-w-6xl mx-auto w-full px-3.5 sm:px-6 lg:px-8 pt-5 space-y-5">
+        {/* Choose Deposit Method Section */}
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <CreditCard className="w-4 h-4" />
+              </span>
+              <h2 className="text-[15px] sm:text-lg font-extrabold text-[#0F172A] truncate">
+                Choose Deposit Method
+              </h2>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-bold text-[#16A34A] whitespace-nowrap shrink-0">
+              <ShieldCheck className="w-4 h-4 fill-[#16A34A] text-white shrink-0" />
+              <span>100% Secure</span>
+            </div>
+          </div>
+
+          {/* 2x2 Grid + Full-Width Agent Card */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {categoryCards.map((cat) => {
+              const BtnIcon = cat.buttonIcon;
+              const active = selectedGroup === cat.id;
+              const isAgentCard = cat.id === "agent";
+
+              if (isAgentCard) {
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleSelectGroup(cat.id)}
+                    className={`col-span-2 lg:col-span-4 rounded-[20px] bg-white p-3.5 sm:p-4 text-left transition-all cursor-pointer flex items-center justify-between gap-3 relative ${
+                      active
+                        ? "border-2 border-[#7C3AED] shadow-[0_10px_28px_rgba(124,58,237,0.16)]"
+                        : "border border-slate-200/85 shadow-[0_8px_22px_rgba(15,23,42,0.05)] hover:border-indigo-300"
                     }`}
                   >
-                    {cat.hint}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      {cat.artwork}
+                      <div className="min-w-0">
+                        <p className="text-[15px] sm:text-lg font-extrabold text-[#0F172A] leading-snug">
+                          {cat.label}
+                        </p>
+                        <p className="text-xs sm:text-[13px] text-slate-500 mt-0.5 truncate">
+                          {cat.hint}
+                        </p>
+                      </div>
+                    </div>
 
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Selected Method Account & Deposit Form */}
-        <div className="lg:col-span-7">
-          {!selectedGroup ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 sm:p-12 text-center space-y-2">
-              <div className="w-11 h-11 rounded-xl bg-[#0B152B] text-amber-300 flex items-center justify-center mx-auto">
-                <ArrowDownLeft className="w-5 h-5" />
-              </div>
-              <p className="text-sm sm:text-base font-bold text-slate-900">
-                Select a payment category above
-              </p>
-              <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-                Choose Mobile Wallet (bKash, Nagad, Rocket, Upay), Auto Gateway (ZiniPay, UddoktaPay), International (PayPal, Stripe), Agent, or Bank &amp; Crypto.
-              </p>
-            </div>
-          ) : (
+                    <span
+                      className={`min-h-[40px] px-4 rounded-full text-xs sm:text-[13px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                        active
+                          ? "bg-gradient-to-r from-[#8B2CF5] to-[#6D28D9] text-white shadow-[0_6px_16px_rgba(124,58,237,0.28)]"
+                          : cat.buttonStyle
+                      }`}
+                    >
+                      <BtnIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Deposit Now</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </span>
+
+                    {active && (
+                      <span
+                        aria-label="Selected"
+                        className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-[#5B21B6] text-white flex items-center justify-center shadow-md ring-2 ring-white"
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </button>
+                );
+              }
+
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => handleSelectGroup(cat.id)}
+                  className={`rounded-[20px] bg-white p-3 sm:p-4 text-left transition-all cursor-pointer flex flex-col justify-between gap-3 relative ${
+                    active
+                      ? "border-2 border-[#7C3AED] shadow-[0_10px_28px_rgba(124,58,237,0.16)]"
+                      : "border border-slate-200/85 shadow-[0_8px_22px_rgba(15,23,42,0.05)] hover:border-indigo-300"
+                  }`}
+                >
+                  {active && (
+                    <span
+                      aria-label="Selected"
+                      className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-[#5B21B6] text-white flex items-center justify-center shadow-xs"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </span>
+                  )}
+
+                  <div className="flex items-center gap-2.5 min-w-0 pr-3">
+                    {cat.artwork}
+                    <div className="min-w-0">
+                      <p className="text-[14px] sm:text-[15px] font-extrabold text-[#0F172A] leading-tight">
+                        {cat.label}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                        {cat.hint}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`w-full min-h-[38px] px-3 rounded-full text-[12px] sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all ${
+                      active && cat.id !== "mobile_wallet"
+                        ? "bg-gradient-to-r from-[#8B2CF5] to-[#6D28D9] text-white shadow-[0_6px_16px_rgba(124,58,237,0.28)]"
+                        : cat.buttonStyle
+                    }`}
+                  >
+                    <BtnIcon
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        active && cat.id !== "mobile_wallet"
+                          ? "text-[#FACC15]"
+                          : cat.buttonIconColor || ""
+                      }`}
+                    />
+                    <span>Deposit Now</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Active Deposit Form (Opens smoothly when user picks any method) */}
+        {selectedGroup && (
+          <div ref={formSectionRef} className="scroll-mt-20">
             <form
               onSubmit={isAutoMode ? handleAutoCheckout : handleManualDepositSubmit}
-              className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs"
+              className="rounded-[22px] border border-slate-200/85 bg-white overflow-hidden shadow-[0_12px_30px_rgba(15,23,42,0.07)]"
             >
-              <div className="px-5 py-4 bg-[#0B152B] text-white flex flex-wrap items-center justify-between gap-3 border-b border-amber-400/20">
+              <div className="px-5 py-4 bg-gradient-to-r from-[#0E2B86] via-[#173BB0] to-[#4C32F6] text-white flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                  <span className="w-9 h-9 rounded-xl bg-white/15 text-[#FACC15] flex items-center justify-center shrink-0">
                     {isAutoMode ? (
                       <Zap className="w-4 h-4" />
                     ) : (
@@ -635,14 +770,14 @@ export function DepositPage({
                     )}
                   </span>
                   <div className="min-w-0">
-                    <h2 className="text-base font-bold text-white truncate">
+                    <h3 className="text-base font-extrabold text-white truncate">
                       {selectedGroup === "agent"
                         ? "District Agent Cash-In"
                         : activeGatewayObj
                         ? `${activeGatewayObj.name} Deposit`
                         : "Deposit"}
-                    </h2>
-                    <p className="text-[11px] text-slate-300 font-mono">
+                    </h3>
+                    <p className="text-[11px] text-blue-100/90 font-mono tabular-nums">
                       Min {formatTaka(effectiveMin, sym)} · Max{" "}
                       {formatTaka(effectiveMax, sym)}
                       {activeGatewayObj && activeGatewayObj.exchangeRate > 1
@@ -652,67 +787,65 @@ export function DepositPage({
                   </div>
                 </div>
                 {activeGatewayObj && activeGatewayObj.mode === "auto_api" && (
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-amber-300">
+                  <span className="px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-bold text-[#FACC15]">
                     {activeGatewayObj.hasApiConfigured ? "Live API Checkout" : "Instant Invoice"}
                   </span>
                 )}
               </div>
 
-              <div className="p-5 sm:p-6 space-y-5">
+              <div className="p-4 sm:p-6 space-y-5">
                 {/* Sub-options for selected category */}
                 {selectedGroup !== "agent" && activeGroupGateways.length > 0 && (
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-2">
-                        Select Payment Option
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {activeGroupGateways.map((gw) => {
-                          const isSelected = activeGatewayObj?.id === gw.id;
-                          const isPreferred = Boolean(gw.qrPreferred);
-                          const hasQrTag =
-                            Boolean(gw.qrImageUrl) ||
-                            ["citybank", "cellfin", "bkash", "bkashmerchant"].includes(
-                              gw.code.toLowerCase()
-                            );
-                          return (
-                            <button
-                              key={gw.id}
-                              type="button"
-                              onClick={() => handleSelectGateway(gw)}
-                              className={`min-h-[50px] px-3 py-2 text-xs sm:text-sm font-bold rounded-xl border transition-colors cursor-pointer flex flex-col items-start justify-center gap-0.5 text-left ${
-                                isSelected
-                                  ? "border-amber-500 bg-[#0D1A36] text-amber-300"
-                                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                              }`}
-                            >
-                              <div className="flex items-center gap-1.5 w-full min-w-0">
-                                {gw.category === "crypto" ? (
-                                  <Coins className="w-3.5 h-3.5 shrink-0" />
-                                ) : gw.category === "international" ? (
-                                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                                ) : hasQrTag ? (
-                                  <QrCode className="w-3.5 h-3.5 shrink-0" />
-                                ) : null}
-                                <span className="truncate">{gw.name}</span>
-                              </div>
-                              {(isPreferred || hasQrTag) && (
-                                <span
-                                  className={`text-[10px] font-semibold ${
-                                    isSelected
-                                      ? "text-emerald-300"
-                                      : isPreferred
-                                      ? "text-emerald-700"
-                                      : "text-slate-500"
-                                  }`}
-                                >
-                                  {isPreferred ? "Preferred · 0% Fee" : "Bangla QR · 0% Fee"}
-                                </span>
-                              )}
-                            </button>
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Select Payment Option
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {activeGroupGateways.map((gw) => {
+                        const isSelected = activeGatewayObj?.id === gw.id;
+                        const isPreferred = Boolean(gw.qrPreferred);
+                        const hasQrTag =
+                          Boolean(gw.qrImageUrl) ||
+                          ["citybank", "cellfin", "bkash", "bkashmerchant"].includes(
+                            gw.code.toLowerCase()
                           );
-                        })}
-                      </div>
+                        return (
+                          <button
+                            key={gw.id}
+                            type="button"
+                            onClick={() => handleSelectGateway(gw)}
+                            className={`min-h-[50px] px-3 py-2 text-xs sm:text-sm font-bold rounded-xl border transition-all cursor-pointer flex flex-col items-start justify-center gap-0.5 text-left ${
+                              isSelected
+                                ? "border-[#6D28D9] bg-[#F5F3FF] text-[#4C1D95] shadow-xs"
+                                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 w-full min-w-0">
+                              {gw.category === "crypto" ? (
+                                <Coins className="w-3.5 h-3.5 shrink-0" />
+                              ) : gw.category === "international" ? (
+                                <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                              ) : hasQrTag ? (
+                                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                              ) : null}
+                              <span className="truncate">{gw.name}</span>
+                            </div>
+                            {(isPreferred || hasQrTag) && (
+                              <span
+                                className={`text-[10px] font-semibold ${
+                                  isSelected
+                                    ? "text-emerald-700"
+                                    : isPreferred
+                                    ? "text-emerald-700"
+                                    : "text-slate-500"
+                                }`}
+                              >
+                                {isPreferred ? "Preferred · 0% Fee" : "Bangla QR · 0% Fee"}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -747,7 +880,6 @@ export function DepositPage({
                     );
                   return (
                     <div className="space-y-3">
-                      {/* Zero-Fee & Preferred Bangla QR Banner */}
                       {isQrSupported && (
                         <div
                           className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 ${
@@ -770,20 +902,20 @@ export function DepositPage({
                                 : "Bangla QR পেমেন্টে কোনো ফী কাটবে না (0% Fee)"}
                             </p>
                           </div>
-                          <span className="px-2 py-0.5 rounded border border-emerald-300 bg-white text-[10px] font-mono font-bold text-emerald-800 shrink-0">
+                          <span className="px-2 py-0.5 rounded-full border border-emerald-300 bg-white text-[10px] font-mono font-bold text-emerald-800 shrink-0">
                             {activeGatewayObj.qrPreferred ? "PREFERRED · 0% FEE" : "0% FEE QR"}
                           </span>
                         </div>
                       )}
 
-                      {/* Scannable Bangla QR Card + Download */}
                       {isQrSupported && (
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row items-center gap-4">
+                        <div className="rounded-xl border border-slate-200 bg-[#F8FAFF] p-4 flex flex-col sm:flex-row items-center gap-4">
                           {activeGatewayObj.qrImageUrl ? (
                             <div className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs shrink-0">
                               <img
                                 src={activeGatewayObj.qrImageUrl}
                                 alt={`${activeGatewayObj.name} Bangla QR Code`}
+                                referrerPolicy="no-referrer"
                                 className="w-40 h-40 sm:w-44 sm:h-44 object-contain"
                               />
                             </div>
@@ -820,7 +952,7 @@ export function DepositPage({
                                 <a
                                   href={activeGatewayObj.qrImageUrl}
                                   download={`${activeGatewayObj.code}-Bangla-QR.png`}
-                                  className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#0D1A36] hover:bg-slate-900 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5"
+                                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#0E2B86] hover:bg-[#173BB0] text-white text-xs font-bold inline-flex items-center gap-1.5"
                                 >
                                   <Download className="w-3.5 h-3.5" />
                                   Download Bangla QR
@@ -832,9 +964,9 @@ export function DepositPage({
                       )}
 
                       {activeGatewayObj.accountValue && (
-                        <div className="rounded-xl border border-amber-400/25 bg-[#0B152B] text-white p-4 flex items-center justify-between gap-3">
+                        <div className="rounded-2xl bg-gradient-to-r from-[#07153B] to-[#0E2457] text-white p-4 flex items-center justify-between gap-3">
                           <div className="min-w-0">
-                            <p className="text-[11px] text-amber-300 font-medium">
+                            <p className="text-[11px] text-[#FACC15] font-semibold">
                               {activeGatewayObj.accountLabel || `${activeGatewayObj.name} Account`}
                             </p>
                             <p className="mt-1 font-mono text-sm sm:text-base font-bold text-white break-all">
@@ -844,7 +976,7 @@ export function DepositPage({
                           <button
                             type="button"
                             onClick={() => handleCopyAccount(activeGatewayObj.accountValue)}
-                            className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shrink-0 cursor-pointer transition-colors"
+                            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-950 bg-[#FACC15] hover:bg-amber-300 rounded-full shrink-0 cursor-pointer transition-colors"
                           >
                             <Copy className="w-3.5 h-3.5" />
                             Copy
@@ -853,7 +985,7 @@ export function DepositPage({
                       )}
 
                       {activeGatewayObj.instructions && (
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 leading-relaxed">
+                        <div className="rounded-xl border border-slate-200 bg-[#F8FAFF] px-4 py-3 text-xs text-slate-700 leading-relaxed">
                           {activeGatewayObj.instructions}
                         </div>
                       )}
@@ -871,7 +1003,7 @@ export function DepositPage({
                               setUseManualForAuto((prev) => !prev);
                               setCheckoutResult(null);
                             }}
-                            className="text-xs font-bold text-[#0D1A36] underline underline-offset-2 cursor-pointer"
+                            className="text-xs font-bold text-[#1D4ED8] underline underline-offset-2 cursor-pointer"
                           >
                             {useManualForAuto ? "Switch to Auto Checkout" : "Have TrxID? Submit Manually"}
                           </button>
@@ -883,16 +1015,16 @@ export function DepositPage({
 
                 {depositPresets.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-slate-700 mb-2">Quick Amount</p>
+                    <p className="text-xs font-bold text-slate-700 mb-2">Quick Amount</p>
                     <div className="flex flex-wrap gap-2">
                       {depositPresets.map((preset) => (
                         <button
                           key={preset}
                           type="button"
                           onClick={() => setDepAmount(String(preset))}
-                          className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-mono font-bold tabular-nums cursor-pointer transition-colors ${
+                          className={`min-h-[40px] px-4 py-2 rounded-full border text-xs font-mono font-bold tabular-nums cursor-pointer transition-all ${
                             Number(depAmount) === preset
-                              ? "border-[#0D1A36] bg-[#0D1A36] text-amber-300"
+                              ? "border-[#6D28D9] bg-[#6D28D9] text-white shadow-xs"
                               : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                           }`}
                         >
@@ -905,7 +1037,7 @@ export function DepositPage({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       Amount ({sym})
                     </label>
                     <input
@@ -916,12 +1048,12 @@ export function DepositPage({
                       max={effectiveMax}
                       value={depAmount}
                       onChange={(e) => setDepAmount(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFF] px-3.5 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/25 focus:border-[#6D28D9] focus:bg-white"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       {activeGatewayObj?.category === "crypto"
                         ? "Sender Wallet Address"
                         : activeGatewayObj?.category === "bank"
@@ -946,13 +1078,13 @@ export function DepositPage({
                           ? "you@example.com"
                           : "017XXXXXXXX"
                       }
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFF] px-3.5 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/25 focus:border-[#6D28D9] focus:bg-white"
                     />
                   </div>
                 </div>
 
                 {activeGatewayObj && numericAmount > 0 && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFF] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-600 font-medium">
                       Gateway Fee:{" "}
                       {activeGatewayObj.feePercent <= 0 ? (
@@ -971,9 +1103,8 @@ export function DepositPage({
                   </div>
                 )}
 
-                {/* Foreign Currency Conversion Readout */}
                 {foreignEquivalent && numericAmount > 0 && (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-[#F8FAFF] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-600">
                       Payable in{" "}
                       <strong className="text-slate-900">{foreignEquivalent.currency}</strong> (1{" "}
@@ -986,10 +1117,9 @@ export function DepositPage({
                   </div>
                 )}
 
-                {/* TrxID Field only for Manual / Agent deposits */}
                 {!isAutoMode && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       {activeGatewayObj?.category === "crypto"
                         ? "Transaction Hash / TxID"
                         : activeGatewayObj?.category === "bank"
@@ -1006,12 +1136,11 @@ export function DepositPage({
                       placeholder={
                         selectedGroup === "agent" ? "e.g. AGT92K81M" : "e.g. BKA8H2910K"
                       }
-                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-[#F8FAFF] px-3.5 py-2 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/25 focus:border-[#6D28D9] focus:bg-white"
                     />
                   </div>
                 )}
 
-                {/* Auto Checkout Invoice Result */}
                 {checkoutResult && (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
@@ -1031,7 +1160,7 @@ export function DepositPage({
                           href={checkoutResult.checkoutUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#0D1A36] hover:bg-slate-900 px-4 py-2 text-xs font-bold text-amber-300"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full bg-[#0E2B86] hover:bg-[#173BB0] px-4 py-2 text-xs font-bold text-white"
                         >
                           Open {checkoutResult.gatewayName} Checkout
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -1040,7 +1169,7 @@ export function DepositPage({
                       <button
                         type="button"
                         onClick={() => handleCopyAccount(checkoutResult.invoiceRef)}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-900 cursor-pointer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-white px-4 py-2 text-xs font-bold text-emerald-900 cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" />
                         Copy Reference
@@ -1052,13 +1181,9 @@ export function DepositPage({
                 <button
                   type="submit"
                   disabled={depSubmitting || (selectedGroup === "agent" && !selectedAgent)}
-                  className={`w-full min-h-[48px] rounded-xl py-3 text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 ${
-                    isAutoMode
-                      ? "bg-[#0D1A36] hover:bg-slate-900 text-amber-300"
-                      : "bg-emerald-700 hover:bg-emerald-800 text-white"
-                  }`}
+                  className="w-full min-h-[48px] rounded-full bg-gradient-to-r from-[#8B2CF5] via-[#6D28D9] to-[#1D4ED8] hover:brightness-110 text-white py-3 text-sm font-bold shadow-[0_10px_24px_rgba(109,40,217,0.28)] transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
                 >
-                  {isAutoMode && <Zap className="w-4 h-4" />}
+                  {isAutoMode && <Zap className="w-4 h-4 text-[#FACC15]" />}
                   {depSubmitting
                     ? isAutoMode
                       ? "Initializing Checkout..."
@@ -1071,27 +1196,54 @@ export function DepositPage({
                 </button>
               </div>
             </form>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Right: Recent Deposit Requests */}
-        <section className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-          <div className="px-5 py-3.5 bg-[#0B152B] text-white flex items-center justify-between gap-2 border-b border-amber-400/20">
-            <h3 className="text-sm font-bold text-white">Recent Deposit Requests</h3>
+        {/* Info Highlight & Gift Box Banner */}
+        <section className="rounded-[20px] bg-gradient-to-r from-[#EEF2FF] via-[#E9EEFF] to-[#E3E7FF] border border-[#D4DFFF] px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between gap-3 shadow-[0_6px_18px_rgba(37,99,235,0.06)]">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-[#1D4ED8] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Info className="w-4 h-4" />
+            </span>
+            <ul className="space-y-1 text-xs sm:text-[13px] font-semibold text-[#0F172A]">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                <span className="tabular-nums">
+                  Minimum Deposit: {formatTaka(minDisplayAmount, sym)}
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                <span>Instant Credit</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                <span>Secure &amp; Reliable</span>
+              </li>
+            </ul>
+          </div>
+
+          <DepositGiftBannerArt className="w-24 h-16 sm:w-32 sm:h-20 -my-1" />
+        </section>
+
+        {/* Recent Deposit Requests */}
+        <section className="rounded-[22px] border border-slate-200/85 bg-white overflow-hidden shadow-[0_8px_24px_rgba(15,23,42,0.05)]">
+          <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#0B1F66] to-[#1D4ED8] text-white flex items-center justify-between gap-2">
+            <h3 className="text-sm font-extrabold text-white">Recent Deposit Requests</h3>
             <button
               type="button"
               onClick={loadDeposits}
               aria-label="Refresh deposit requests"
-              className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white cursor-pointer"
+              className="min-h-[34px] px-3 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1.5 text-xs font-semibold text-white cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingHistory ? "animate-spin" : ""}`} />
-              Refresh
+              <span>Refresh</span>
             </button>
           </div>
 
           <div className="p-4 sm:p-5">
             {recentDeposits.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
+              <p className="py-6 text-center text-xs sm:text-sm text-slate-500">
                 No deposit submissions yet.
               </p>
             ) : (
@@ -1099,31 +1251,31 @@ export function DepositPage({
                 {recentDeposits.slice(0, 8).map((p) => (
                   <div key={p.id} className="py-3 flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900">
+                      <p className="text-sm font-bold text-[#0F172A]">
                         {p.gateway} · <span className="font-mono">{p.trxId}</span>
                       </p>
                       {p.agentUsername && (
-                        <p className="mt-0.5 text-xs font-mono font-semibold text-[#0D1A36]">
+                        <p className="mt-0.5 text-xs font-mono font-semibold text-[#1D4ED8]">
                           Agent: @{p.agentUsername}
                           {p.agentDistrict ? ` (${p.agentDistrict})` : ""}
                         </p>
                       )}
                       <p className="mt-0.5 text-xs text-slate-500">{p.verificationNote}</p>
-                      <p className="mt-0.5 text-[11px] font-mono text-slate-400">
+                      <p className="mt-0.5 text-[11px] font-mono text-slate-400 tabular-nums">
                         {new Date(p.createdAt).toLocaleString()}
                       </p>
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                    <div className="text-right shrink-0 space-y-1">
+                      <p className="font-mono text-sm font-extrabold text-emerald-700 tabular-nums">
                         +{formatTaka(p.amount, sym)}
                       </p>
                       <span
-                        className={`inline-flex items-center gap-1 text-[11px] font-semibold uppercase ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
                           p.status === "approved"
-                            ? "text-emerald-700"
+                            ? "bg-emerald-100 text-emerald-800"
                             : p.status === "pending"
-                            ? "text-amber-700"
-                            : "text-rose-700"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-rose-100 text-rose-800"
                         }`}
                       >
                         {p.status === "approved" ? (
@@ -1142,7 +1294,7 @@ export function DepositPage({
             )}
           </div>
         </section>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

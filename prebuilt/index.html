@@ -3,12 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Lottery Winner — Lottery Management System</title>
-    <meta name="description" content="Production-grade Lottery Management System with multi-tier campaigns, cryptographic draws, bKash/Nagad/Rocket payment verification, user portal, and admin console." />
-    <meta property="og:title" content="Lottery Winner — Lottery Management System" />
-    <meta property="og:description" content="Production-grade Lottery Management System with multi-tier campaigns, cryptographic draws, MFS payment verification, user portal, and admin console." />
+    <title>Lottery Winner — Audited Lottery, Digital Shop & Instant Rewards</title>
+    <meta name="description" content="Production-grade Lottery, Digital Shop & Instant MFS Rewards platform with cryptographic draws, verified winners, and bKash/Nagad/Rocket payouts." />
+    <meta name="keywords" content="lottery winner, online draw bangladesh, bkash nagad rocket payout, digital store, free fire diamonds, lucky wheel, referral rewards" />
+    <meta name="robots" content="index, follow" />
+    <meta property="og:site_name" content="Lottery Winner" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Lottery Winner — Audited Lottery, Digital Shop & Instant Rewards" />
+    <meta property="og:description" content="Production-grade Lottery, Digital Shop & Instant MFS Rewards platform with cryptographic draws, verified winners, and bKash/Nagad/Rocket payouts." />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-share-cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Lottery Winner — Verified Draws & Instant Digital Shop" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Lottery Winner — Audited Lottery, Digital Shop & Instant Rewards" />
+    <meta name="twitter:description" content="Production-grade Lottery, Digital Shop & Instant MFS Rewards platform with cryptographic draws, verified winners, and bKash/Nagad/Rocket payouts." />
+    <meta name="twitter:image" content="/og-share-cover.jpg" />
     <meta name="theme-color" content="#060D1E" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,11 +31,65 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="/assets/index-C2gnTBds.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-D5esp2W8.css">
+    <script type="module" crossorigin src="/assets/index-BK0bG4wn.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-D53bPe4e.css">
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-emerald-100 selection:text-emerald-900">
-    <div id="root"></div>
+  <body class="bg-[#060D1E] text-slate-100 antialiased selection:bg-amber-300 selection:text-slate-950">
+    <div id="root">
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#060D1E;color:#F8FAFC;font-family:system-ui,-apple-system,sans-serif;font-size:14px;padding:24px;text-align:center;">
+        Loading Lottery Winner...
+      </div>
+    </div>
+    <script>
+      (function () {
+        var bootErr = "";
+        window.addEventListener("error", function (ev) {
+          if (!window.__lwAppMounted && ev && ev.message) {
+            bootErr = ev.message;
+          }
+        });
+        window.addEventListener("unhandledrejection", function (ev) {
+          if (!window.__lwAppMounted && ev && ev.reason) {
+            bootErr = (ev.reason && ev.reason.message) || String(ev.reason);
+          }
+        });
+        window.setTimeout(function () {
+          if (window.__lwAppMounted) return;
+          var root = document.getElementById("root");
+          if (!root) return;
+          var isRawSourceHtml = !!document.querySelector('script[src*="/src/main.tsx"]');
+          var reason = bootErr
+            ? bootErr
+            : isRawSourceHtml
+            ? "Hosting served source index.html instead of Node.js app (app.cjs)."
+            : "App bundle could not initialize. Clear browser cache and reload.";
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#060D1E;color:#F8FAFC;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">' +
+            '<div style="max-width:420px;width:100%;background:#0F172A;border:1px solid rgba(251,191,36,0.3);border-radius:16px;padding:20px;">' +
+            '<h2 style="margin:0 0 8px;font-size:18px;color:#FBBF24;">Unable to Load App</h2>' +
+            '<p style="margin:0 0 14px;font-size:13px;color:#CBD5E1;word-break:break-word;">' +
+            String(reason).replace(/[<>&"]/g, "") +
+            "</p>" +
+            '<button id="lw-clear-reload" style="background:#FBBF24;color:#060D1E;border:none;border-radius:10px;padding:10px 18px;font-weight:700;font-size:13px;cursor:pointer;">Clear Cache &amp; Reload</button>' +
+            "</div></div>";
+          var btn = document.getElementById("lw-clear-reload");
+          if (btn) {
+            btn.onclick = function () {
+              var finish = function () {
+                window.location.href = "/?v=" + Date.now();
+              };
+              if ("serviceWorker" in navigator) {
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                }).then(finish).catch(finish);
+              } else {
+                finish();
+              }
+            };
+          }
+        }, 4000);
+      })();
+    </script>
   </body>
 </html>
 

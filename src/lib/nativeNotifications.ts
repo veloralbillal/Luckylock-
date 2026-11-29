@@ -11,15 +11,72 @@ export interface NativeBarNotificationOptions {
   body: string;
   tag?: string;
   url?: string;
+  icon?: string;
+  badge?: string;
   lotterySlug?: string | null;
+  actionTitle?: string;
   requireInteraction?: boolean;
   vibrate?: number[];
   playSound?: boolean;
+  force?: boolean;
 }
 
 const NOTIFIED_1M_STORAGE_KEY = "lw_lottery_1m_notified_v1";
+const PUSH_LOGO_STORAGE_KEY = "lw_push_notification_logo_v1";
+export const DEFAULT_PUSH_NOTIFICATION_LOGO = "/pwa-192x192.png";
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+let configuredPushLogoUrl: string | null | undefined = undefined;
+let configuredNativePushEnabled = true;
+let configuredNotificationsEnabled = true;
+const recentNotificationTags = new Map<string, number>();
+
+export function setNativeNotificationConfig(config: {
+  pushLogoUrl?: string | null;
+  nativePushBarAlerts?: boolean;
+  notificationsEnabled?: boolean;
+}): void {
+  if ("pushLogoUrl" in config) {
+    const clean = typeof config.pushLogoUrl === "string" && config.pushLogoUrl.trim()
+      ? config.pushLogoUrl.trim()
+      : null;
+    configuredPushLogoUrl = clean;
+    if (typeof window !== "undefined") {
+      try {
+        if (clean) {
+          window.localStorage.setItem(PUSH_LOGO_STORAGE_KEY, clean);
+        } else {
+          window.localStorage.removeItem(PUSH_LOGO_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+  if (typeof config.nativePushBarAlerts === "boolean") {
+    configuredNativePushEnabled = config.nativePushBarAlerts;
+  }
+  if (typeof config.notificationsEnabled === "boolean") {
+    configuredNotificationsEnabled = config.notificationsEnabled;
+  }
+}
+
+export function getActivePushNotificationLogo(): string {
+  if (configuredPushLogoUrl !== undefined) {
+    return configuredPushLogoUrl || DEFAULT_PUSH_NOTIFICATION_LOGO;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const saved = window.localStorage.getItem(PUSH_LOGO_STORAGE_KEY);
+      if (saved && saved.trim()) {
+        return saved.trim();
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return DEFAULT_PUSH_NOTIFICATION_LOGO;
+}
 
 export function getNativeNotificationPermission(): NativeNotificationPermission {
   if (typeof window === "undefined" || !("Notification" in window)) {
@@ -102,6 +159,24 @@ export async function dispatchNativeBarNotification(
 ): Promise<boolean> {
   if (typeof window === "undefined") return false;
 
+  if (!opts.force && (!configuredNotificationsEnabled || !configuredNativePushEnabled)) {
+    return false;
+  }
+
+  if (!opts.force && opts.tag) {
+    const now = Date.now();
+    const prevAt = recentNotificationTags.get(opts.tag);
+    if (prevAt && now - prevAt < 4000) {
+      return false;
+    }
+    recentNotificationTags.set(opts.tag, now);
+    if (recentNotificationTags.size > 100) {
+      for (const [k, ts] of recentNotificationTags.entries()) {
+        if (now - ts > 15000) recentNotificationTags.delete(k);
+      }
+    }
+  }
+
   if (opts.playSound !== false) {
     playSubtleAlertChime();
   }
@@ -118,14 +193,20 @@ export async function dispatchNativeBarNotification(
     return false;
   }
 
+  const resolvedIcon = opts.icon || getActivePushNotificationLogo();
+  const resolvedBadge = opts.badge || resolvedIcon;
+
+  const resolvedActionTitle =
+    opts.actionTitle || (opts.lotterySlug ? "Open Lottery" : "Open");
+
   const swOptions: NotificationOptions & {
     renotify?: boolean;
     vibrate?: number[];
     actions?: Array<{ action: string; title: string }>;
   } = {
     body: opts.body,
-    icon: "/pwa-192x192.png",
-    badge: "/pwa-192x192.png",
+    icon: resolvedIcon,
+    badge: resolvedBadge,
     tag: opts.tag || "lottery-1min-alert",
     renotify: true,
     requireInteraction: opts.requireInteraction !== false,
@@ -135,7 +216,7 @@ export async function dispatchNativeBarNotification(
       lotterySlug: opts.lotterySlug || null,
     },
     actions: [
-      { action: "open_draw", title: "Open Lottery" },
+      { action: "open_draw", title: resolvedActionTitle },
       { action: "dismiss", title: "Dismiss" },
     ],
   };
@@ -154,9 +235,12 @@ export async function dispatchNativeBarNotification(
         type: "SHOW_LOTTERY_NOTIFICATION",
         title: opts.title,
         body: opts.body,
+        icon: resolvedIcon,
+        badge: resolvedBadge,
         tag: swOptions.tag,
         url: opts.url || "/",
         lotterySlug: opts.lotterySlug || null,
+        actionTitle: resolvedActionTitle,
         requireInteraction: swOptions.requireInteraction,
         vibrate: swOptions.vibrate,
       });
@@ -169,8 +253,8 @@ export async function dispatchNativeBarNotification(
   try {
     const n = new Notification(opts.title, {
       body: opts.body,
-      icon: "/pwa-192x192.png",
-      badge: "/pwa-192x192.png",
+      icon: resolvedIcon,
+      badge: resolvedBadge,
       tag: swOptions.tag,
       requireInteraction: swOptions.requireInteraction,
     });

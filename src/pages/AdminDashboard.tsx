@@ -19,6 +19,7 @@ import {
   Mail,
   Megaphone,
   Menu,
+  Newspaper,
   PackagePlus,
   Palette,
   Play,
@@ -45,6 +46,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { AdminAgentWorkspace } from "../components/admin/AdminAgentWorkspace";
+import { AdminBlogWorkspace } from "../components/admin/AdminBlogWorkspace";
 import { AdminBrandWorkspace } from "../components/admin/AdminBrandWorkspace";
 import { AdminCampaignsWorkspace } from "../components/admin/AdminCampaignsWorkspace";
 import { AdminInboxWorkspace } from "../components/admin/AdminInboxWorkspace";
@@ -64,6 +66,8 @@ import { AdminSmtpWorkspace } from "../components/admin/AdminSmtpWorkspace";
 import { AdminSupportWorkspace } from "../components/admin/AdminSupportWorkspace";
 import { AdminTicketsWorkspace } from "../components/admin/AdminTicketsWorkspace";
 import { AdminVideoPromoWorkspace } from "../components/admin/AdminVideoPromoWorkspace";
+import { AdminNotificationsWorkspace } from "../components/admin/AdminNotificationsWorkspace";
+import { AdminSeoWorkspace } from "../components/admin/AdminSeoWorkspace";
 import { ShopCouponsWorkspace } from "../components/shop/ShopCouponsWorkspace";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { formatTaka } from "../components/LotteryVisuals";
@@ -73,11 +77,13 @@ import { apiRequest } from "../lib/api";
 import { useRealtimeEvents } from "../lib/realtime";
 import type {
   AdminOverviewResponse,
+  AdminReferralsResponse,
   DrawMode,
   LotteryCampaign,
   LotteryCategory,
   LotteryStatus,
   PublicUser,
+  ReferralProgramConfig,
   SiteSettings,
   UserRole,
 } from "../types/lottery";
@@ -90,6 +96,7 @@ type AdminTab =
   | "shop-add-product"
   | "shop-coupons"
   | "micro-tasks"
+  | "blog"
   | "smtp"
   | "campaigns"
   | "categories"
@@ -109,7 +116,9 @@ type AdminTab =
   | "plugins"
   | "security-room"
   | "server"
+  | "seo"
   | "settings"
+  | "notifications"
   | "reports";
 
 interface AdminDashboardProps {
@@ -121,6 +130,8 @@ interface AdminDashboardProps {
   onOpenShop?: () => void;
   onLogout: () => void;
   onOpenInboxConversation?: (target: { userId: string; conversationKey?: string | null }) => void;
+  onOpenReferralUserDetails?: (userId: string) => void;
+  onOpenUserDetails?: (userId: string) => void;
   onOpenSupportRepPortal?: () => void;
 }
 
@@ -148,6 +159,8 @@ export function AdminDashboard({
   onOpenShop,
   onLogout,
   onOpenInboxConversation,
+  onOpenReferralUserDetails,
+  onOpenUserDetails,
   onOpenSupportRepPortal,
 }: AdminDashboardProps) {
   const { showToast } = useToast();
@@ -179,6 +192,7 @@ export function AdminDashboard({
   const [paymentFilter, setPaymentFilter] = useState<"all" | "pending" | "approved" | "rejected" | "refunded">("all");
   const [paymentQuery, setPaymentQuery] = useState("");
   const [userQuery, setUserQuery] = useState("");
+  const [userFilter, setUserFilter] = useState<"all" | "active" | "blocked" | "staff">("all");
 
   // Campaign Create/Edit Modal
   const [campaignModalOpen, setCampaignModalOpen] = useState(false);
@@ -232,6 +246,8 @@ export function AdminDashboard({
   // Settings form
   const [settingsDraft, setSettingsDraft] = useState<SiteSettings | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
+  const [referralConfigDraft, setReferralConfigDraft] = useState<ReferralProgramConfig | null>(null);
+  const [referralConfigSaving, setReferralConfigSaving] = useState(false);
   const [schemaSql, setSchemaSql] = useState<string>("");
   const [editingShopProductId, setEditingShopProductId] = useState<string | null>(null);
 
@@ -239,9 +255,15 @@ export function AdminDashboard({
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const res = await apiRequest<AdminOverviewResponse>("/api/admin/overview");
+        const [res, refRes] = await Promise.all([
+          apiRequest<AdminOverviewResponse>("/api/admin/overview"),
+          apiRequest<AdminReferralsResponse>("/api/admin/referrals").catch(() => null),
+        ]);
         setData(res);
         setSettingsDraft(res.settings);
+        if (refRes?.config) {
+          setReferralConfigDraft(refRes.config);
+        }
       } catch (err: unknown) {
         if (!silent) {
           showToast(err instanceof Error ? err.message : "Failed to load admin console.", "error");
@@ -576,6 +598,28 @@ export function AdminDashboard({
     }
   };
 
+  const handleSaveReferralPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!referralConfigDraft) return;
+    setReferralConfigSaving(true);
+    try {
+      const res = await apiRequest<{ config: ReferralProgramConfig; message?: string }>(
+        "/api/admin/referrals/config",
+        {
+          method: "PUT",
+          body: referralConfigDraft,
+        }
+      );
+      setReferralConfigDraft(res.config);
+      showToast(res.message || "Referral commission rules updated.", "success");
+      onRefreshPublic();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to update referral policy.", "error");
+    } finally {
+      setReferralConfigSaving(false);
+    }
+  };
+
   const handleLoadSchemaSql = async () => {
     try {
       const res = await apiRequest<{ sql: string }>("/api/admin/schema-sql");
@@ -648,7 +692,7 @@ export function AdminDashboard({
     { id: "inbox", label: "Inbox", icon: Inbox, badge: data?.stats.unreadInboxCount },
     { id: "live-support", label: "Live Support", icon: Headphones },
     { id: "shop-orders", label: "Shop & Orders", icon: ShoppingBag, badge: data?.stats.pendingShopOrdersCount },
-    { id: "shop-add-product", label: "Product Manager", icon: PackagePlus, badge: data?.stats.pendingShopApprovalCount },
+    { id: "shop-add-product", label: "Add Product (WooCommerce)", icon: PackagePlus, badge: data?.stats.pendingShopApprovalCount },
     { id: "shop-coupons", label: "Coupon Codes", icon: TicketPercent },
     { id: "micro-tasks", label: "Daily Tasks", icon: ClipboardCheck },
     { id: "smtp", label: "SMTP Email", icon: Mail },
@@ -669,8 +713,11 @@ export function AdminDashboard({
     { id: "security-room", label: "Security Room", icon: ShieldAlert },
     { id: "server", label: "Server", icon: Server },
     { id: "popup-event", label: "Popup Event", icon: Bell },
+    { id: "blog", label: "Blog & Articles", icon: Newspaper },
     { id: "banners", label: "Banners", icon: Megaphone },
+    { id: "notifications", label: "Notifications", icon: Bell },
     { id: "reports", label: "Report", icon: FileText },
+    { id: "seo", label: "Advance SEO", icon: Globe },
     { id: "settings", label: "Website Settings", icon: Settings },
   ];
 
@@ -686,12 +733,17 @@ export function AdminDashboard({
   });
 
   const filteredUsers = (data?.users || []).filter((u) => {
+    if (userFilter === "active" && u.status !== "active") return false;
+    if (userFilter === "blocked" && u.status !== "blocked") return false;
+    if (userFilter === "staff" && u.role === "user") return false;
     const q = userQuery.trim().toLowerCase();
     if (!q) return true;
     return (
       u.username.toLowerCase().includes(q) ||
       u.email.toLowerCase().includes(q) ||
-      u.fullName.toLowerCase().includes(q)
+      u.fullName.toLowerCase().includes(q) ||
+      (u.phone || "").toLowerCase().includes(q) ||
+      (u.referralCode || "").toLowerCase().includes(q)
     );
   });
 
@@ -702,7 +754,7 @@ export function AdminDashboard({
     { title: "Payment & Agents", ids: ["payments", "gateways", "brand", "withdrawals", "agents", "sub-agents", "users"] },
     {
       title: "Reports & Website",
-      ids: ["referrals", "security-room", "popup-event", "banners", "plugins", "server", "video-promotions", "reports", "settings"],
+      ids: ["blog", "referrals", "security-room", "popup-event", "banners", "notifications", "plugins", "server", "video-promotions", "reports", "seo", "settings"],
     },
   ];
 
@@ -880,7 +932,7 @@ export function AdminDashboard({
   };
 
   return (
-    <div className="min-h-screen w-full flex bg-[#F6F8FB] text-slate-900">
+    <div className="min-h-screen w-full max-w-full flex bg-[#F6F8FB] text-slate-900 overflow-x-hidden">
       {/* Desktop Dedicated Fixed Sidebar */}
       <aside className="hidden lg:flex lg:flex-col w-[264px] shrink-0 sticky top-0 h-screen border-r border-slate-800/80 z-20">
         {renderSidebarContent(false)}
@@ -901,50 +953,69 @@ export function AdminDashboard({
       )}
 
       {/* Right Separate Admin Workspace */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen w-full max-w-full overflow-x-hidden">
         {/* Sticky Admin Top Bar */}
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 w-full max-w-full">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open admin navigation menu"
-              className="lg:hidden w-10 h-10 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              className="lg:hidden w-9 h-9 sm:w-10 sm:h-10 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
-            <div className="min-w-0">
-              <p className="text-[11px] text-slate-500 truncate">
+            <div className="min-w-0 flex-1 sm:flex-initial">
+              <p className="text-[10px] sm:text-[11px] text-slate-500 truncate">
                 {siteName} / {activeNavMeta.label}
               </p>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">
+              <h1 className="text-sm sm:text-lg font-bold text-slate-900 leading-tight truncate">
                 {activeNavMeta.label}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void loadAdmin(false)}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              aria-label="Refresh admin data"
+              title="Refresh"
+              className="min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg shrink-0 cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline">Refresh</span>
+              <span className="hidden md:inline">Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingShopProductId(null);
+                selectTab("shop-add-product");
+              }}
+              aria-label="Add Product (WooCommerce)"
+              title="Add Product (WooCommerce)"
+              className="min-h-[36px] sm:min-h-[40px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-slate-900 bg-emerald-400 hover:bg-emerald-300 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <PackagePlus className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">Add Product (WooCommerce)</span>
+              <span className="md:hidden">Add Product</span>
             </button>
             <button
               type="button"
               onClick={() => openCreateCampaign()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              aria-label="New Campaign"
+              title="New Campaign"
+              className="min-h-[36px] sm:min-h-[40px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <Plus className="w-3.5 h-3.5" />
-              New Campaign
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">New Campaign</span>
+              <span className="sm:hidden">Campaign</span>
             </button>
           </div>
         </header>
 
         {/* Main Scrollable Admin Content */}
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <main className="flex-1 w-full max-w-[1440px] min-w-0 mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-6">
 
           {loading && !data ? (
             <div className="space-y-6 animate-pulse">
@@ -1700,68 +1771,216 @@ export function AdminDashboard({
                 )}
 
                 {tab === "users" && (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-                    <input
-                      type="text"
-                      value={userQuery}
-                      onChange={(e) => setUserQuery(e.target.value)}
-                      placeholder="Search users by name, username, or email..."
-                      className="w-full max-w-md rounded-lg border border-slate-300 px-3.5 py-2 text-sm"
-                    />
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead className="bg-slate-50 text-xs text-slate-500">
-                          <tr>
-                            <th className="py-2.5 px-3 text-left font-semibold">User</th>
-                            <th className="py-2.5 px-3 text-left font-semibold">Role</th>
-                            <th className="py-2.5 px-3 text-left font-semibold">Status</th>
-                            <th className="py-2.5 px-3 text-right font-semibold">Balance</th>
-                            <th className="py-2.5 px-3 text-right font-semibold">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {filteredUsers.map((u) => (
-                            <tr key={u.id}>
-                              <td className="py-3 px-3">
-                                <div className="font-semibold text-slate-900">{u.fullName}</div>
-                                <div className="text-xs text-slate-500">
-                                  @{u.username} · {u.email}
+                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                    {/* Header: Search + Filter Tabs + Summary */}
+                    <div className="p-4 sm:p-6 border-b border-slate-100 space-y-3">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="relative w-full lg:max-w-md">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={userQuery}
+                            onChange={(e) => setUserQuery(e.target.value)}
+                            placeholder="Search name, @username, email, phone, code..."
+                            aria-label="Search users"
+                            className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
+                          />
+                          {userQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setUserQuery("")}
+                              aria-label="Clear user search"
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 overflow-x-auto max-w-full">
+                          {(
+                            [
+                              { id: "all", label: "All" },
+                              { id: "active", label: "Active" },
+                              { id: "blocked", label: "Blocked" },
+                              { id: "staff", label: "Staff & Agents" },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setUserFilter(opt.id)}
+                              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                userFilter === opt.id
+                                  ? "bg-white text-slate-900 shadow-xs"
+                                  : "text-slate-600 hover:text-slate-900"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <span className="font-mono tabular-nums">
+                          {filteredUsers.length} of {data.users.length} users
+                        </span>
+                        <span>Tap any user row to open full account details</span>
+                      </div>
+                    </div>
+
+                    {filteredUsers.length === 0 ? (
+                      <div className="p-10 text-center space-y-3">
+                        <p className="text-sm font-medium text-slate-600">
+                          No users match the current search or filter.
+                        </p>
+                        {(userQuery || userFilter !== "all") && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUserQuery("");
+                              setUserFilter("all");
+                            }}
+                            className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Reset Filters
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        {/* Mobile Card List (< 768px) */}
+                        <div className="md:hidden divide-y divide-slate-100">
+                          {filteredUsers.map((u) => {
+                            const lastLogDate = u.lastLoginAt
+                              ? new Date(u.lastLoginAt).toLocaleDateString()
+                              : new Date(u.createdAt).toLocaleDateString();
+                            return (
+                              <div
+                                key={u.id}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => onOpenUserDetails?.(u.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    onOpenUserDetails?.(u.id);
+                                  }
+                                }}
+                                className="p-4 space-y-3 hover:bg-slate-50/80 active:bg-slate-100/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-500"
+                              >
+                                {/* Top Identity + Balance */}
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <UserAvatar
+                                      src={u.avatarUrl}
+                                      name={u.fullName || u.username}
+                                      size="sm"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-sm text-slate-900 truncate">
+                                        {u.fullName}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-mono text-slate-500">
+                                        <span className="truncate">@{u.username}</span>
+                                        <span aria-hidden="true">·</span>
+                                        <span
+                                          className={`font-sans font-semibold uppercase ${
+                                            u.status === "active"
+                                              ? "text-emerald-700"
+                                              : "text-rose-700"
+                                          }`}
+                                        >
+                                          {u.status}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="text-right shrink-0">
+                                    <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                      {formatTaka(u.balance, sym)}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-slate-400 uppercase">
+                                      {u.role.replace("_", " ")}
+                                    </div>
+                                  </div>
                                 </div>
-                              </td>
-                              <td className="py-3 px-3">
-                                <select
-                                  disabled={currentUser.role !== "admin" || u.id === currentUser.id}
-                                  value={u.role}
-                                  onChange={async (e) => {
-                                    try {
-                                      await apiRequest(`/api/admin/users/${u.id}`, {
-                                        method: "PATCH",
-                                        body: { role: e.target.value as UserRole },
-                                      });
-                                      showToast("User role updated.", "success");
-                                      await loadAdmin();
-                                    } catch (err: unknown) {
-                                      showToast(err instanceof Error ? err.message : "Failed.", "error");
-                                    }
-                                  }}
-                                  className="rounded-md border border-slate-300 px-2 py-1 text-xs bg-white disabled:opacity-60"
+
+                                {/* Clean Unboxed Metadata */}
+                                <div className="text-xs text-slate-600 space-y-1">
+                                  <div className="font-mono text-[11px] text-slate-500 truncate">
+                                    {u.email}
+                                    {u.phone ? ` · ${u.phone}` : ""}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-slate-500">
+                                    <span>
+                                      Ref:{" "}
+                                      <strong className="text-slate-800">
+                                        {u.referralCode || "—"}
+                                      </strong>
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                    <span>DOB: {u.dateOfBirth || "—"}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="tabular-nums">
+                                      Log: {lastLogDate}
+                                      {u.lastLoginIp || u.registeredIp
+                                        ? ` (${u.lastLoginIp || u.registeredIp})`
+                                        : ""}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Touch-Friendly Action Controls */}
+                                <div
+                                  className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1"
+                                  onClick={(e) => e.stopPropagation()}
                                 >
-                                  <option value="user">user</option>
-                                  <option value="moderator">moderator</option>
-                                  <option value="admin">admin</option>
-                                </select>
-                              </td>
-                              <td className="py-3 px-3 text-xs font-semibold uppercase">
-                                <span className={u.status === "active" ? "text-emerald-700" : "text-rose-700"}>
-                                  {u.status}
-                                </span>
-                              </td>
-                              <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 tabular-nums">
-                                {formatTaka(u.balance, sym)}
-                              </td>
-                              <td className="py-3 px-3 text-right space-x-2 whitespace-nowrap">
-                                {currentUser.role === "admin" && (
-                                  <>
+                                  <select
+                                    aria-label={`Change role for @${u.username}`}
+                                    disabled={
+                                      currentUser.role !== "admin" ||
+                                      u.id === currentUser.id ||
+                                      u.role === "agent" ||
+                                      u.role === "sub_agent"
+                                    }
+                                    value={u.role}
+                                    onChange={async (e) => {
+                                      try {
+                                        await apiRequest(`/api/admin/users/${u.id}`, {
+                                          method: "PATCH",
+                                          body: { role: e.target.value as UserRole },
+                                        });
+                                        showToast("User role updated.", "success");
+                                        await loadAdmin();
+                                      } catch (err: unknown) {
+                                        showToast(
+                                          err instanceof Error ? err.message : "Failed.",
+                                          "error"
+                                        );
+                                      }
+                                    }}
+                                    className="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 bg-white disabled:opacity-60"
+                                  >
+                                    <option value="user">Role: user</option>
+                                    <option value="moderator">Role: moderator</option>
+                                    <option value="admin">Role: admin</option>
+                                    {(u.role === "agent" || u.role === "sub_agent") && (
+                                      <option value={u.role}>Role: {u.role}</option>
+                                    )}
+                                  </select>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenUserDetails?.(u.id)}
+                                    className="min-h-[44px] w-full px-3 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-xl cursor-pointer whitespace-nowrap"
+                                  >
+                                    Full Details
+                                  </button>
+
+                                  {currentUser.role === "admin" && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -1769,43 +1988,230 @@ export function AdminDashboard({
                                         setAdjustAmount("");
                                         setAdjustReason("");
                                       }}
-                                      className="px-2.5 py-1 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+                                      className="min-h-[44px] w-full px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl cursor-pointer whitespace-nowrap"
                                     >
                                       Adjust Balance
                                     </button>
-                                    {u.id !== currentUser.id && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          openConfirm({
-                                            title: u.status === "active" ? "Block User" : "Unblock User",
-                                            message: `${
-                                              u.status === "active" ? "Suspend" : "Restore"
-                                            } access for @${u.username}?`,
-                                            tone: u.status === "active" ? "danger" : "primary",
-                                            confirmLabel: u.status === "active" ? "Block" : "Activate",
-                                            action: async () => {
-                                              await apiRequest(`/api/admin/users/${u.id}`, {
-                                                method: "PATCH",
-                                                body: { status: u.status === "active" ? "blocked" : "active" },
-                                              });
-                                              showToast("User status updated.", "success");
-                                            },
-                                          })
+                                  )}
+
+                                  {currentUser.role === "admin" && u.id !== currentUser.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openConfirm({
+                                          title:
+                                            u.status === "active"
+                                              ? "Block User"
+                                              : "Unblock User",
+                                          message: `${
+                                            u.status === "active" ? "Suspend" : "Restore"
+                                          } access for @${u.username}?`,
+                                          tone: u.status === "active" ? "danger" : "primary",
+                                          confirmLabel:
+                                            u.status === "active" ? "Block" : "Activate",
+                                          action: async () => {
+                                            await apiRequest(`/api/admin/users/${u.id}`, {
+                                              method: "PATCH",
+                                              body: {
+                                                status:
+                                                  u.status === "active" ? "blocked" : "active",
+                                              },
+                                            });
+                                            showToast("User status updated.", "success");
+                                          },
+                                        })
+                                      }
+                                      className={`min-h-[44px] w-full px-3 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap border ${
+                                        u.status === "active"
+                                          ? "text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100"
+                                          : "text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100"
+                                      }`}
+                                    >
+                                      {u.status === "active" ? "Block User" : "Activate User"}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Desktop High-Density Table (>= 768px) */}
+                        <div className="hidden md:block overflow-x-auto">
+                          <table className="w-full text-sm">
+                            <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                              <tr>
+                                <th className="py-3 px-4 text-left font-semibold">User</th>
+                                <th className="py-3 px-3 text-left font-semibold">Referral / DOB</th>
+                                <th className="py-3 px-3 text-left font-semibold">Last Log</th>
+                                <th className="py-3 px-3 text-left font-semibold">Role</th>
+                                <th className="py-3 px-3 text-left font-semibold">Status</th>
+                                <th className="py-3 px-3 text-right font-semibold">Balance</th>
+                                <th className="py-3 px-4 text-right font-semibold">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {filteredUsers.map((u) => (
+                                <tr
+                                  key={u.id}
+                                  onClick={() => onOpenUserDetails?.(u.id)}
+                                  className="hover:bg-slate-50/90 transition-colors cursor-pointer"
+                                >
+                                  <td className="py-3 px-4">
+                                    <div className="flex items-center gap-2.5">
+                                      <UserAvatar
+                                        src={u.avatarUrl}
+                                        name={u.fullName || u.username}
+                                        size="sm"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="font-semibold text-slate-900 truncate">
+                                          {u.fullName}
+                                        </div>
+                                        <div className="text-xs text-slate-500 font-mono truncate">
+                                          @{u.username} · {u.email}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-3 text-xs font-mono">
+                                    <div className="font-bold text-slate-800">
+                                      {u.referralCode || "—"}
+                                    </div>
+                                    <div className="text-slate-500">
+                                      DOB: {u.dateOfBirth || "—"}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-3 text-xs font-mono text-slate-600">
+                                    <div className="tabular-nums">
+                                      {u.lastLoginAt
+                                        ? new Date(u.lastLoginAt).toLocaleDateString()
+                                        : new Date(u.createdAt).toLocaleDateString()}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">
+                                      IP: {u.lastLoginIp || u.registeredIp || "—"}
+                                    </div>
+                                  </td>
+                                  <td
+                                    className="py-3 px-3"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <select
+                                      disabled={
+                                        currentUser.role !== "admin" ||
+                                        u.id === currentUser.id ||
+                                        u.role === "agent" ||
+                                        u.role === "sub_agent"
+                                      }
+                                      value={u.role}
+                                      onChange={async (e) => {
+                                        try {
+                                          await apiRequest(`/api/admin/users/${u.id}`, {
+                                            method: "PATCH",
+                                            body: { role: e.target.value as UserRole },
+                                          });
+                                          showToast("User role updated.", "success");
+                                          await loadAdmin();
+                                        } catch (err: unknown) {
+                                          showToast(
+                                            err instanceof Error ? err.message : "Failed.",
+                                            "error"
+                                          );
                                         }
-                                        className="px-2.5 py-1 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-lg cursor-pointer"
-                                      >
-                                        {u.status === "active" ? "Block" : "Activate"}
-                                      </button>
+                                      }}
+                                      className="rounded-md border border-slate-300 px-2 py-1 text-xs bg-white disabled:opacity-60"
+                                    >
+                                      <option value="user">user</option>
+                                      <option value="moderator">moderator</option>
+                                      <option value="admin">admin</option>
+                                      {(u.role === "agent" || u.role === "sub_agent") && (
+                                        <option value={u.role}>{u.role}</option>
+                                      )}
+                                    </select>
+                                  </td>
+                                  <td className="py-3 px-3 text-xs font-semibold uppercase">
+                                    <span
+                                      className={
+                                        u.status === "active"
+                                          ? "text-emerald-700"
+                                          : "text-rose-700"
+                                      }
+                                    >
+                                      {u.status}
+                                    </span>
+                                  </td>
+                                  <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 tabular-nums">
+                                    {formatTaka(u.balance, sym)}
+                                  </td>
+                                  <td
+                                    className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenUserDetails?.(u.id)}
+                                      className="px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg cursor-pointer"
+                                    >
+                                      Details
+                                    </button>
+                                    {currentUser.role === "admin" && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setAdjustUser(u);
+                                            setAdjustAmount("");
+                                            setAdjustReason("");
+                                          }}
+                                          className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+                                        >
+                                          Adjust
+                                        </button>
+                                        {u.id !== currentUser.id && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              openConfirm({
+                                                title:
+                                                  u.status === "active"
+                                                    ? "Block User"
+                                                    : "Unblock User",
+                                                message: `${
+                                                  u.status === "active" ? "Suspend" : "Restore"
+                                                } access for @${u.username}?`,
+                                                tone:
+                                                  u.status === "active" ? "danger" : "primary",
+                                                confirmLabel:
+                                                  u.status === "active" ? "Block" : "Activate",
+                                                action: async () => {
+                                                  await apiRequest(`/api/admin/users/${u.id}`, {
+                                                    method: "PATCH",
+                                                    body: {
+                                                      status:
+                                                        u.status === "active"
+                                                          ? "blocked"
+                                                          : "active",
+                                                    },
+                                                  });
+                                                  showToast("User status updated.", "success");
+                                                },
+                                              })
+                                            }
+                                            className="px-2.5 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-lg cursor-pointer"
+                                          >
+                                            {u.status === "active" ? "Block" : "Activate"}
+                                          </button>
+                                        )}
+                                      </>
                                     )}
-                                  </>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1892,6 +2298,7 @@ export function AdminDashboard({
                   <AdminReferralsWorkspace
                     currencySymbol={data.settings.currencySymbol || "৳"}
                     onConfigUpdated={onRefreshPublic}
+                    onOpenUserDetails={onOpenReferralUserDetails}
                   />
                 )}
 
@@ -2065,6 +2472,30 @@ export function AdminDashboard({
                   />
                 )}
 
+                {tab === "notifications" && settingsDraft && (
+                  <AdminNotificationsWorkspace
+                    data={data}
+                    siteName={data?.settings.siteName || siteName}
+                    settingsDraft={settingsDraft}
+                    setSettingsDraft={setSettingsDraft}
+                    onSave={handleSaveSettings}
+                    onSaved={loadAdmin}
+                    onRefreshPublic={onRefreshPublic}
+                    saving={settingsSaving}
+                    currencySymbol={sym}
+                  />
+                )}
+
+                {tab === "seo" && (
+                  <AdminSeoWorkspace
+                    canEdit={currentUser.role === "admin"}
+                    onSaved={async () => {
+                      await loadAdmin();
+                      onRefreshPublic();
+                    }}
+                  />
+                )}
+
                 {tab === "settings" && settingsDraft && (
                   <div className="space-y-5">
                     <form
@@ -2217,6 +2648,183 @@ export function AdminDashboard({
                       </div>
                     </form>
 
+                    {/* Referral Commission & Deposit-Gate Policy */}
+                    {referralConfigDraft && (
+                      <form
+                        onSubmit={handleSaveReferralPolicy}
+                        className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-5"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div>
+                            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                              <Gift className="w-5 h-5 text-amber-600" />
+                              Referral Commission Policy
+                            </h2>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Control whether referred users must deposit before referral commissions are unlocked and credited.
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold shrink-0 ${
+                              referralConfigDraft.requireDepositForCommission
+                                ? "bg-amber-50 border-amber-200 text-amber-800"
+                                : "bg-sky-50 border-sky-200 text-sky-800"
+                            }`}
+                          >
+                            {referralConfigDraft.requireDepositForCommission
+                              ? "Deposit Required Before Commission"
+                              : "Instant Signup Bonus Active"}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <label className="min-h-[54px] rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 flex items-start gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={referralConfigDraft.enabled}
+                              onChange={(e) =>
+                                setReferralConfigDraft({
+                                  ...referralConfigDraft,
+                                  enabled: e.target.checked,
+                                })
+                              }
+                              className="mt-0.5 h-4 w-4 accent-[#0D1A36] cursor-pointer shrink-0"
+                            />
+                            <div>
+                              <div className="text-sm font-semibold text-slate-900">
+                                Enable Referral Program
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                Allow users to invite friends and earn referral bonuses &amp; commissions.
+                              </p>
+                            </div>
+                          </label>
+
+                          <label
+                            className={`min-h-[54px] rounded-xl border px-3.5 py-3 flex items-start gap-3 cursor-pointer transition-colors ${
+                              referralConfigDraft.requireDepositForCommission
+                                ? "border-amber-300 bg-amber-50/70"
+                                : "border-slate-200 bg-slate-50/70"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={referralConfigDraft.requireDepositForCommission}
+                              onChange={(e) =>
+                                setReferralConfigDraft({
+                                  ...referralConfigDraft,
+                                  requireDepositForCommission: e.target.checked,
+                                })
+                              }
+                              className="mt-0.5 h-4 w-4 accent-[#0D1A36] cursor-pointer shrink-0"
+                            />
+                            <div>
+                              <div className="text-sm font-semibold text-slate-900">
+                                Require Deposit Before Commission
+                              </div>
+                              <p className="text-[11px] text-slate-600 mt-0.5">
+                                When enabled, referrers earn 0 commission if the referred user does not deposit.
+                              </p>
+                            </div>
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Min Qualifying Deposit ({sym})
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="10"
+                              value={referralConfigDraft.minDepositForCommission}
+                              onChange={(e) =>
+                                setReferralConfigDraft({
+                                  ...referralConfigDraft,
+                                  minDepositForCommission: Number(e.target.value) || 0,
+                                })
+                              }
+                              className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Referrer Bonus ({sym})
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="1"
+                              value={referralConfigDraft.signupBonusForReferrer}
+                              onChange={(e) =>
+                                setReferralConfigDraft({
+                                  ...referralConfigDraft,
+                                  signupBonusForReferrer: Number(e.target.value) || 0,
+                                })
+                              }
+                              className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Deposit Commission (%)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={50}
+                              step="0.5"
+                              value={referralConfigDraft.depositCommissionPercent}
+                              onChange={(e) =>
+                                setReferralConfigDraft({
+                                  ...referralConfigDraft,
+                                  depositCommissionPercent: Number(e.target.value) || 0,
+                                })
+                              }
+                              className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Ticket Commission (%)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={50}
+                              step="0.5"
+                              value={referralConfigDraft.ticketCommissionPercent}
+                              onChange={(e) =>
+                                setReferralConfigDraft({
+                                  ...referralConfigDraft,
+                                  ticketCommissionPercent: Number(e.target.value) || 0,
+                                })
+                              }
+                              className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => selectTab("referrals")}
+                            className="text-xs font-semibold text-amber-700 hover:underline text-left cursor-pointer"
+                          >
+                            Open Full Referrals &amp; Commission Control Center →
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={referralConfigSaving}
+                            className="w-full sm:w-auto min-h-[44px] rounded-xl bg-[#0D1A36] hover:bg-slate-900 px-6 py-2.5 text-sm font-bold text-amber-300 cursor-pointer disabled:opacity-60"
+                          >
+                            {referralConfigSaving ? "Saving..." : "Save Referral Policy"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
                     {/* MySQL Schema Blueprint Viewer */}
                     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2280,6 +2888,16 @@ export function AdminDashboard({
                     currencySymbol={sym}
                     onChanged={async () => {
                       await loadAdmin();
+                      onRefreshPublic();
+                    }}
+                  />
+                )}
+
+                {tab === "blog" && (
+                  <AdminBlogWorkspace
+                    defaultAuthor={currentUser.fullName || currentUser.username}
+                    onChanged={() => {
+                      void loadAdmin(true);
                       onRefreshPublic();
                     }}
                   />
@@ -2627,16 +3245,17 @@ export function AdminDashboard({
         >
           <form
             onSubmit={handleAdjustBalanceSubmit}
-            className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 shadow-xl space-y-4"
+            className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 shadow-xl space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 truncate">
                 Adjust Wallet Balance (@{adjustUser.username})
               </h3>
               <button
                 type="button"
                 onClick={() => setAdjustUser(null)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Close modal"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2657,7 +3276,7 @@ export function AdminDashboard({
                 value={adjustAmount}
                 onChange={(e) => setAdjustAmount(e.target.value)}
                 placeholder="e.g. 250 or -100"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono focus:outline-none focus:border-amber-500"
               />
             </div>
             <div>
@@ -2668,21 +3287,21 @@ export function AdminDashboard({
                 value={adjustReason}
                 onChange={(e) => setAdjustReason(e.target.value)}
                 placeholder="Manual bonus or discrepancy correction"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:border-amber-500"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setAdjustUser(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={adjustSaving}
-                className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg cursor-pointer disabled:opacity-60"
+                className="min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl cursor-pointer disabled:opacity-60"
               >
                 {adjustSaving ? "Applying..." : "Apply Adjustment"}
               </button>

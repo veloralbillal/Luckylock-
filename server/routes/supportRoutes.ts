@@ -10,6 +10,11 @@ import {
   syncRepresentativeSocketChatAccess,
 } from "../realtime/supportHub";
 import {
+  dispatchMessagePushToAdmins,
+  dispatchMessagePushToRepresentative,
+  dispatchMessagePushToSupportCustomer,
+} from "../services/messagePushService";
+import {
   createRateLimiter,
   generateId,
   getClientIp,
@@ -19,6 +24,14 @@ import {
   verifyPassword,
   verifySessionToken,
 } from "../security";
+import {
+  checkLoginLockout,
+  clearFailedLogins,
+  DEFAULT_SECURITY_POLICY,
+  normalizeClientIp,
+  pushSecurityEvent,
+  recordFailedLogin,
+} from "../services/securityRoomService";
 import {
   SUPPORT_ATTACHMENTS_DIR,
   assignChatToRepresentativeAtomic,
@@ -229,9 +242,11 @@ function broadcastQueueRefresh(db: LotteryDatabase) {
 export function createSupportRouter(): express.Router {
   const router = express.Router();
 
-  const chatStartLimiter = createRateLimiter("support_start", 15, 60_000);
+  const chatStartLimiter = createRateLimiter("support_start", 10, 60_000);
   const msgLimiter = createRateLimiter("support_msg", 45, 60_000);
-  const repLoginLimiter = createRateLimiter("support_rep_login", 12, 60_000);
+  const repLoginLimiter = createRateLimiter("support_rep_login", 8, 5 * 60_000, {
+    message: "Too many support login attempts. Please wait before trying again.",
+  });
 
   // =========================================================================
   // 1. PUBLIC & CUSTOMER LIVE SUPPORT ENDPOINTS
@@ -424,9 +439,28 @@ export function createSupportRouter(): express.Router {
             chat: result.chat,
             assignedByType: "auto",
           }, { representativeId: result.assignedRepId });
+          dispatchMessagePushToRepresentative({
+            representativeId: result.assignedRepId,
+            chatId: result.chat.id,
+            ticketCode: result.chat.ticketCode,
+            title: `New Support Chat · ${result.chat.customerName}`,
+            message:
+              result.chat.lastMessagePreview ||
+              `Ticket ${result.chat.ticketCode} started and assigned to you.`,
+            msgId: `start_${result.chat.id}`,
+          });
         } else {
           emitSupportToAdmins("support:chat_created", { chat: result.chat });
         }
+        dispatchMessagePushToAdmins({
+          senderId: result.rawChat.customerUserId || null,
+          title: `Live Support · ${result.chat.customerName} (${result.chat.ticketCode})`,
+          message: result.chat.lastMessagePreview || "Customer started a live support conversation.",
+          tag: `adm_sup_start_${result.chat.id}`,
+          url: "/admin",
+          category: "support_message",
+          senderName: result.chat.customerName,
+        });
         broadcastQueueRefresh(result.dbSnapshot);
       }
 
@@ -577,6 +611,9 @@ export function createSupportRouter(): express.Router {
           message: serializeMessageWithAttachments(support, msg),
           chat: serializeChatSummary(support, chat),
           representativeId: chat.representativeId,
+          customerUserId: chat.customerUserId,
+          customerName: chat.customerName,
+          ticketCode: chat.ticketCode,
         };
       });
 
@@ -586,6 +623,27 @@ export function createSupportRouter(): express.Router {
         { chatId, message: result.message, chat: result.chat },
         { representativeId: result.representativeId }
       );
+
+      if (result.representativeId) {
+        dispatchMessagePushToRepresentative({
+          representativeId: result.representativeId,
+          chatId,
+          ticketCode: result.ticketCode,
+          title: `Customer Message · ${result.customerName}`,
+          message: result.message.body,
+          msgId: result.message.id,
+        });
+      }
+
+      dispatchMessagePushToAdmins({
+        senderId: result.customerUserId || null,
+        title: `Support Msg · ${result.customerName} (${result.ticketCode})`,
+        message: result.message.body,
+        tag: `adm_sup_${result.message.id}`,
+        url: "/admin",
+        category: "support_message",
+        senderName: result.customerName,
+      });
 
       res.status(201).json({
         success: true,
@@ -900,6 +958,7 @@ export function createSupportRouter(): express.Router {
 
   router.post("/support/rep/login", repLoginLimiter, async (req, res) => {
     try {
+      const ip = normalizeClientIp(getClientIp(req));
       const identifier = sanitizeText(req.body?.identifier || "", 120).toLowerCase();
       const password = typeof req.body?.password === "string" ? req.body.password : "";
 
@@ -908,16 +967,58 @@ export function createSupportRouter(): express.Router {
         return;
       }
 
+      const repAccountKey = `rep:${identifier}`;
+      const lockout = checkLoginLockout(ip, repAccountKey);
+      if (lockout.locked) {
+        res.status(429).json({
+          success: false,
+          message:
+            lockout.scope === "account"
+              ? `This representative account is temporarily locked due to repeated failed attempts. Try again in ${lockout.retryMinutes} minute(s).`
+              : `Too many failed representative login attempts from this network. Try again in ${lockout.retryMinutes} minute(s).`,
+        });
+        return;
+      }
+
+      const snapshot = getDbSnapshot();
+      const policy = snapshot.security?.policy || DEFAULT_SECURITY_POLICY;
+      const supportSnap = ensureLiveSupportState(snapshot);
+      const repCandidate = supportSnap.representatives.find(
+        (r) => r.username.toLowerCase() === identifier || r.email.toLowerCase() === identifier
+      );
+
+      if (!repCandidate || !verifyPassword(password, repCandidate.passwordHash)) {
+        const fail = recordFailedLogin(ip, policy, repAccountKey);
+        if (fail.triggeredLockout) {
+          await withTransaction((d) => {
+            pushSecurityEvent(d, {
+              type: "BRUTE_FORCE_LOCKOUT",
+              severity: "critical",
+              ip,
+              username: identifier,
+              message: `Brute-force protection locked support login (${fail.scope}) for "${identifier}" after ${fail.attempts} failed attempts (${fail.lockoutMinutes}m).`,
+            });
+          });
+        }
+        res.status(401).json({ success: false, message: "Invalid representative credentials." });
+        return;
+      }
+
+      if (repCandidate.accountStatus !== "active") {
+        res.status(403).json({
+          success: false,
+          message: "Your representative account has been suspended by an administrator.",
+        });
+        return;
+      }
+
+      clearFailedLogins(ip, repAccountKey);
+
       const result = await withTransaction((db) => {
         const support = ensureLiveSupportState(db);
-        const rep = support.representatives.find(
-          (r) => r.username.toLowerCase() === identifier || r.email.toLowerCase() === identifier
-        );
-        if (!rep || !verifyPassword(password, rep.passwordHash)) {
+        const rep = support.representatives.find((r) => r.id === repCandidate.id);
+        if (!rep) {
           throw new Error("Invalid representative credentials.");
-        }
-        if (rep.accountStatus !== "active") {
-          throw new Error("Your representative account has been suspended by an administrator.");
         }
 
         const now = new Date().toISOString();
@@ -936,7 +1037,7 @@ export function createSupportRouter(): express.Router {
           "support_representative",
           rep.id,
           { status: rep.status, activeCount },
-          getClientIp(req)
+          ip
         );
 
         return {
@@ -1237,6 +1338,10 @@ export function createSupportRouter(): express.Router {
           return {
             message: serializeMessageWithAttachments(support, msg),
             chat: serializeChatSummary(support, chat),
+            customerUserId: chat.customerUserId,
+            customerName: chat.customerName,
+            repName: rep.name,
+            ticketCode: chat.ticketCode,
           };
         });
 
@@ -1246,6 +1351,23 @@ export function createSupportRouter(): express.Router {
           { chatId, message: result.message, chat: result.chat },
           { representativeId: repId }
         );
+
+        dispatchMessagePushToSupportCustomer({
+          chatId,
+          customerUserId: result.customerUserId,
+          title: `Support Reply · ${result.repName}`,
+          message: result.message.body,
+          msgId: result.message.id,
+        });
+
+        dispatchMessagePushToAdmins({
+          title: `Rep ${result.repName} → ${result.customerName} (${result.ticketCode})`,
+          message: result.message.body,
+          tag: `adm_rep_sup_${result.message.id}`,
+          url: "/admin",
+          category: "support_message",
+          senderName: result.repName,
+        });
 
         res.status(201).json({
           success: true,

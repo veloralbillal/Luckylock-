@@ -86,6 +86,33 @@ export function emitSupportToRepresentative(representativeId: string, event: str
   }
 }
 
+export function emitSupportToExactRepresentative(representativeId: string, event: string, payload: unknown) {
+  for (const ws of supportSockets) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    if (ws.actorType === "representative" && ws.actorId === representativeId) {
+      sendJson(ws, event, payload);
+    }
+  }
+}
+
+export function emitSupportToAllRepresentatives(event: string, payload: unknown) {
+  for (const ws of supportSockets) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    if (ws.actorType === "representative") {
+      sendJson(ws, event, payload);
+    }
+  }
+}
+
+export function emitSupportToCustomer(chatId: string, event: string, payload: unknown) {
+  for (const ws of supportSockets) {
+    if (ws.readyState !== WebSocket.OPEN) continue;
+    if (ws.actorType === "customer" && ws.authorizedChatIds?.has(chatId)) {
+      sendJson(ws, event, payload);
+    }
+  }
+}
+
 export function emitSupportToStaff(event: string, payload: unknown) {
   for (const ws of supportSockets) {
     if (ws.readyState !== WebSocket.OPEN) continue;

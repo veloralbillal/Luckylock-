@@ -23,9 +23,15 @@ self.addEventListener("message", (event) => {
 
   const title = typeof data.title === "string" && data.title.trim()
     ? data.title.trim()
-    : "Lottery Ending in 1 Minute!";
+    : "New Alert";
+  const actionLabel =
+    typeof data.actionTitle === "string" && data.actionTitle.trim()
+      ? data.actionTitle.trim()
+      : data.lotterySlug
+      ? "Open Lottery"
+      : "Open";
   const options = {
-    body: typeof data.body === "string" ? data.body : "Last 1 minute left before the draw closes.",
+    body: typeof data.body === "string" ? data.body : "Tap to view details.",
     icon: data.icon || "/pwa-192x192.png",
     badge: data.badge || "/pwa-192x192.png",
     tag: data.tag || "lottery-1min-alert",
@@ -38,7 +44,7 @@ self.addEventListener("message", (event) => {
       lotterySlug: data.lotterySlug || null,
     },
     actions: [
-      { action: "open_draw", title: "Open Lottery" },
+      { action: "open_draw", title: actionLabel },
       { action: "dismiss", title: "Dismiss" },
     ],
   };

@@ -158,34 +158,145 @@ export function sanitizeText(input: unknown, maxLength = 500): string {
   return input.replace(/[<>]/g, "").trim().slice(0, maxLength);
 }
 
-export function getClientIp(req: Request): string {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.length > 0) {
-    return forwarded.split(",")[0].trim();
+export function normalizeIpAddress(rawIp: string | undefined | null): string {
+  const candidates = String(rawIp || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s.toLowerCase() !== "unknown");
+  let cleaned = candidates[0] || "";
+  if (!cleaned) return "127.0.0.1";
+  // Strip IPv6 bracket notation [2001:db8::1]:port
+  const bracketMatch = cleaned.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracketMatch) {
+    cleaned = bracketMatch[1];
+  } else {
+    // Strip IPv4:port suffix e.g. 103.10.20.30:51234
+    const ipv4PortMatch = cleaned.match(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/);
+    if (ipv4PortMatch) {
+      cleaned = ipv4PortMatch[1];
+    }
   }
-  return req.ip || req.socket.remoteAddress || "127.0.0.1";
+  cleaned = cleaned.replace(/^::ffff:/i, "");
+  if (!cleaned || cleaned === "::1") return "127.0.0.1";
+  return cleaned.slice(0, 64);
 }
 
-// In-memory sliding-window rate limiter
-const rateStore = new Map<string, number[]>();
+export function getClientIp(req: Request): string {
+  const pickHeader = (name: string): string => {
+    const val = req.headers[name];
+    if (Array.isArray(val)) return val.join(",");
+    return typeof val === "string" ? val : "";
+  };
+  const headerRaw =
+    pickHeader("cf-connecting-ip") ||
+    pickHeader("true-client-ip") ||
+    pickHeader("x-real-ip") ||
+    pickHeader("x-client-ip") ||
+    pickHeader("x-forwarded-for");
+  if (headerRaw.trim().length > 0) {
+    return normalizeIpAddress(headerRaw);
+  }
+  return normalizeIpAddress(req.ip || req.socket.remoteAddress || "127.0.0.1");
+}
 
-export function createRateLimiter(bucket: string, maxRequests: number, windowMs: number) {
+// In-memory sliding-window rate limiter with bounded memory pruning & standard headers
+interface RateBucketEntry {
+  timestamps: number[];
+  windowMs: number;
+  lastAccess: number;
+}
+
+const rateStore = new Map<string, RateBucketEntry>();
+const MAX_RATE_STORE_KEYS = 15_000;
+let rateCheckCount = 0;
+
+function pruneRateStore(now: number): void {
+  for (const [key, entry] of rateStore.entries()) {
+    const active = entry.timestamps.filter((ts) => now - ts < entry.windowMs);
+    if (active.length === 0 && now - entry.lastAccess > entry.windowMs) {
+      rateStore.delete(key);
+    } else if (active.length !== entry.timestamps.length) {
+      entry.timestamps = active;
+    }
+  }
+  if (rateStore.size > MAX_RATE_STORE_KEYS) {
+    const overflow = rateStore.size - MAX_RATE_STORE_KEYS;
+    let removed = 0;
+    for (const key of rateStore.keys()) {
+      rateStore.delete(key);
+      removed += 1;
+      if (removed >= overflow) break;
+    }
+  }
+}
+
+export interface RateLimiterOptions {
+  keyFn?: (req: Request) => string;
+  skip?: (req: Request) => boolean;
+  message?: string;
+}
+
+export function createRateLimiter(
+  bucket: string,
+  maxRequests: number,
+  windowMs: number,
+  options?: RateLimiterOptions
+) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const ip = getClientIp(req);
-    const key = `${bucket}:${ip}`;
+    if (options?.skip?.(req)) {
+      next();
+      return;
+    }
+
     const now = Date.now();
-    const history = (rateStore.get(key) || []).filter((ts) => now - ts < windowMs);
+    rateCheckCount += 1;
+    if (rateCheckCount % 250 === 0 || rateStore.size > MAX_RATE_STORE_KEYS) {
+      pruneRateStore(now);
+    }
+
+    const identity = options?.keyFn ? options.keyFn(req) : getClientIp(req);
+    const key = `${bucket}:${identity}`;
+    const existing = rateStore.get(key);
+    const history = (existing?.timestamps || []).filter((ts) => now - ts < windowMs);
+
+    const oldestTs = history.length > 0 ? history[0] : now;
+    const resetEpochSeconds = Math.ceil((oldestTs + windowMs) / 1000);
+    res.setHeader("X-RateLimit-Limit", String(maxRequests));
+    res.setHeader("X-RateLimit-Reset", String(resetEpochSeconds));
+
     if (history.length >= maxRequests) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldestTs + windowMs - now) / 1000));
+      res.setHeader("X-RateLimit-Remaining", "0");
+      res.setHeader("Retry-After", String(retryAfterSeconds));
       res.status(429).json({
         success: false,
-        message: "Too many requests. Please wait a moment before trying again.",
+        retryAfterSeconds,
+        message:
+          options?.message ||
+          `Too many requests. Please wait ${retryAfterSeconds} second(s) before trying again.`,
       });
       return;
     }
+
     history.push(now);
-    rateStore.set(key, history);
+    rateStore.set(key, { timestamps: history, windowMs, lastAccess: now });
+    res.setHeader("X-RateLimit-Remaining", String(Math.max(0, maxRequests - history.length)));
     next();
   };
+}
+
+export function getActiveRateBucketStats(): { activeKeys: number; buckets: Record<string, number> } {
+  const now = Date.now();
+  const buckets: Record<string, number> = {};
+  let activeKeys = 0;
+  for (const [key, entry] of rateStore.entries()) {
+    const valid = entry.timestamps.filter((ts) => now - ts < entry.windowMs);
+    if (valid.length === 0) continue;
+    activeKeys += 1;
+    const bucketName = key.split(":")[0] || "unknown";
+    buckets[bucketName] = (buckets[bucketName] || 0) + 1;
+  }
+  return { activeKeys, buckets };
 }
 
 // CSRF Token store (per-session or client token)

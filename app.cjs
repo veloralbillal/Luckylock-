@@ -9,7 +9,7 @@ const path = require("path");
 
 // Always anchor working directory to this project root (critical for cPanel Passenger)
 process.chdir(__dirname);
-process.env.NODE_ENV = process.env.NODE_ENV || "production";
+process.env.NODE_ENV = "production";
 
 const distServer = path.resolve(__dirname, "dist", "server.cjs");
 const prebuiltServer = path.resolve(__dirname, "prebuilt", "server.cjs");

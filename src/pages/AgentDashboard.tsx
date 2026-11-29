@@ -1,6 +1,5 @@
 import {
   ArrowDownLeft,
-  ArrowLeft,
   ArrowUpRight,
   Ban,
   BarChart3,
@@ -8,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Crown,
   Download,
   ExternalLink,
   History,
@@ -38,6 +38,14 @@ import {
   XCircle,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import deskSettingsHeroImg from "../assets/images/desk_settings_hero_shield_1795856721971.jpg";
+import subAgentHeroImg from "../assets/images/subagent_network_hero_emblem_1795856212765.jpg";
+import { AgentCashInTab } from "../components/agent/AgentCashInTab";
+import { AgentCashOutTab } from "../components/agent/AgentCashOutTab";
+import { AgentDeskOverview } from "../components/agent/AgentDeskOverview";
+import { AgentDirectTransferTab } from "../components/agent/AgentDirectTransferTab";
+import { AgentHistoryTab } from "../components/agent/AgentHistoryTab";
+import { AgentInboxTab } from "../components/agent/AgentInboxTab";
 import { AgentShopPanelWorkspace } from "../components/agent/AgentShopPanelWorkspace";
 import { ShopCouponsWorkspace } from "../components/shop/ShopCouponsWorkspace";
 import { formatTaka } from "../components/LotteryVisuals";
@@ -235,7 +243,6 @@ export function AgentDashboard({
   const [transferAmount, setTransferAmount] = useState("");
   const [transferGateway, setTransferGateway] = useState("bKash");
   const [transferNote, setTransferNote] = useState("");
-  const [transferPin, setTransferPin] = useState("");
   const [transferBusy, setTransferBusy] = useState(false);
 
   // Unified History Tab state
@@ -251,6 +258,9 @@ export function AgentDashboard({
 
   // Sub-Agent Management & Creation Modal state
   const [subQuery, setSubQuery] = useState("");
+  const [subStatusFilter, setSubStatusFilter] = useState<
+    "all" | "online" | "offline" | "suspended"
+  >("all");
   const [subModalOpen, setSubModalOpen] = useState(false);
   const [subFullName, setSubFullName] = useState("");
   const [subUsername, setSubUsername] = useState("");
@@ -509,20 +519,25 @@ export function AgentDashboard({
     );
   }, [data?.inboxThreads, selectedThreadKey]);
 
-  // Sub-Agents search & metrics
+  // Sub-Agents search, status filter & metrics
   const filteredSubAgents = useMemo(() => {
     const list = data?.subAgents || [];
     const q = subQuery.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
-      (s) =>
+    return list.filter((s) => {
+      const isSusp = s.status === "suspended";
+      if (subStatusFilter === "online" && (isSusp || !s.isOnline)) return false;
+      if (subStatusFilter === "offline" && (isSusp || s.isOnline)) return false;
+      if (subStatusFilter === "suspended" && !isSusp) return false;
+      if (!q) return true;
+      return (
         s.fullName.toLowerCase().includes(q) ||
         s.username.toLowerCase().includes(q) ||
         s.district.toLowerCase().includes(q) ||
         s.phone.toLowerCase().includes(q) ||
         (s.loginEmail || "").toLowerCase().includes(q)
-    );
-  }, [data?.subAgents, subQuery]);
+      );
+    });
+  }, [data?.subAgents, subQuery, subStatusFilter]);
 
   const subAgentStats = useMemo(() => {
     const list = data?.subAgents || [];
@@ -1050,17 +1065,21 @@ export function AgentDashboard({
     otpDigitsCount === 6 &&
     !executingOtpCashOut;
 
+  const siteWords = siteName.trim().split(/\s+/);
+  const siteFirstWord = siteWords[0] || "Lottery";
+  const siteRestWords = siteWords.slice(1).join(" ");
+
   const renderSidebar = (isMobile: boolean) => (
-    <div className="flex flex-col h-full bg-[#071A17] text-slate-100">
+    <div className="flex flex-col h-full bg-[#050C26] text-slate-100">
       {/* Brand Header */}
-      <div className="h-16 px-5 flex items-center justify-between gap-3 border-b border-white/10 shrink-0">
+      <div className="h-16 px-5 flex items-center justify-between gap-3 border-b border-blue-400/20 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-emerald-400 text-slate-950 flex items-center justify-center shrink-0">
-            <UserCheck className="w-4 h-4" />
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-yellow-300 to-amber-500 text-[#071128] flex items-center justify-center shrink-0 shadow-[0_0_12px_rgba(250,204,21,0.35)]">
+            <Crown className="w-4 h-4 stroke-[2.3]" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-white tracking-tight truncate">{siteName}</p>
-            <p className="text-[11px] text-emerald-300/80">
+            <p className="text-sm font-extrabold text-white tracking-tight truncate">{siteName}</p>
+            <p className="text-[11px] text-amber-300/85 font-medium">
               {isMasterAgent ? "Master Agent Portal" : "Sub-Agent Portal"}
             </p>
           </div>
@@ -1070,7 +1089,7 @@ export function AgentDashboard({
             type="button"
             onClick={() => setMobileNavOpen(false)}
             aria-label="Close agent menu"
-            className="w-9 h-9 rounded-lg border border-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-lg border border-blue-400/25 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1078,12 +1097,12 @@ export function AgentDashboard({
       </div>
 
       {/* Agent Float Summary Strip */}
-      <div className="px-4 py-3.5 border-b border-white/10 bg-[#051311]">
+      <div className="px-4 py-3.5 border-b border-blue-400/20 bg-[#04091E]">
         <p className="text-[11px] text-slate-400">Available Float Balance</p>
-        <p className="mt-0.5 font-mono text-lg font-bold text-emerald-300 tabular-nums">
+        <p className="mt-0.5 font-mono text-lg font-extrabold text-[#FACC15] tabular-nums">
           {formatTaka(stats?.floatBalance ?? currentUser.balance, sym)}
         </p>
-        <p className="mt-1 text-[11px] text-slate-400 truncate">
+        <p className="mt-1 text-[11px] text-sky-200/75 truncate">
           {agent?.district || "District"} · Commission {stats?.commissionRate ?? 4.5}%
         </p>
       </div>
@@ -1100,16 +1119,16 @@ export function AgentDashboard({
                 key={item.id}
                 type="button"
                 onClick={() => selectTab(item.id)}
-                className={`w-full min-h-[42px] flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`w-full min-h-[42px] flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? "bg-emerald-500/20 text-white font-semibold border border-emerald-400/25"
+                    ? "bg-gradient-to-r from-amber-400/20 to-indigo-500/20 text-white font-bold border border-amber-400/45 shadow-[0_0_12px_rgba(250,204,21,0.12)]"
                     : "text-slate-300 hover:bg-white/5 hover:text-white border border-transparent"
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      active ? "text-emerald-300" : "text-slate-400"
+                      active ? "text-[#FACC15]" : "text-slate-400"
                     }`}
                   />
                   <span className="truncate">{item.label}</span>
@@ -1117,7 +1136,7 @@ export function AgentDashboard({
                 {typeof item.badge === "number" && item.badge > 0 && (
                   <span
                     className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
-                      active ? "text-emerald-300" : "text-amber-300"
+                      active ? "text-[#FACC15]" : "text-amber-300"
                     }`}
                   >
                     {item.badge}
@@ -1129,7 +1148,7 @@ export function AgentDashboard({
       </nav>
 
       {/* Bottom Profile & Exit Actions */}
-      <div className="p-4 border-t border-white/10 space-y-3 shrink-0 bg-[#051311]">
+      <div className="p-4 border-t border-blue-400/20 space-y-3 shrink-0 bg-[#04091E]">
         <div className="flex items-center gap-2.5 min-w-0">
           <UserAvatar
             src={previewObjectUrl || profileAvatarUrl || agent?.avatarUrl || currentUser.avatarUrl}
@@ -1210,47 +1229,53 @@ export function AgentDashboard({
 
       {/* Main Agent Workspace */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* Top Sticky Header */}
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Top Sticky Royal Header */}
+        <header className="sticky top-0 z-30 h-16 bg-gradient-to-r from-[#050B27]/95 via-[#0A1647]/95 to-[#050B27]/95 backdrop-blur-md border-b border-blue-400/25 text-white px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shadow-[0_6px_24px_rgba(4,8,30,0.45)]">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open agent menu"
-              className="lg:hidden w-10 h-10 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer"
+              className="lg:hidden w-10 h-10 rounded-xl border border-blue-400/35 bg-[#0E1E59]/85 hover:border-amber-400/60 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
               <Menu className="w-5 h-5" />
             </button>
+            <Crown className="w-5 h-5 sm:w-6 sm:h-6 text-[#FACC15] shrink-0 drop-shadow-[0_0_8px_rgba(250,204,21,0.45)]" />
             <div className="min-w-0">
-              <p className="text-[11px] text-slate-500 truncate">
-                Agent Desk / {activeNavMeta.label}
+              <p className="text-base sm:text-lg font-extrabold leading-tight tracking-tight truncate">
+                <span className="text-white">{siteFirstWord}</span>
+                {siteRestWords && (
+                  <span className="text-[#FACC15]"> {siteRestWords}</span>
+                )}
               </p>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">
-                {activeNavMeta.label}
-              </h1>
+              <p className="text-[11px] text-sky-200/80 truncate">
+                Agent Console · {activeNavMeta.label}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void handleToggleOnline()}
               disabled={togglingOnline || !agent}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs font-bold rounded-xl border whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
                 agent?.isOnline
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                  : "border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                  : "border-blue-400/30 bg-[#0D1B4D]/85 text-slate-200 hover:border-blue-400/55"
               }`}
             >
               <Power className="w-3.5 h-3.5" />
-              <span>{agent?.isOnline ? "Desk Online" : "Desk Offline"}</span>
+              <span className="hidden xs:inline">{agent?.isOnline ? "Online" : "Offline"}</span>
+              <span className="hidden md:inline">{agent?.isOnline ? "· Desk" : "· Desk"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => void loadAgentPortal(false)}
               disabled={refreshing}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              aria-label="Refresh agent portal"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-white bg-[#0D1B4D]/85 border border-blue-400/30 hover:border-amber-400/55 rounded-xl whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">Refresh</span>
@@ -1259,9 +1284,10 @@ export function AgentDashboard({
             <button
               type="button"
               onClick={() => selectTab("cash-out")}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#071A17] hover:bg-emerald-700 rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              aria-label="Open OTP Cash-Out"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-extrabold text-[#071128] bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-400 hover:from-yellow-200 hover:to-amber-300 rounded-xl whitespace-nowrap shrink-0 cursor-pointer shadow-[0_4px_14px_rgba(251,191,36,0.28)] transition-all"
             >
-              <KeyRound className="w-3.5 h-3.5 text-emerald-300" />
+              <KeyRound className="w-3.5 h-3.5 stroke-[2.3]" />
               <span className="hidden sm:inline">OTP Cash-Out</span>
             </button>
           </div>
@@ -1285,2112 +1311,510 @@ export function AgentDashboard({
             </div>
           ) : data && agent && stats ? (
             <>
-              {/* ==================== OVERVIEW TAB ==================== */}
+              {/* ==================== OVERVIEW / DESK TAB ==================== */}
               {tab === "overview" && (
-                <div className="space-y-6">
-                  {/* Executive Agent Desk Banner + 4-Column Hairline KPI Strip */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="bg-[#071A17] px-6 py-6 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-emerald-300">
-                          {isMasterAgent ? "Verified Master Agent" : "Verified Sub-Agent"} ·{" "}
-                          {agent.district}, {agent.division}
-                        </p>
-                        <h2 className="mt-1 text-2xl font-bold tracking-tight text-white">
-                          Welcome, {agent.fullName}
-                        </h2>
-                        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-300">
-                          <span className="font-mono">@{agent.username}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono">{agent.phone}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>Channels: {agent.channels.join(", ")}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono">Commission: {stats.commissionRate}%</span>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => selectTab("cash-in")}
-                          className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
-                        >
-                          Cash-In Queue ({stats.pendingCashIn})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => selectTab("cash-out")}
-                          className="min-h-[40px] px-4 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
-                        >
-                          OTP Cash-Out Desk
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => selectTab("add-product")}
-                          className="min-h-[40px] px-4 py-2 rounded-lg border border-emerald-400/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                          Shop Panel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => selectTab("shop-orders")}
-                          className="min-h-[40px] px-4 py-2 rounded-lg border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <Package className="w-3.5 h-3.5" />
-                          Shop Orders ({shopOrdersPendingBadge || stats.pendingShopOrders || 0})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => selectTab("history")}
-                          className="min-h-[40px] px-4 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
-                        >
-                          Full History
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 bg-white">
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Agent Float Balance</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {formatTaka(stats.floatBalance, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">Live account balance</p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Pending Queue</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-amber-600 tabular-nums">
-                          {stats.pendingCashIn + stats.pendingCashOut}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                          In {stats.pendingCashIn} · Out {stats.pendingCashOut}
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Commission Earned</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                          {formatTaka(stats.totalCommissionEarned, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                          Rate {stats.commissionRate}% per order
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Total Completed Volume</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {formatTaka(stats.totalCashInVolume + stats.totalCashOutVolume, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                          {stats.totalOrders} lifetime orders
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Two-Column Action Workspace */}
-                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-                    {/* Left: Pending Cash-In & Cash-Out Snapshot */}
-                    <div className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                      <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-                        <div>
-                          <h3 className="text-sm font-bold text-slate-900">
-                            Pending Player Requests
-                          </h3>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            Approve deposits and disburse cash-outs to earn instant commission
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => selectTab("cash-in")}
-                          className="text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
-                        >
-                          View All
-                        </button>
-                      </div>
-
-                      {stats.pendingCashIn === 0 && stats.pendingCashOut === 0 ? (
-                        <div className="p-10 text-center space-y-2">
-                          <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-                          <p className="text-sm font-semibold text-slate-800">
-                            All caught up — no pending requests
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            New player Cash-In and Cash-Out orders assigned to @{agent.username} will appear here automatically.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-slate-200">
-                          {data.cashInRequests
-                            .filter((p) => p.status === "pending")
-                            .slice(0, 4)
-                            .map((pay) => (
-                              <div
-                                key={pay.id}
-                                className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                                    <span className="font-semibold text-emerald-700">Cash-In</span>
-                                    <span>·</span>
-                                    <span className="font-semibold text-slate-900">
-                                      @{pay.username}
-                                    </span>
-                                    <span>·</span>
-                                    <span>{pay.gateway}</span>
-                                    <span>·</span>
-                                    <span className="font-mono">{pay.trxId}</span>
-                                  </div>
-                                  <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
-                                    {formatTaka(pay.amount, sym)}
-                                    <span className="ml-2 text-xs font-normal text-slate-500">
-                                      from {pay.senderNumber}
-                                    </span>
-                                  </p>
-                                </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <button
-                                    type="button"
-                                    disabled={busyOrderId === pay.id}
-                                    onClick={() => void handleProcessCashIn(pay, "approve")}
-                                    className="min-h-[38px] px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                  >
-                                    Approve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={busyOrderId === pay.id}
-                                    onClick={() => void handleProcessCashIn(pay, "reject")}
-                                    className="min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                  >
-                                    Reject
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-
-                          {data.cashOutRequests
-                            .filter((w) => w.status === "pending")
-                            .slice(0, 4)
-                            .map((wd) => (
-                              <div
-                                key={wd.id}
-                                className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                                    <span className="font-semibold text-amber-700">Cash-Out</span>
-                                    <span>·</span>
-                                    <span className="font-semibold text-slate-900">
-                                      @{wd.username}
-                                    </span>
-                                    <span>·</span>
-                                    <span>{wd.gateway}</span>
-                                    <span>·</span>
-                                    <span className="font-mono">{wd.targetAccount}</span>
-                                  </div>
-                                  <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
-                                    {formatTaka(wd.amount, sym)}
-                                  </p>
-                                </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <button
-                                    type="button"
-                                    disabled={busyOrderId === wd.id}
-                                    onClick={() => void handleProcessCashOut(wd, "approve")}
-                                    className="min-h-[38px] px-3.5 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                  >
-                                    Mark Disbursed
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={busyOrderId === wd.id}
-                                    onClick={() => void handleProcessCashOut(wd, "reject")}
-                                    className="min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                  >
-                                    Decline
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Right: Quick Direct Player Cash-In Form */}
-                    <form
-                      onSubmit={handleQuickTransfer}
-                      className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
-                    >
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          Instant Player Cash-In
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Credit any player wallet directly from your Agent Float Balance and earn{" "}
-                          <span className="font-mono font-semibold text-emerald-700">
-                            {stats.commissionRate}%
-                          </span>{" "}
-                          commission immediately.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Player Username, Email or Phone
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={transferPlayer}
-                          onChange={(e) => setTransferPlayer(e.target.value)}
-                          placeholder="e.g. arif_99 or 01711223344"
-                          className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Amount ({sym})
-                          </label>
-                          <input
-                            type="number"
-                            required
-                            min={10}
-                            step="1"
-                            value={transferAmount}
-                            onChange={(e) => setTransferAmount(e.target.value)}
-                            placeholder="500"
-                            className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Channel
-                          </label>
-                          <select
-                            value={transferGateway}
-                            onChange={(e) => setTransferGateway(e.target.value)}
-                            className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm bg-white text-slate-900 focus:outline-none focus:border-slate-900"
-                          >
-                            {agent.channels.map((ch) => (
-                              <option key={ch} value={ch}>
-                                {ch}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Reference Note (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={transferNote}
-                          onChange={(e) => setTransferNote(e.target.value)}
-                          placeholder="Cash received at counter / TrxID..."
-                          className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={transferBusy}
-                        className="w-full min-h-[44px] rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <Send className="w-4 h-4 text-emerald-300" />
-                        {transferBusy ? "Processing Transfer..." : "Send Instant Cash-In"}
-                      </button>
-                    </form>
-                  </div>
-                </div>
+                <AgentDeskOverview
+                  agent={agent}
+                  user={data.user}
+                  stats={stats}
+                  cashInRequests={data.cashInRequests}
+                  cashOutRequests={data.cashOutRequests}
+                  history={historyList}
+                  currencySymbol={sym}
+                  avatarSrc={previewObjectUrl || profileAvatarUrl || agent.avatarUrl || currentUser.avatarUrl}
+                  isMasterAgent={isMasterAgent}
+                  shopPendingBadge={shopPendingBadge}
+                  shopOrdersPendingBadge={shopOrdersPendingBadge}
+                  refreshing={refreshing}
+                  togglingOnline={togglingOnline}
+                  busyOrderId={busyOrderId}
+                  transferPlayer={transferPlayer}
+                  transferAmount={transferAmount}
+                  transferGateway={transferGateway}
+                  transferNote={transferNote}
+                  transferBusy={transferBusy}
+                  onChangeTransferPlayer={setTransferPlayer}
+                  onChangeTransferAmount={setTransferAmount}
+                  onChangeTransferGateway={setTransferGateway}
+                  onChangeTransferNote={setTransferNote}
+                  onSubmitQuickTransfer={handleQuickTransfer}
+                  onProcessCashIn={(pay, action) => void handleProcessCashIn(pay, action)}
+                  onProcessCashOut={(wd, action) => void handleProcessCashOut(wd, action)}
+                  onRefresh={() => void loadAgentPortal(false)}
+                  onToggleOnline={() => void handleToggleOnline()}
+                  onSelectTab={(nextTab) => selectTab(nextTab)}
+                  onLogout={onLogout}
+                />
               )}
 
               {/* ==================== REDESIGNED CASH-IN ORDERS TAB ==================== */}
               {tab === "cash-in" && (
-                <div className="space-y-6">
-                  {/* 4-Column Hairline KPI Strip */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200">
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Pending Cash-In</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-amber-600 tabular-nums">
-                          {cashInCounts.pending}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">Awaiting verification</p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Pending Value</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {formatTaka(cashInCounts.pendingValue, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">To verify & credit</p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Approved Orders</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                          {stats.approvedCashInCount}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Commission rate {stats.commissionRate}%
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Total Cash-In Volume</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {formatTaka(stats.totalCashInVolume, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">Completed deposits</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Cash-In Queue Table / Card Ledger */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                        {(
-                          [
-                            { id: "all", label: "All", count: cashInCounts.all },
-                            { id: "pending", label: "Pending", count: cashInCounts.pending },
-                            { id: "approved", label: "Approved", count: cashInCounts.approved },
-                            { id: "rejected", label: "Rejected", count: cashInCounts.rejected },
-                          ] as const
-                        ).map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => setCashInFilter(st.id)}
-                            className={`min-h-[34px] px-3 text-xs font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                              cashInFilter === st.id
-                                ? "bg-white text-slate-900 shadow-xs"
-                                : "text-slate-600 hover:text-slate-900"
-                            }`}
-                          >
-                            <span>{st.label}</span>
-                            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                              {st.count}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="flex items-center gap-2.5 w-full lg:w-auto">
-                        <div className="relative flex-1 lg:w-80">
-                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={cashInQuery}
-                            onChange={(e) => setCashInQuery(e.target.value)}
-                            placeholder="Search TrxID, @username, sender number..."
-                            className="w-full min-h-[40px] rounded-lg border border-slate-200 pl-9 pr-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => selectTab("transfer")}
-                          className="min-h-[40px] px-3.5 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                        >
-                          <Send className="w-3.5 h-3.5 text-emerald-300" />
-                          Direct Cash-In
-                        </button>
-                      </div>
-                    </div>
-
-                    {filteredCashIn.length === 0 ? (
-                      <div className="p-12 text-center space-y-2">
-                        <ArrowDownLeft className="w-8 h-8 text-slate-300 mx-auto" />
-                        <p className="text-sm font-semibold text-slate-800">
-                          No Cash-In orders found
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Adjust your status filter or search query to see assigned Cash-In deposits.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-slate-200">
-                        {filteredCashIn.map((pay) => {
-                          const estCommission =
-                            Math.round(pay.amount * (stats.commissionRate / 100) * 100) / 100;
-                          const isPending = pay.status === "pending";
-                          return (
-                            <div
-                              key={pay.id}
-                              className="p-5 hover:bg-slate-50/70 transition-colors space-y-4"
-                            >
-                              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                                <div className="flex items-start gap-3.5 min-w-0">
-                                  <div
-                                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                                      pay.status === "approved"
-                                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                                        : isPending
-                                        ? "bg-amber-50 border-amber-200 text-amber-700"
-                                        : "bg-rose-50 border-rose-200 text-rose-700"
-                                    }`}
-                                  >
-                                    <ArrowDownLeft className="w-5 h-5" />
-                                  </div>
-                                  <div className="min-w-0 space-y-1">
-                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                                      <span className="font-bold text-slate-900 text-sm">
-                                        @{pay.username}
-                                      </span>
-                                      <span className="text-slate-300">|</span>
-                                      <span className="font-semibold text-slate-700">
-                                        {pay.gateway}
-                                      </span>
-                                      <span className="text-slate-300">|</span>
-                                      <span
-                                        className={`inline-flex items-center gap-1.5 font-semibold capitalize ${
-                                          pay.status === "approved"
-                                            ? "text-emerald-700"
-                                            : isPending
-                                            ? "text-amber-600"
-                                            : "text-rose-600"
-                                        }`}
-                                      >
-                                        <span
-                                          className={`w-1.5 h-1.5 rounded-full ${
-                                            pay.status === "approved"
-                                              ? "bg-emerald-500"
-                                              : isPending
-                                              ? "bg-amber-500"
-                                              : "bg-rose-500"
-                                          }`}
-                                        />
-                                        {pay.status}
-                                      </span>
-                                      <span className="text-slate-300">|</span>
-                                      <span className="font-mono text-slate-500 tabular-nums">
-                                        {formatDateTime(pay.createdAt)}
-                                      </span>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                                      <button
-                                        type="button"
-                                        onClick={() => copyValue(pay.id, pay.trxId)}
-                                        className="inline-flex items-center gap-1.5 font-mono text-slate-800 hover:text-emerald-700 cursor-pointer"
-                                      >
-                                        <span className="text-slate-400 font-sans">TrxID:</span>
-                                        <span className="font-semibold">{pay.trxId}</span>
-                                        {copiedId === pay.id ? (
-                                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                        ) : (
-                                          <Copy className="w-3.5 h-3.5 text-slate-400" />
-                                        )}
-                                      </button>
-                                      <span className="inline-flex items-center gap-1 font-mono text-slate-600">
-                                        <Phone className="w-3.5 h-3.5 text-slate-400" />
-                                        {pay.senderNumber}
-                                      </span>
-                                    </div>
-
-                                    {pay.verificationNote && (
-                                      <p className="text-xs text-slate-500">
-                                        Note: {pay.verificationNote}
-                                      </p>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center justify-between lg:justify-end gap-6 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-slate-100">
-                                  <div className="text-left lg:text-right">
-                                    <p className="font-mono text-xl font-bold text-slate-900 tabular-nums">
-                                      {formatTaka(pay.amount, sym)}
-                                    </p>
-                                    <p className="text-xs font-mono text-emerald-700 tabular-nums">
-                                      +{formatTaka(estCommission, sym)} commission (
-                                      {stats.commissionRate}%)
-                                    </p>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {isPending && (
-                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-3 border-t border-slate-100">
-                                  <input
-                                    type="text"
-                                    value={actionNotes[pay.id] || ""}
-                                    onChange={(e) =>
-                                      setActionNotes((prev) => ({
-                                        ...prev,
-                                        [pay.id]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="Optional verification note or TrxID confirmation..."
-                                    className="flex-1 min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                                  />
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <button
-                                      type="button"
-                                      disabled={busyOrderId === pay.id}
-                                      onClick={() => void handleProcessCashIn(pay, "approve")}
-                                      className="flex-1 sm:flex-none min-h-[40px] px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                    >
-                                      <CheckCircle2 className="w-4 h-4" />
-                                      Approve & Credit
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyOrderId === pay.id}
-                                      onClick={() => void handleProcessCashIn(pay, "reject")}
-                                      className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                    >
-                                      <XCircle className="w-4 h-4" />
-                                      Reject
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <AgentCashInTab
+                  currencySymbol={sym}
+                  commissionRate={stats.commissionRate}
+                  approvedCashInCount={stats.approvedCashInCount}
+                  totalCashInVolume={stats.totalCashInVolume}
+                  cashInCounts={cashInCounts}
+                  cashInFilter={cashInFilter}
+                  cashInQuery={cashInQuery}
+                  filteredCashIn={filteredCashIn}
+                  actionNotes={actionNotes}
+                  busyOrderId={busyOrderId}
+                  copiedId={copiedId}
+                  onChangeFilter={setCashInFilter}
+                  onChangeQuery={setCashInQuery}
+                  onChangeActionNote={(id, note) =>
+                    setActionNotes((prev) => ({
+                      ...prev,
+                      [id]: note,
+                    }))
+                  }
+                  onCopyTrxId={copyValue}
+                  onProcessCashIn={(pay, action) => void handleProcessCashIn(pay, action)}
+                  onSelectTab={(nextTab) => selectTab(nextTab)}
+                  formatDateTime={formatDateTime}
+                />
               )}
 
               {/* ==================== REDESIGNED CASH-OUT TAB (OTP DESK + QUEUE) ==================== */}
               {tab === "cash-out" && (
-                <div className="space-y-6">
-                  {/* 4-Column Hairline KPI Strip */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200">
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Your Agent Balance</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                          {formatTaka(stats.floatBalance, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          OTP Cash-Outs credit here
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Pending Queue</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-amber-600 tabular-nums">
-                          {cashOutCounts.pending}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                          Value {formatTaka(cashOutCounts.pendingValue, sym)}
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Completed Cash-Outs</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {stats.approvedCashOutCount}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          +{stats.commissionRate}% agent commission
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Cash-Out Volume</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {formatTaka(stats.totalCashOutVolume, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">Total disbursed</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* OTP-VERIFIED DIRECT PLAYER CASH-OUT DESK */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    {/* Executive Dark Header */}
-                    <div className="bg-[#071A17] px-6 py-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-400/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
-                          <ShieldCheck className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h2 className="text-base font-bold text-white">
-                            OTP-Verified Direct Player Cash-Out Desk
-                          </h2>
-                          <p className="text-xs text-slate-300 mt-0.5">
-                            Search player by username to check live balance. A valid 6-digit Player OTP is strictly required — deducted amount + commission credits directly to your Agent account.
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 text-xs font-mono text-emerald-300 shrink-0">
-                        <Lock className="w-4 h-4" />
-                        <span>OTP Mandatory</span>
-                      </div>
-                    </div>
-
-                    <div className="p-6 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-                      {/* LEFT COLUMN: Step 1 - Username Lookup & Live Player Balance Card */}
-                      <div className="xl:col-span-5 space-y-4">
-                        <div>
-                          <p className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                            Step 1 · Search Player Account
-                          </p>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            Enter player username to inspect their verified name & available balance.
-                          </p>
-                        </div>
-
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void handleLookupPlayer();
-                          }}
-                          className="flex items-center gap-2"
-                        >
-                          <div className="relative flex-1">
-                            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              value={lookupInput}
-                              onChange={(e) => setLookupInput(e.target.value)}
-                              placeholder="Enter username (e.g. arif_99)"
-                              className="w-full min-h-[44px] rounded-lg border border-slate-200 pl-9 pr-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                            />
-                          </div>
-                          <button
-                            type="submit"
-                            disabled={lookupBusy}
-                            className="min-h-[44px] px-4 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
-                          >
-                            {lookupBusy ? "Searching..." : "Check Balance"}
-                          </button>
-                        </form>
-
-                        {lookupError && (
-                          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 font-medium">
-                            {lookupError}
-                          </div>
-                        )}
-
-                        {lookedUpPlayer ? (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-5 space-y-4">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <UserAvatar
-                                  src={lookedUpPlayer.avatarUrl}
-                                  name={lookedUpPlayer.fullName}
-                                  size="md"
-                                  className="w-12 h-12 border border-emerald-200 shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <p className="text-base font-bold text-slate-900 truncate">
-                                    {lookedUpPlayer.fullName}
-                                  </p>
-                                  <p className="text-xs font-mono text-slate-600 truncate">
-                                    @{lookedUpPlayer.username}
-                                  </p>
-                                  <p className="text-xs font-mono text-slate-500 mt-0.5">
-                                    {lookedUpPlayer.phone || "No phone"}
-                                  </p>
-                                </div>
-                              </div>
-                              <span
-                                className={`text-xs font-semibold capitalize shrink-0 ${
-                                  lookedUpPlayer.status === "active"
-                                    ? "text-emerald-700"
-                                    : "text-rose-600"
-                                }`}
-                              >
-                                {lookedUpPlayer.status}
-                              </span>
-                            </div>
-
-                            <div className="rounded-lg bg-white border border-emerald-200/80 px-4 py-3.5 flex items-center justify-between gap-3">
-                              <div>
-                                <p className="text-[11px] font-medium text-slate-500">
-                                  Player Available Balance
-                                </p>
-                                <p className="mt-0.5 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                                  {formatTaka(lookedUpPlayer.balance, sym)}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleLookupPlayer(lookedUpPlayer.username)}
-                                  disabled={lookupBusy}
-                                  title="Refresh Player Balance"
-                                  className="w-9 h-9 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
-                                >
-                                  <RefreshCw
-                                    className={`w-4 h-4 ${lookupBusy ? "animate-spin" : ""}`}
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setLookedUpPlayer(null);
-                                    setLookupInput("");
-                                    setOtpCashOutAmount("");
-                                    setOtpCashOutCode("");
-                                    setOtpSentAt(null);
-                                  }}
-                                  title="Clear Selection"
-                                  className="w-9 h-9 rounded-lg border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:text-rose-600 text-slate-600 flex items-center justify-center cursor-pointer"
-                                >
-                                  <X className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center space-y-2">
-                            <UserCheck className="w-7 h-7 text-slate-400 mx-auto" />
-                            <p className="text-xs font-semibold text-slate-700">
-                              No player selected yet
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              Search by username (for example{" "}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setLookupInput("arif_99");
-                                  void handleLookupPlayer("arif_99");
-                                }}
-                                className="font-mono font-semibold text-emerald-700 hover:underline cursor-pointer"
-                              >
-                                arif_99
-                              </button>
-                              ) to view their live name & balance.
-                            </p>
-                          </div>
-                        )}
-
-                        {lastOtpReceipt && (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-1.5 text-xs">
-                            <div className="flex items-center justify-between font-bold text-emerald-900">
-                              <span className="inline-flex items-center gap-1.5">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                Cash-Out Completed
-                              </span>
-                              <span className="font-mono text-[11px] text-emerald-700">
-                                {lastOtpReceipt.withdrawalId}
-                              </span>
-                            </div>
-                            <p className="text-emerald-800">
-                              Deducted{" "}
-                              <span className="font-mono font-bold">
-                                {formatTaka(lastOtpReceipt.amount, sym)}
-                              </span>{" "}
-                              from @{lastOtpReceipt.playerUsername} (Remaining:{" "}
-                              <span className="font-mono font-semibold">
-                                {formatTaka(lastOtpReceipt.playerNewBalance, sym)}
-                              </span>
-                              ).
-                            </p>
-                            <p className="text-emerald-800">
-                              Added to your Agent Account (+
-                              <span className="font-mono font-semibold">
-                                {formatTaka(lastOtpReceipt.commission, sym)}
-                              </span>{" "}
-                              commission). New Agent Balance:{" "}
-                              <span className="font-mono font-bold">
-                                {formatTaka(lastOtpReceipt.agentNewBalance, sym)}
-                              </span>
-                              .
-                            </p>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* RIGHT COLUMN: Step 2 - Amount + Mandatory 6-Digit User OTP + Confirm Cash-Out */}
-                      <form
-                        onSubmit={handleExecuteOtpCashOut}
-                        className="xl:col-span-7 rounded-xl border border-slate-200 bg-slate-50/50 p-5 space-y-4"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <p className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                              Step 2 · Amount & Player OTP Verification
-                            </p>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              Cash-Out cannot proceed without the player&apos;s valid 6-digit OTP.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div className="sm:col-span-2">
-                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                              Cash-Out Amount ({sym})
-                            </label>
-                            <input
-                              type="number"
-                              required
-                              min={10}
-                              step="1"
-                              disabled={!lookedUpPlayer}
-                              value={otpCashOutAmount}
-                              onChange={(e) => setOtpCashOutAmount(e.target.value)}
-                              placeholder="Enter amount to cash out"
-                              className="w-full min-h-[42px] rounded-lg border border-slate-200 bg-white px-3 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
-                            />
-                            {lookedUpPlayer && (
-                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                {[100, 500, 1000].map((preset) => (
-                                  <button
-                                    key={preset}
-                                    type="button"
-                                    disabled={lookedUpPlayer.balance < preset}
-                                    onClick={() => setOtpCashOutAmount(String(preset))}
-                                    className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-mono font-semibold text-slate-700 cursor-pointer disabled:opacity-40"
-                                  >
-                                    {sym}
-                                    {preset}
-                                  </button>
-                                ))}
-                                <button
-                                  type="button"
-                                  disabled={lookedUpPlayer.balance < 10}
-                                  onClick={() =>
-                                    setOtpCashOutAmount(String(Math.floor(lookedUpPlayer.balance)))
-                                  }
-                                  className="px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 cursor-pointer disabled:opacity-40"
-                                >
-                                  Max ({formatTaka(Math.floor(lookedUpPlayer.balance), sym)})
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                              Payout Channel
-                            </label>
-                            <select
-                              value={otpCashOutGateway}
-                              onChange={(e) => setOtpCashOutGateway(e.target.value)}
-                              className="w-full min-h-[42px] rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                            >
-                              {(agent.channels.length > 0 ? agent.channels : PAYMENT_CHANNELS).map(
-                                (ch) => (
-                                  <option key={ch} value={ch}>
-                                    {ch}
-                                  </option>
-                                )
-                              )}
-                            </select>
-                          </div>
-                        </div>
-
-                        {/* Live Transfer Breakdown */}
-                        <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 bg-white text-center">
-                          <div className="p-3">
-                            <p className="text-[11px] text-slate-500">User Deduction</p>
-                            <p className="mt-0.5 font-mono text-sm font-bold text-rose-600 tabular-nums">
-                              -{formatTaka(parsedOtpAmount, sym)}
-                            </p>
-                          </div>
-                          <div className="p-3">
-                            <p className="text-[11px] text-slate-500">
-                              Commission ({stats.commissionRate}%)
-                            </p>
-                            <p className="mt-0.5 font-mono text-sm font-bold text-emerald-700 tabular-nums">
-                              +{formatTaka(estOtpCommission, sym)}
-                            </p>
-                          </div>
-                          <div className="p-3">
-                            <p className="text-[11px] text-slate-500">Added to Agent</p>
-                            <p className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
-                              +{formatTaka(estAgentCredit, sym)}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* OTP Request & Mandatory 6-Digit Entry */}
-                        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                            <div>
-                              <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                                <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
-                                6-Digit Player Verification OTP (Required)
-                              </p>
-                              <p className="text-[11px] text-slate-500 mt-0.5">
-                                Send a 5-min OTP to player&apos;s notifications/email, or enter their live 30s OTP from Profile → OTP Security.
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={
-                                sendingOtp ||
-                                !lookedUpPlayer ||
-                                parsedOtpAmount < 10 ||
-                                parsedOtpAmount > (lookedUpPlayer?.balance ?? 0)
-                              }
-                              onClick={() => void handleRequestPlayerOtp()}
-                              className="min-h-[38px] px-3.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-45"
-                            >
-                              {sendingOtp
-                                ? "Sending OTP..."
-                                : otpCountdownSec > 0
-                                ? `Resend OTP (${Math.floor(otpCountdownSec / 60)}:${String(
-                                    otpCountdownSec % 60
-                                  ).padStart(2, "0")})`
-                                : "Send OTP to Player"}
-                            </button>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                maxLength={6}
-                                required
-                                disabled={!lookedUpPlayer}
-                                value={otpCashOutCode}
-                                onChange={(e) =>
-                                  setOtpCashOutCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                                }
-                                placeholder="Enter 6-digit User OTP"
-                                className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-slate-50/50 px-3.5 text-base font-mono font-bold tracking-[0.25em] text-slate-900 placeholder:tracking-normal placeholder:font-sans placeholder:text-xs placeholder:font-normal focus:outline-none focus:bg-white focus:border-slate-900 disabled:opacity-50"
-                              />
-                            </div>
-                            <div>
-                              <input
-                                type="text"
-                                disabled={!lookedUpPlayer}
-                                value={otpCashOutNote}
-                                onChange={(e) => setOtpCashOutNote(e.target.value)}
-                                placeholder="Optional counter note / ref..."
-                                className="w-full min-h-[44px] rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900 disabled:opacity-50"
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={!canSubmitOtpCashOut}
-                          className="w-full min-h-[46px] rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                        >
-                          <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                          {executingOtpCashOut
-                            ? "Verifying OTP & Processing Cash-Out..."
-                            : otpDigitsCount < 6
-                            ? "Enter 6-Digit User OTP to Enable Cash-Out"
-                            : `Confirm Cash-Out (${formatTaka(parsedOtpAmount, sym)})`}
-                        </button>
-                      </form>
-                    </div>
-                  </div>
-
-                  {/* ASSIGNED PLAYER CASH-OUT QUEUE */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          Assigned Cash-Out Requests Queue
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Standard cash-out requests submitted by players to your Agent Desk
-                        </p>
-                      </div>
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                          {(
-                            [
-                              { id: "all", label: "All", count: cashOutCounts.all },
-                              { id: "pending", label: "Pending", count: cashOutCounts.pending },
-                              { id: "approved", label: "Approved", count: cashOutCounts.approved },
-                              { id: "rejected", label: "Rejected", count: cashOutCounts.rejected },
-                            ] as const
-                          ).map((st) => (
-                            <button
-                              key={st.id}
-                              type="button"
-                              onClick={() => setCashOutFilter(st.id)}
-                              className={`min-h-[32px] px-2.5 text-xs font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                                cashOutFilter === st.id
-                                  ? "bg-white text-slate-900 shadow-xs"
-                                  : "text-slate-600 hover:text-slate-900"
-                              }`}
-                            >
-                              <span>{st.label}</span>
-                              <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                                {st.count}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                        <div className="relative w-full sm:w-64">
-                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={cashOutQuery}
-                            onChange={(e) => setCashOutQuery(e.target.value)}
-                            placeholder="Search @username, account..."
-                            className="w-full min-h-[38px] rounded-lg border border-slate-200 pl-9 pr-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {filteredCashOut.length === 0 ? (
-                      <div className="p-12 text-center space-y-2">
-                        <ArrowUpRight className="w-8 h-8 text-slate-300 mx-auto" />
-                        <p className="text-sm font-semibold text-slate-800">
-                          No Cash-Out records match your filter
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Use the OTP-Verified Cash-Out Desk above for instant counter cash-outs.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-slate-200">
-                        {filteredCashOut.map((wd) => {
-                          const estCommission =
-                            Math.round(wd.amount * (stats.commissionRate / 100) * 100) / 100;
-                          const isPending = wd.status === "pending";
-                          const isOtpDirect =
-                            wd.id.startsWith("wd_otp_") || (wd.adminNote || "").includes("OTP");
-                          return (
-                            <div
-                              key={wd.id}
-                              className="p-5 hover:bg-slate-50/70 transition-colors space-y-3"
-                            >
-                              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                                <div className="flex items-start gap-3.5 min-w-0">
-                                  <div
-                                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                                      wd.status === "approved"
-                                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                                        : isPending
-                                        ? "bg-amber-50 border-amber-200 text-amber-700"
-                                        : "bg-rose-50 border-rose-200 text-rose-700"
-                                    }`}
-                                  >
-                                    {isOtpDirect ? (
-                                      <ShieldCheck className="w-5 h-5" />
-                                    ) : (
-                                      <ArrowUpRight className="w-5 h-5" />
-                                    )}
-                                  </div>
-                                  <div className="min-w-0 space-y-1">
-                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                                      <span className="font-bold text-slate-900 text-sm">
-                                        @{wd.username}
-                                      </span>
-                                      <span className="text-slate-300">|</span>
-                                      <span className="font-semibold text-slate-700">
-                                        {wd.gateway}
-                                      </span>
-                                      {isOtpDirect && (
-                                        <>
-                                          <span className="text-slate-300">|</span>
-                                          <span className="font-semibold text-emerald-700">
-                                            OTP Verified
-                                          </span>
-                                        </>
-                                      )}
-                                      <span className="text-slate-300">|</span>
-                                      <span
-                                        className={`inline-flex items-center gap-1.5 font-semibold capitalize ${
-                                          wd.status === "approved"
-                                            ? "text-emerald-700"
-                                            : isPending
-                                            ? "text-amber-600"
-                                            : "text-rose-600"
-                                        }`}
-                                      >
-                                        <span
-                                          className={`w-1.5 h-1.5 rounded-full ${
-                                            wd.status === "approved"
-                                              ? "bg-emerald-500"
-                                              : isPending
-                                              ? "bg-amber-500"
-                                              : "bg-rose-500"
-                                          }`}
-                                        />
-                                        {wd.status}
-                                      </span>
-                                      <span className="text-slate-300">|</span>
-                                      <span className="font-mono text-slate-500 tabular-nums">
-                                        {formatDateTime(wd.createdAt)}
-                                      </span>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                                      <button
-                                        type="button"
-                                        onClick={() => copyValue(wd.id, wd.targetAccount)}
-                                        className="inline-flex items-center gap-1.5 font-mono text-slate-800 hover:text-emerald-700 cursor-pointer"
-                                      >
-                                        <span className="text-slate-400 font-sans">Account:</span>
-                                        <span className="font-semibold">{wd.targetAccount}</span>
-                                        {copiedId === wd.id ? (
-                                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                        ) : (
-                                          <Copy className="w-3.5 h-3.5 text-slate-400" />
-                                        )}
-                                      </button>
-                                      {wd.adminNote && (
-                                        <span className="text-slate-500">{wd.adminNote}</span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="text-left lg:text-right shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-slate-100">
-                                  <p className="font-mono text-xl font-bold text-slate-900 tabular-nums">
-                                    {formatTaka(wd.amount, sym)}
-                                  </p>
-                                  <p className="text-xs font-mono text-emerald-700 tabular-nums">
-                                    +{formatTaka(estCommission, sym)} commission
-                                  </p>
-                                </div>
-                              </div>
-
-                              {isPending && (
-                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-3 border-t border-slate-100">
-                                  <input
-                                    type="text"
-                                    value={actionNotes[wd.id] || ""}
-                                    onChange={(e) =>
-                                      setActionNotes((prev) => ({
-                                        ...prev,
-                                        [wd.id]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="Payout TrxID or decline reason..."
-                                    className="flex-1 min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                                  />
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <button
-                                      type="button"
-                                      disabled={busyOrderId === wd.id}
-                                      onClick={() => void handleProcessCashOut(wd, "approve")}
-                                      className="flex-1 sm:flex-none min-h-[40px] px-4 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                    >
-                                      <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                                      Mark Disbursed
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyOrderId === wd.id}
-                                      onClick={() => void handleProcessCashOut(wd, "reject")}
-                                      className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                                    >
-                                      <XCircle className="w-4 h-4" />
-                                      Decline & Refund
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <AgentCashOutTab
+                  currencySymbol={sym}
+                  floatBalance={stats.floatBalance}
+                  commissionRate={stats.commissionRate}
+                  approvedCashOutCount={stats.approvedCashOutCount}
+                  totalCashOutVolume={stats.totalCashOutVolume}
+                  cashOutCounts={cashOutCounts}
+                  agentChannels={agent.channels}
+                  paymentChannelsFallback={PAYMENT_CHANNELS}
+                  lookupInput={lookupInput}
+                  lookupBusy={lookupBusy}
+                  lookupError={lookupError}
+                  lookedUpPlayer={lookedUpPlayer}
+                  otpCashOutAmount={otpCashOutAmount}
+                  otpCashOutGateway={otpCashOutGateway}
+                  otpCashOutCode={otpCashOutCode}
+                  otpCashOutNote={otpCashOutNote}
+                  sendingOtp={sendingOtp}
+                  otpCountdownSec={otpCountdownSec}
+                  executingOtpCashOut={executingOtpCashOut}
+                  parsedOtpAmount={parsedOtpAmount}
+                  estOtpCommission={estOtpCommission}
+                  estAgentCredit={estAgentCredit}
+                  otpDigitsCount={otpDigitsCount}
+                  canSubmitOtpCashOut={canSubmitOtpCashOut}
+                  lastOtpReceipt={lastOtpReceipt}
+                  cashOutFilter={cashOutFilter}
+                  cashOutQuery={cashOutQuery}
+                  filteredCashOut={filteredCashOut}
+                  actionNotes={actionNotes}
+                  busyOrderId={busyOrderId}
+                  copiedId={copiedId}
+                  onChangeLookupInput={setLookupInput}
+                  onLookupPlayer={(q) => void handleLookupPlayer(q)}
+                  onClearPlayer={() => {
+                    setLookedUpPlayer(null);
+                    setLookupInput("");
+                    setOtpCashOutAmount("");
+                    setOtpCashOutCode("");
+                    setOtpSentAt(null);
+                  }}
+                  onChangeOtpAmount={setOtpCashOutAmount}
+                  onChangeOtpGateway={setOtpCashOutGateway}
+                  onChangeOtpCode={setOtpCashOutCode}
+                  onChangeOtpNote={setOtpCashOutNote}
+                  onRequestOtp={() => void handleRequestPlayerOtp()}
+                  onExecuteOtpCashOut={handleExecuteOtpCashOut}
+                  onChangeFilter={setCashOutFilter}
+                  onChangeQuery={setCashOutQuery}
+                  onChangeActionNote={(id, note) =>
+                    setActionNotes((prev) => ({
+                      ...prev,
+                      [id]: note,
+                    }))
+                  }
+                  onCopyAccount={copyValue}
+                  onProcessCashOut={(wd, action) => void handleProcessCashOut(wd, action)}
+                  formatDateTime={formatDateTime}
+                />
               )}
 
               {/* ==================== DIRECT CASH-IN TRANSFER TAB ==================== */}
               {tab === "transfer" && (
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-                  <form
-                    onSubmit={handleQuickTransfer}
-                    className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
-                  >
-                    <div>
-                      <h2 className="text-base font-bold text-slate-900">
-                        Direct Player Cash-In Transfer
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Send balance from your Agent Float ({formatTaka(stats.floatBalance, sym)}) directly to a player account. Your{" "}
-                        <span className="font-mono font-semibold text-emerald-700">
-                          {stats.commissionRate}%
-                        </span>{" "}
-                        commission is credited automatically.
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Player Username, Email or Phone
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={transferPlayer}
-                        onChange={(e) => setTransferPlayer(e.target.value)}
-                        placeholder="e.g. arif_99 or 01711223344"
-                        className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Amount ({sym})
-                        </label>
-                        <input
-                          type="number"
-                          required
-                          min={10}
-                          step="1"
-                          value={transferAmount}
-                          onChange={(e) => setTransferAmount(e.target.value)}
-                          placeholder="1000"
-                          className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Payment Channel
-                        </label>
-                        <select
-                          value={transferGateway}
-                          onChange={(e) => setTransferGateway(e.target.value)}
-                          className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm bg-white text-slate-900 focus:outline-none focus:border-slate-900"
-                        >
-                          {agent.channels.map((ch) => (
-                            <option key={ch} value={ch}>
-                              {ch}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Counter Note / Reference
-                      </label>
-                      <input
-                        type="text"
-                        value={transferNote}
-                        onChange={(e) => setTransferNote(e.target.value)}
-                        placeholder="Cash received at desk..."
-                        className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={transferBusy}
-                      className="w-full min-h-[44px] rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <Send className="w-4 h-4 text-emerald-300" />
-                      {transferBusy ? "Sending..." : "Credit Player Wallet"}
-                    </button>
-                  </form>
-
-                  <div className="xl:col-span-12 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-                    {/* LEFT COLUMN: Player Lookup Card */}
-                    <div className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-                      <div>
-                        <h2 className="text-base font-bold text-slate-900">
-                          Direct Cash-In Desk
-                        </h2>
-                        <p className="text-xs text-slate-500 mt-1">
-                          Search player username to verify profile and balance before crediting from your Agent Float ({formatTaka(stats.floatBalance, sym)}).
-                        </p>
-                      </div>
-
-                      <div className="space-y-3">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Player Username or Phone
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <div className="relative flex-1">
-                            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              value={transferPlayer}
-                              onChange={(e) => setTransferPlayer(e.target.value)}
-                              placeholder="e.g. arif_99"
-                              className="w-full min-h-[42px] rounded-lg border border-slate-200 pl-9 pr-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            disabled={lookupBusy || !transferPlayer.trim()}
-                            onClick={async () => {
-                              const q = transferPlayer.trim();
-                              if (!q) {
-                                showToast("Enter a player username first.", "error");
-                                return;
-                              }
-                              setLookupBusy(true);
-                              setLookupError(null);
-                              try {
-                                const res = await apiRequest<{
-                                  success: boolean;
-                                  player: AgentPlayerLookupResult;
-                                }>(`/api/agent/players/lookup?q=${encodeURIComponent(q)}`);
-                                setLookedUpPlayer(res.player);
-                                setTransferPlayer(res.player.username);
-                                showToast(`Player @${res.player.username} verified successfully.`, "success");
-                              } catch (err: unknown) {
-                                setLookedUpPlayer(null);
-                                setLookupError(err instanceof Error ? err.message : "Player not found.");
-                                showToast("Player not found.", "error");
-                              } finally {
-                                setLookupBusy(false);
-                              }
-                            }}
-                            className="min-h-[42px] px-4 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
-                          >
-                            {lookupBusy ? "Checking..." : "Fetch User"}
-                          </button>
-                        </div>
-                      </div>
-
-                      {lookupError && (
-                        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 font-medium">
-                          {lookupError}
-                        </div>
-                      )}
-
-                      {lookedUpPlayer ? (
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <UserAvatar
-                                src={lookedUpPlayer.avatarUrl}
-                                name={lookedUpPlayer.fullName}
-                                size="md"
-                                className="w-11 h-11 border border-emerald-200 shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <p className="text-sm font-bold text-slate-900 truncate">
-                                  {lookedUpPlayer.fullName}
-                                </p>
-                                <p className="text-xs font-mono text-slate-600 truncate">
-                                  @{lookedUpPlayer.username} · {lookedUpPlayer.phone || "No phone"}
-                                </p>
-                              </div>
-                            </div>
-                            <span className="text-xs font-semibold text-emerald-700 capitalize shrink-0">
-                              {lookedUpPlayer.status}
-                            </span>
-                          </div>
-
-                          <div className="rounded-lg bg-white border border-emerald-200/80 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                            <div>
-                              <p className="text-[10px] font-medium text-slate-500">Live Wallet Balance</p>
-                              <p className="font-mono text-lg font-bold text-slate-900 tabular-nums">
-                                {formatTaka(lookedUpPlayer.balance, sym)}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setLookedUpPlayer(null);
-                                setTransferPlayer("");
-                              }}
-                              className="text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
-                            >
-                              Change User
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center space-y-1.5">
-                          <UserCheck className="w-6 h-6 text-slate-400 mx-auto" />
-                          <p className="text-xs font-semibold text-slate-700">
-                            Fetch user to view profile name & balance
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Type player username and click Fetch User to ensure correct crediting.
-                          </p>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* RIGHT COLUMN: Transfer Form with PIN/Password Verification */}
-                    <form
-                      onSubmit={handleQuickTransfer}
-                      className="xl:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4"
-                    >
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          Transfer Amount & Verification PIN
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Enter deposit amount and your account PIN or password to authorize transfer and earn{" "}
-                          <span className="font-mono font-semibold text-emerald-700">
-                            {stats.commissionRate}%
-                          </span>{" "}
-                          commission.
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Amount ({sym})
-                          </label>
-                          <input
-                            type="number"
-                            required
-                            min={10}
-                            step="1"
-                            value={transferAmount}
-                            onChange={(e) => setTransferAmount(e.target.value)}
-                            placeholder="500"
-                            className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Payment Channel
-                          </label>
-                          <select
-                            value={transferGateway}
-                            onChange={(e) => setTransferGateway(e.target.value)}
-                            className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm bg-white text-slate-900 focus:outline-none focus:border-slate-900"
-                          >
-                            {agent.channels.map((ch) => (
-                              <option key={ch} value={ch}>
-                                {ch}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Agent PIN or Password (Required)
-                          </label>
-                          <input
-                            type="password"
-                            required
-                            value={transferPin}
-                            onChange={(e) => setTransferPin(e.target.value)}
-                            placeholder="Enter login password / PIN"
-                            className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                            Counter Note / Reference
-                          </label>
-                          <input
-                            type="text"
-                            value={transferNote}
-                            onChange={(e) => setTransferNote(e.target.value)}
-                            placeholder="Cash received at desk..."
-                            className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                        </div>
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={transferBusy || !lookedUpPlayer}
-                        className="w-full min-h-[46px] rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <Send className="w-4 h-4 text-emerald-300" />
-                        {transferBusy
-                          ? "Processing Transfer..."
-                          : !lookedUpPlayer
-                          ? "Fetch & Select User First"
-                          : `Confirm Cash-In Transfer to @${lookedUpPlayer.username}`}
-                      </button>
-                    </form>
-                  </div>
-                </div>
+                <AgentDirectTransferTab
+                  currencySymbol={sym}
+                  floatBalance={stats.floatBalance}
+                  commissionRate={stats.commissionRate}
+                  approvedCashInCount={stats.approvedCashInCount}
+                  totalCashInVolume={stats.totalCashInVolume}
+                  agentChannels={agent.channels}
+                  paymentChannelsFallback={PAYMENT_CHANNELS}
+                  transferPlayer={transferPlayer}
+                  transferAmount={transferAmount}
+                  transferGateway={transferGateway}
+                  transferNote={transferNote}
+                  transferBusy={transferBusy}
+                  lookupBusy={lookupBusy}
+                  lookupError={lookupError}
+                  lookedUpPlayer={lookedUpPlayer}
+                  recentDirectTransfers={historyList.filter(
+                    (h) => h.type === "direct_transfer"
+                  )}
+                  onChangeTransferPlayer={setTransferPlayer}
+                  onChangeTransferAmount={setTransferAmount}
+                  onChangeTransferGateway={setTransferGateway}
+                  onChangeTransferNote={setTransferNote}
+                  onLookupPlayerForTransfer={async (explicitQuery?: string) => {
+                    const q = (explicitQuery ?? transferPlayer).trim();
+                    if (!q) {
+                      showToast("Enter a player username first.", "error");
+                      return;
+                    }
+                    setLookupBusy(true);
+                    setLookupError(null);
+                    try {
+                      const res = await apiRequest<{
+                        success: boolean;
+                        player: AgentPlayerLookupResult;
+                      }>(`/api/agent/players/lookup?q=${encodeURIComponent(q)}`);
+                      setLookedUpPlayer(res.player);
+                      setTransferPlayer(res.player.username);
+                      showToast(
+                        `Player @${res.player.username} verified successfully.`,
+                        "success"
+                      );
+                    } catch (err: unknown) {
+                      setLookedUpPlayer(null);
+                      setLookupError(
+                        err instanceof Error ? err.message : "Player not found."
+                      );
+                      showToast("Player not found.", "error");
+                    } finally {
+                      setLookupBusy(false);
+                    }
+                  }}
+                  onClearPlayer={() => {
+                    setLookedUpPlayer(null);
+                    setTransferPlayer("");
+                  }}
+                  onSubmitQuickTransfer={handleQuickTransfer}
+                  onSelectTab={(nextTab) => selectTab(nextTab)}
+                  formatDateTime={formatDateTime}
+                />
               )}
 
               {/* ==================== NEW UNIFIED HISTORY TAB ==================== */}
               {tab === "history" && (
-                <div className="space-y-6">
-                  {/* 4-Column Hairline KPI Strip */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200">
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Total History Entries</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {historyCounts.all}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          All Cash-In, Cash-Out & Commissions
-                        </p>
+                <AgentHistoryTab
+                  currencySymbol={sym}
+                  floatBalance={stats.floatBalance}
+                  totalCashInVolume={stats.totalCashInVolume}
+                  totalCashOutVolume={stats.totalCashOutVolume}
+                  totalCommissionEarned={stats.totalCommissionEarned}
+                  historyList={historyList}
+                  filteredHistory={filteredHistory}
+                  historyCounts={historyCounts}
+                  historyFilter={historyFilter}
+                  historyQuery={historyQuery}
+                  onChangeHistoryFilter={setHistoryFilter}
+                  onChangeHistoryQuery={setHistoryQuery}
+                  onExportCsv={handleExportHistoryCsv}
+                  onSelectTab={(nextTab) => selectTab(nextTab)}
+                  formatDateTime={formatDateTime}
+                />
+              )}
+
+              {/* ==================== REDESIGNED PLAYER INBOX TAB ==================== */}
+              {tab === "inbox" && (
+                <AgentInboxTab
+                  currencySymbol={sym}
+                  floatBalance={stats.floatBalance}
+                  threads={data.inboxThreads}
+                  filteredThreads={filteredThreads}
+                  activeThread={activeThread}
+                  unreadMessagesCount={stats.unreadMessagesCount}
+                  inboxQuery={inboxQuery}
+                  replyDraft={replyDraft}
+                  replyBusy={replyBusy}
+                  mobileInboxViewingThread={mobileInboxViewingThread}
+                  onChangeInboxQuery={setInboxQuery}
+                  onSelectThread={(conversationKey) => {
+                    setSelectedThreadKey(conversationKey);
+                    setMobileInboxViewingThread(true);
+                  }}
+                  onBackToThreads={() => setMobileInboxViewingThread(false)}
+                  onChangeReplyDraft={setReplyDraft}
+                  onSendReply={handleSendReply}
+                  onJumpToDirectCashIn={(playerUsername) => {
+                    setTransferPlayer(playerUsername);
+                    selectTab("transfer");
+                  }}
+                  onJumpToOtpCashOut={jumpToOtpCashOutForPlayer}
+                  onSelectTab={(nextTab) => selectTab(nextTab)}
+                  formatDateTime={formatDateTime}
+                />
+              )}
+
+              {/* ==================== REDESIGNED COSMIC SUB-AGENTS TAB ==================== */}
+              {tab === "sub-agents" && isMasterAgent && (
+                <div className="rounded-2xl sm:rounded-3xl bg-gradient-to-b from-[#050821] via-[#070B2A] to-[#04071D] p-2.5 sm:p-5 lg:p-6 border border-indigo-500/25 shadow-[0_24px_64px_rgba(3,5,24,0.65)] space-y-4 sm:space-y-5">
+                  {/* Cosmic Sub-Agent Network Hero */}
+                  <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-[#0A0F3D] via-[#131352] to-[#1E1159] text-white border border-cyan-400/40 shadow-[0_0_36px_rgba(56,189,248,0.18)] p-3.5 sm:p-6 lg:p-7">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-violet-500/25 blur-3xl"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-cyan-400/15 blur-3xl"
+                    />
+
+                    <div className="relative z-10 space-y-3.5 sm:space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-200">
+                        <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-amber-300">
+                          <Users className="w-4 h-4 text-[#FACC15] shrink-0" />
+                          Master Agent Desk · @{agent.username}
+                        </span>
+                        <span className="text-[11px] font-semibold text-emerald-300">
+                          {agent.district} District Coverage
+                        </span>
                       </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Total Cash-In Volume</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                          {formatTaka(stats.totalCashInVolume, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                          {historyCounts.cash_in + historyCounts.direct_transfer} entries
-                        </p>
+
+                      <div className="flex items-start justify-between gap-3 sm:gap-6">
+                        <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2.5">
+                          <h2 className="text-[22px] sm:text-3xl lg:text-[34px] font-black tracking-tight leading-[1.12] text-white">
+                            Sub-Agent{" "}
+                            <span className="text-[#FACC15] drop-shadow-[0_2px_12px_rgba(250,204,21,0.3)] block sm:inline">
+                              Network &amp; Command
+                            </span>
+                          </h2>
+                          <p className="text-[11.5px] sm:text-sm text-indigo-100/85 max-w-2xl leading-relaxed">
+                            Create local Sub-Agents with dedicated Agent Portal credentials, monitor
+                            real-time availability, manage commissions, and track combined district
+                            order volume from one command center.
+                          </p>
+                        </div>
+
+                        <div className="shrink-0">
+                          <div className="relative w-24 h-24 sm:w-36 sm:h-36 lg:w-40 lg:h-40 rounded-2xl sm:rounded-3xl overflow-hidden border border-amber-300/35 bg-[#090D2E] shadow-[0_0_36px_rgba(124,58,237,0.45)] flex items-center justify-center">
+                            <img
+                              src={subAgentHeroImg}
+                              alt="Sub-Agent Network Command crest"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-[#090D2E]/40 via-transparent to-amber-400/10"
+                            />
+                          </div>
+                        </div>
                       </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Total Cash-Out Volume</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {formatTaka(stats.totalCashOutVolume, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                          {historyCounts.cash_out} entries (incl. OTP Cash-Out)
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Total Commissions</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                          {formatTaka(stats.totalCommissionEarned, sym)}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                          {historyCounts.commission} commission payouts
-                        </p>
+
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setSubModalOpen(true)}
+                          className="min-h-[44px] px-4 sm:px-5 rounded-full bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] hover:brightness-105 text-slate-950 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_8px_24px_rgba(250,204,21,0.34)] transition-all"
+                        >
+                          <Plus className="w-4 h-4 shrink-0" />
+                          <span>Add Sub-Agent</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setSubStatusFilter("online")}
+                          className="min-h-[44px] px-4 sm:px-5 rounded-full bg-gradient-to-r from-[#1A256E] to-[#263696] hover:from-[#21308A] hover:to-[#3045B8] border border-indigo-400/45 text-xs sm:text-sm font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-all"
+                        >
+                          <Power className="w-4 h-4 text-emerald-300 shrink-0" />
+                          <span>Online Desk ({subAgentStats.online})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void loadAgentPortal(false)}
+                          disabled={refreshing}
+                          className="min-h-[44px] px-4 rounded-full bg-[#0D1E63] hover:bg-[#162C85] border border-blue-400/45 text-xs sm:text-sm font-bold text-sky-100 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`w-4 h-4 text-sky-300 ${refreshing ? "animate-spin" : ""}`}
+                          />
+                          <span>Sync Network</span>
+                        </button>
                       </div>
                     </div>
-                  </div>
+                  </section>
 
-                  {/* Unified History Table Card */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  {/* 4-Card Cosmic KPI Grid */}
+                  <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setSubStatusFilter("all")}
+                      className="rounded-2xl bg-gradient-to-br from-[#231068] via-[#15124F] to-[#0D103D] border border-violet-400/45 p-3 sm:p-4 text-left shadow-[0_8px_24px_rgba(76,29,149,0.28)] hover:border-violet-300/75 transition-all cursor-pointer"
+                    >
+                      <p className="text-[11px] sm:text-xs font-bold text-indigo-100">
+                        Total Sub-Agents
+                      </p>
+                      <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-black text-white tabular-nums leading-none">
+                        {subAgentStats.total}
+                      </p>
+                      <p className="mt-1.5 text-[10.5px] sm:text-xs text-indigo-200/75">
+                        Under @{agent.username}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSubStatusFilter("online")}
+                      className="rounded-2xl bg-gradient-to-br from-[#054450] via-[#042B3A] to-[#06182D] border border-emerald-400/45 p-3 sm:p-4 text-left shadow-[0_8px_24px_rgba(16,185,129,0.22)] hover:border-emerald-300/75 transition-all cursor-pointer"
+                    >
+                      <p className="text-[11px] sm:text-xs font-bold text-emerald-200">
+                        Online Right Now
+                      </p>
+                      <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-black text-emerald-300 tabular-nums leading-none">
+                        {subAgentStats.online}
+                      </p>
+                      <p className="mt-1.5 text-[10.5px] sm:text-xs text-emerald-100/75">
+                        Accepting local orders
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSubStatusFilter("suspended")}
+                      className="rounded-2xl bg-gradient-to-br from-[#0B2373] via-[#091952] to-[#07113A] border border-sky-400/45 p-3 sm:p-4 text-left shadow-[0_8px_24px_rgba(14,116,144,0.24)] hover:border-cyan-300/75 transition-all cursor-pointer"
+                    >
+                      <p className="text-[11px] sm:text-xs font-bold text-sky-200">
+                        Active Accounts
+                      </p>
+                      <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-black text-cyan-200 tabular-nums leading-none">
+                        {subAgentStats.active}
+                      </p>
+                      <p className="mt-1.5 text-[10.5px] sm:text-xs text-sky-100/75">
+                        {subAgentStats.total - subAgentStats.active} suspended
+                      </p>
+                    </button>
+
+                    <div className="rounded-2xl bg-gradient-to-br from-[#400B68] via-[#270A4D] to-[#130936] border border-fuchsia-400/45 p-3 sm:p-4 text-left shadow-[0_8px_24px_rgba(162,28,175,0.24)]">
+                      <p className="text-[11px] sm:text-xs font-bold text-amber-200">
+                        Network Orders
+                      </p>
+                      <p className="mt-1.5 font-mono text-2xl sm:text-3xl font-black text-[#FACC15] tabular-nums leading-none">
+                        {subAgentStats.orders}
+                      </p>
+                      <p className="mt-1.5 text-[10.5px] sm:text-xs text-fuchsia-100/75">
+                        Combined desk volume
+                      </p>
+                    </div>
+                  </section>
+
+                  {/* Sub-Agents Directory Container */}
+                  <section className="rounded-2xl sm:rounded-3xl border border-indigo-400/35 bg-[#060926] overflow-hidden shadow-[0_18px_44px_rgba(4,7,32,0.45)]">
+                    <div className="p-3.5 sm:p-5 border-b border-indigo-400/20 bg-gradient-to-r from-[#0C1240] via-[#131756] to-[#1A1250] text-white space-y-3">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                            <Users className="w-4 h-4 text-[#FACC15] shrink-0" />
+                            <span>Sub-Agent Roster ({filteredSubAgents.length})</span>
+                          </h3>
+                          <p className="text-xs text-indigo-100/75 mt-0.5 leading-relaxed">
+                            Toggle real-time online status, copy portal login credentials, or
+                            activate/suspend sub-agent accounts.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
+                          <div className="relative w-full sm:w-72">
+                            <Search className="w-3.5 h-3.5 text-indigo-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={subQuery}
+                              onChange={(e) => setSubQuery(e.target.value)}
+                              placeholder="Search name, @username, area, email..."
+                              className="w-full min-h-[40px] rounded-xl border border-indigo-400/35 bg-[#050922] pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:border-[#FACC15] focus:outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSubModalOpen(true)}
+                            className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#F59E0B] hover:brightness-105 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shadow-[0_4px_14px_rgba(250,204,21,0.3)]"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Add Sub-Agent
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Status Filter Bar */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                         {(
                           [
-                            { id: "all", label: "All Activity", count: historyCounts.all },
-                            { id: "cash_in", label: "Cash-In", count: historyCounts.cash_in },
-                            { id: "cash_out", label: "Cash-Out", count: historyCounts.cash_out },
+                            { id: "all", label: `All (${subAgentStats.total})` },
+                            { id: "online", label: `Online (${subAgentStats.online})` },
                             {
-                              id: "direct_transfer",
-                              label: "Direct Cash-In",
-                              count: historyCounts.direct_transfer,
+                              id: "offline",
+                              label: `Offline (${Math.max(
+                                0,
+                                subAgentStats.active - subAgentStats.online
+                              )})`,
                             },
                             {
-                              id: "commission",
-                              label: "Commissions",
-                              count: historyCounts.commission,
+                              id: "suspended",
+                              label: `Suspended (${Math.max(
+                                0,
+                                subAgentStats.total - subAgentStats.active
+                              )})`,
                             },
                           ] as const
                         ).map((f) => (
                           <button
                             key={f.id}
                             type="button"
-                            onClick={() => setHistoryFilter(f.id)}
-                            className={`min-h-[34px] px-3 text-xs font-semibold rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                              historyFilter === f.id
-                                ? "bg-white text-slate-900 shadow-xs"
-                                : "text-slate-600 hover:text-slate-900"
+                            onClick={() => setSubStatusFilter(f.id)}
+                            className={`min-h-[34px] px-3 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                              subStatusFilter === f.id
+                                ? "bg-[#FACC15] text-slate-950"
+                                : "bg-white/10 border border-indigo-300/25 text-indigo-100 hover:bg-white/15"
                             }`}
                           >
-                            <span>{f.label}</span>
-                            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                              {f.count}
-                            </span>
+                            {f.label}
                           </button>
                         ))}
                       </div>
-
-                      <div className="flex items-center gap-2.5 w-full xl:w-auto">
-                        <div className="relative flex-1 xl:w-72">
-                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={historyQuery}
-                            onChange={(e) => setHistoryQuery(e.target.value)}
-                            placeholder="Search player, TrxID, channel, note..."
-                            className="w-full min-h-[40px] rounded-lg border border-slate-200 pl-9 pr-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleExportHistoryCsv}
-                          className="min-h-[40px] px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          Export CSV
-                        </button>
-                      </div>
-                    </div>
-
-                    {filteredHistory.length === 0 ? (
-                      <div className="p-12 text-center space-y-2">
-                        <History className="w-8 h-8 text-slate-300 mx-auto" />
-                        <p className="text-sm font-semibold text-slate-800">
-                          No history records match your filter
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Cash-In orders, OTP Cash-Outs, Direct Transfers, and Commissions appear here automatically.
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        {/* Desktop Hairline Ledger Table */}
-                        <div className="hidden md:block overflow-x-auto">
-                          <table className="w-full text-left border-collapse">
-                            <thead>
-                              <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                <th className="py-3 px-5">Time</th>
-                                <th className="py-3 px-4">Type & Description</th>
-                                <th className="py-3 px-4">Player</th>
-                                <th className="py-3 px-4">Channel & Ref</th>
-                                <th className="py-3 px-4">Status</th>
-                                <th className="py-3 px-5 text-right">Amount</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 text-xs">
-                              {filteredHistory.map((item) => {
-                                const typeLabel =
-                                  item.type === "cash_in"
-                                    ? "Cash-In"
-                                    : item.type === "cash_out"
-                                    ? item.otpVerified
-                                      ? "OTP Cash-Out"
-                                      : "Cash-Out"
-                                    : item.type === "direct_transfer"
-                                    ? "Direct Cash-In"
-                                    : "Commission";
-                                return (
-                                  <tr
-                                    key={item.id}
-                                    className="hover:bg-slate-50/70 transition-colors align-top"
-                                  >
-                                    <td className="py-3.5 px-5 font-mono text-slate-500 whitespace-nowrap tabular-nums">
-                                      {formatDateTime(item.createdAt)}
-                                    </td>
-                                    <td className="py-3.5 px-4 max-w-sm">
-                                      <div className="flex items-center gap-2">
-                                        <span
-                                          className={`font-semibold ${
-                                            item.type === "commission"
-                                              ? "text-emerald-700"
-                                              : item.type === "cash_out"
-                                              ? "text-amber-700"
-                                              : item.type === "direct_transfer"
-                                              ? "text-sky-700"
-                                              : "text-slate-900"
-                                          }`}
-                                        >
-                                          {typeLabel}
-                                        </span>
-                                        {item.otpVerified && (
-                                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                        )}
-                                      </div>
-                                      <p className="text-slate-800 font-medium mt-0.5">
-                                        {item.title}
-                                      </p>
-                                      {item.note && (
-                                        <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                                          {item.note}
-                                        </p>
-                                      )}
-                                    </td>
-                                    <td className="py-3.5 px-4 font-mono text-slate-700 whitespace-nowrap">
-                                      {item.playerUsername ? `@${item.playerUsername}` : "—"}
-                                    </td>
-                                    <td className="py-3.5 px-4 whitespace-nowrap">
-                                      <p className="font-medium text-slate-800">
-                                        {item.gateway || "Desk"}
-                                      </p>
-                                      {item.reference && (
-                                        <p className="font-mono text-[11px] text-slate-500 mt-0.5">
-                                          {item.reference}
-                                        </p>
-                                      )}
-                                    </td>
-                                    <td className="py-3.5 px-4 whitespace-nowrap">
-                                      <span
-                                        className={`inline-flex items-center gap-1.5 font-semibold capitalize ${
-                                          item.status === "approved" || item.status === "completed"
-                                            ? "text-emerald-700"
-                                            : item.status === "pending"
-                                            ? "text-amber-600"
-                                            : "text-rose-600"
-                                        }`}
-                                      >
-                                        <span
-                                          className={`w-1.5 h-1.5 rounded-full ${
-                                            item.status === "approved" ||
-                                            item.status === "completed"
-                                              ? "bg-emerald-500"
-                                              : item.status === "pending"
-                                              ? "bg-amber-500"
-                                              : "bg-rose-500"
-                                          }`}
-                                        />
-                                        {item.status}
-                                      </span>
-                                    </td>
-                                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                                      <span
-                                        className={`font-mono text-sm font-bold tabular-nums ${
-                                          item.direction === "credit"
-                                            ? "text-emerald-700"
-                                            : "text-rose-600"
-                                        }`}
-                                      >
-                                        {item.direction === "credit" ? "+" : "-"}
-                                        {formatTaka(item.amount, sym)}
-                                      </span>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {/* Mobile Stacked History List */}
-                        <div className="md:hidden divide-y divide-slate-200">
-                          {filteredHistory.map((item) => (
-                            <div key={item.id} className="p-4 space-y-1.5">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-900 truncate">
-                                    {item.title}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 font-mono mt-0.5 tabular-nums">
-                                    {formatDateTime(item.createdAt)} · {item.gateway || "Desk"}
-                                    {item.reference ? ` · ${item.reference}` : ""}
-                                  </p>
-                                </div>
-                                <span
-                                  className={`font-mono text-sm font-bold tabular-nums shrink-0 ${
-                                    item.direction === "credit"
-                                      ? "text-emerald-700"
-                                      : "text-rose-600"
-                                  }`}
-                                >
-                                  {item.direction === "credit" ? "+" : "-"}
-                                  {formatTaka(item.amount, sym)}
-                                </span>
-                              </div>
-                              <div className="flex items-center justify-between gap-2 text-[11px]">
-                                <span className="text-slate-500 truncate">{item.note}</span>
-                                <span
-                                  className={`font-semibold capitalize shrink-0 ${
-                                    item.status === "approved" || item.status === "completed"
-                                      ? "text-emerald-700"
-                                      : item.status === "pending"
-                                      ? "text-amber-600"
-                                      : "text-rose-600"
-                                  }`}
-                                >
-                                  {item.status}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* ==================== REDESIGNED PLAYER INBOX TAB ==================== */}
-              {tab === "inbox" && (
-                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[600px]">
-                  {/* Left Conversation List */}
-                  <div
-                    className={`lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col ${
-                      mobileInboxViewingThread ? "hidden lg:flex" : "flex"
-                    }`}
-                  >
-                    <div className="p-4 border-b border-slate-200 space-y-3 bg-slate-50/50">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-sm font-bold text-slate-900">Player Inbox</h3>
-                          <p className="text-[11px] text-slate-500">
-                            {data.inboxThreads.length} conversations ·{" "}
-                            {stats.unreadMessagesCount} unread
-                          </p>
-                        </div>
-                      </div>
-                      <div className="relative">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={inboxQuery}
-                          onChange={(e) => setInboxQuery(e.target.value)}
-                          placeholder="Search player name or @username..."
-                          className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto divide-y divide-slate-100 max-h-[540px]">
-                      {filteredThreads.length === 0 ? (
-                        <div className="p-10 text-center space-y-2">
-                          <Inbox className="w-7 h-7 text-slate-300 mx-auto" />
-                          <p className="text-xs font-semibold text-slate-700">
-                            No player messages yet
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Direct messages from players asking for Cash-In or Cash-Out will appear here.
-                          </p>
-                        </div>
-                      ) : (
-                        filteredThreads.map((t) => {
-                          const active = activeThread?.conversationKey === t.conversationKey;
-                          return (
-                            <button
-                              key={t.conversationKey}
-                              type="button"
-                              onClick={() => {
-                                setSelectedThreadKey(t.conversationKey);
-                                setMobileInboxViewingThread(true);
-                              }}
-                              className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition-colors cursor-pointer border-l-2 ${
-                                active
-                                  ? "bg-emerald-50/60 border-l-emerald-600"
-                                  : "hover:bg-slate-50 border-l-transparent"
-                              }`}
-                            >
-                              <UserAvatar
-                                src={t.playerAvatarUrl}
-                                name={t.playerFullName}
-                                size="sm"
-                                className="w-10 h-10 shrink-0 border border-slate-200"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <p className="text-xs font-bold text-slate-900 truncate">
-                                    {t.playerFullName}
-                                  </p>
-                                  <span className="text-[10px] font-mono text-slate-400 shrink-0 tabular-nums">
-                                    {formatDateTime(t.lastMessageAt)}
-                                  </span>
-                                </div>
-                                <div className="flex items-center justify-between gap-2 mt-0.5">
-                                  <p className="text-[11px] font-mono text-slate-500 truncate">
-                                    @{t.playerUsername}
-                                  </p>
-                                  {t.unreadCount > 0 && (
-                                    <span className="font-mono text-[11px] font-bold text-emerald-700 tabular-nums shrink-0">
-                                      {t.unreadCount} new
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-xs text-slate-600 truncate mt-1">
-                                  {t.lastMessage}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right Active Chat Workspace */}
-                  <div
-                    className={`lg:col-span-8 flex flex-col min-h-[600px] ${
-                      !mobileInboxViewingThread ? "hidden lg:flex" : "flex"
-                    }`}
-                  >
-                    {activeThread ? (
-                      <>
-                        {/* Rich Thread Header with Instant Cash-In & OTP Cash-Out Actions */}
-                        <div className="px-5 py-4 border-b border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => setMobileInboxViewingThread(false)}
-                              aria-label="Back to threads"
-                              className="lg:hidden w-9 h-9 rounded-lg border border-slate-200 flex items-center justify-center text-slate-700 shrink-0 cursor-pointer"
-                            >
-                              <ArrowLeft className="w-4 h-4" />
-                            </button>
-                            <UserAvatar
-                              src={activeThread.playerAvatarUrl}
-                              name={activeThread.playerFullName}
-                              size="sm"
-                              className="w-10 h-10 border border-slate-200 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <p className="text-sm font-bold text-slate-900 truncate">
-                                {activeThread.playerFullName}
-                              </p>
-                              <p className="text-xs font-mono text-slate-500 truncate">
-                                @{activeThread.playerUsername} · {activeThread.totalMessages}{" "}
-                                messages
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTransferPlayer(activeThread.playerUsername);
-                                selectTab("transfer");
-                              }}
-                              className="min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                            >
-                              <Wallet className="w-3.5 h-3.5 text-emerald-600" />
-                              Direct Cash-In
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => jumpToOtpCashOutForPlayer(activeThread.playerUsername)}
-                              className="min-h-[36px] px-3 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-xs font-bold text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-                            >
-                              <KeyRound className="w-3.5 h-3.5 text-emerald-300" />
-                              OTP Cash-Out
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Messages Stream */}
-                        <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-[#F6F8FB] max-h-[460px]">
-                          {activeThread.messages.map((m) => {
-                            const isMe = m.senderType === "agent";
-                            return (
-                              <div
-                                key={m.id}
-                                className={`flex ${isMe ? "justify-end" : "justify-start"}`}
-                              >
-                                <div
-                                  className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm ${
-                                    isMe
-                                      ? "bg-[#071A17] text-white rounded-br-sm"
-                                      : "bg-white border border-slate-200 text-slate-900 rounded-bl-sm"
-                                  }`}
-                                >
-                                  <p className="whitespace-pre-wrap break-words leading-relaxed">
-                                    {m.message}
-                                  </p>
-                                  <p
-                                    className={`mt-1.5 text-[10px] font-mono tabular-nums ${
-                                      isMe ? "text-emerald-300/75" : "text-slate-400"
-                                    }`}
-                                  >
-                                    {isMe ? "Agent Desk" : `@${m.senderUsername}`} ·{" "}
-                                    {formatDateTime(m.createdAt)}
-                                  </p>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Reply Composer */}
-                        <form
-                          onSubmit={handleSendReply}
-                          className="p-4 border-t border-slate-200 bg-white flex items-center gap-2.5"
-                        >
-                          <input
-                            type="text"
-                            value={replyDraft}
-                            onChange={(e) => setReplyDraft(e.target.value)}
-                            placeholder={`Reply to @${activeThread.playerUsername}...`}
-                            className="flex-1 min-h-[44px] rounded-lg border border-slate-200 px-3.5 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                          <button
-                            type="submit"
-                            disabled={replyBusy || !replyDraft.trim()}
-                            className="min-h-[44px] px-5 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                          >
-                            <Send className="w-3.5 h-3.5 text-emerald-300" />
-                            Send Reply
-                          </button>
-                        </form>
-                      </>
-                    ) : (
-                      <div className="flex-1 flex flex-col items-center justify-center p-10 text-center space-y-2 bg-[#F6F8FB]">
-                        <Inbox className="w-9 h-9 text-slate-300" />
-                        <p className="text-sm font-semibold text-slate-700">
-                          Select a player conversation
-                        </p>
-                        <p className="text-xs text-slate-500 max-w-xs">
-                          Choose a thread from the left to reply or launch instant Cash-In / OTP Cash-Out directly for that player.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* ==================== REDESIGNED SUB-AGENTS TAB ==================== */}
-              {tab === "sub-agents" && isMasterAgent && (
-                <div className="space-y-6">
-                  {/* 4-Column Hairline KPI Strip */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200">
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Total Sub-Agents</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {subAgentStats.total}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">Under @{agent.username}</p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Online Right Now</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                          {subAgentStats.online}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">Accepting local orders</p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Active Accounts</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {subAgentStats.active}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {subAgentStats.total - subAgentStats.active} suspended
-                        </p>
-                      </div>
-                      <div className="p-5">
-                        <p className="text-xs font-medium text-slate-500">Network Orders</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                          {subAgentStats.orders}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">Combined desk volume</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Toolbar */}
-                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="relative flex-1 sm:max-w-sm">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={subQuery}
-                          onChange={(e) => setSubQuery(e.target.value)}
-                          placeholder="Search sub-agent name, @username, area, email..."
-                          className="w-full min-h-[40px] rounded-lg border border-slate-200 pl-9 pr-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSubModalOpen(true)}
-                        className="min-h-[40px] px-4 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-                      >
-                        <Plus className="w-4 h-4 text-emerald-300" />
-                        Add Sub-Agent
-                      </button>
                     </div>
 
                     {filteredSubAgents.length === 0 ? (
-                      <div className="p-12 text-center space-y-2">
-                        <Users className="w-8 h-8 text-slate-300 mx-auto" />
-                        <p className="text-sm font-semibold text-slate-800">
-                          {data.subAgents.length === 0
-                            ? "No Sub-Agents under your desk yet"
-                            : "No Sub-Agents match your search"}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Create local Sub-Agents with their own Agent Portal login credentials to scale your district coverage.
-                        </p>
+                      <div className="p-10 text-center space-y-3 bg-[#060926]">
+                        <Users className="w-9 h-9 text-indigo-400/60 mx-auto" />
+                        <div className="space-y-1">
+                          <p className="text-sm font-bold text-white">
+                            {data.subAgents.length === 0
+                              ? "No Sub-Agents under your desk yet"
+                              : "No Sub-Agents match your filter"}
+                          </p>
+                          <p className="text-xs text-indigo-200/75 max-w-md mx-auto">
+                            Create local Sub-Agents with their own Agent Portal login credentials to
+                            scale your district coverage.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSubModalOpen(true)}
+                          className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#F59E0B] text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          Create First Sub-Agent
+                        </button>
                       </div>
                     ) : (
-                      <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-3 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5 bg-[#060926]">
                         {filteredSubAgents.map((sub) => {
                           const isSuspended = sub.status === "suspended";
                           const isBusy = subBusyId === sub.id;
                           return (
                             <div
                               key={sub.id}
-                              className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 hover:border-slate-300 transition-colors"
+                              className="rounded-2xl border border-indigo-400/30 bg-gradient-to-b from-[#0E1547] to-[#080C2D] p-3.5 sm:p-5 space-y-3.5 hover:border-cyan-400/55 transition-all shadow-[0_10px_28px_rgba(3,5,24,0.45)]"
                             >
                               <div className="flex items-start justify-between gap-3">
                                 <div className="flex items-center gap-3 min-w-0">
@@ -3398,67 +1822,71 @@ export function AgentDashboard({
                                     src={sub.avatarUrl}
                                     name={sub.fullName}
                                     size="sm"
-                                    className="w-11 h-11 border border-slate-200 shrink-0"
+                                    className="w-11 h-11 border border-indigo-400/40 shrink-0"
                                   />
                                   <div className="min-w-0">
-                                    <p className="text-sm font-bold text-slate-900 truncate">
+                                    <p className="text-sm font-extrabold text-white truncate">
                                       {sub.fullName}
                                     </p>
-                                    <p className="text-xs font-mono text-slate-500 truncate">
+                                    <p className="text-xs font-mono text-cyan-300/90 truncate">
                                       @{sub.username} · {sub.district}
                                     </p>
                                   </div>
                                 </div>
                                 <span
-                                  className={`inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 ${
+                                  className={`inline-flex items-center gap-1 text-xs font-bold shrink-0 whitespace-nowrap ${
                                     isSuspended
-                                      ? "text-rose-600"
+                                      ? "text-rose-300"
                                       : sub.isOnline
-                                      ? "text-emerald-700"
-                                      : "text-slate-500"
+                                      ? "text-emerald-300"
+                                      : "text-indigo-300"
                                   }`}
                                 >
-                                  <span
-                                    className={`w-2 h-2 rounded-full ${
-                                      isSuspended
-                                        ? "bg-rose-500"
-                                        : sub.isOnline
-                                        ? "bg-emerald-500"
-                                        : "bg-slate-400"
-                                    }`}
-                                  />
+                                  {isSuspended ? (
+                                    <Ban className="w-3.5 h-3.5" />
+                                  ) : sub.isOnline ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Clock className="w-3.5 h-3.5" />
+                                  )}
                                   {isSuspended ? "Suspended" : sub.isOnline ? "Online" : "Offline"}
                                 </span>
                               </div>
 
-                              <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-lg border border-slate-200 bg-slate-50/70 text-center">
+                              <div className="grid grid-cols-3 divide-x divide-indigo-400/20 rounded-xl border border-indigo-400/25 bg-[#050922] text-center">
                                 <div className="p-2.5">
-                                  <p className="text-[11px] text-slate-500">Orders</p>
-                                  <p className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                  <p className="text-[11px] font-semibold text-indigo-200/75">
+                                    Orders
+                                  </p>
+                                  <p className="mt-0.5 font-mono text-sm font-black text-white tabular-nums">
                                     {sub.totalOrders}
                                   </p>
                                 </div>
                                 <div className="p-2.5">
-                                  <p className="text-[11px] text-slate-500">Rate</p>
-                                  <p className="mt-0.5 font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                                  <p className="text-[11px] font-semibold text-indigo-200/75">
+                                    Rate
+                                  </p>
+                                  <p className="mt-0.5 font-mono text-sm font-black text-[#FACC15] tabular-nums">
                                     {sub.commissionRate ?? 2.5}%
                                   </p>
                                 </div>
                                 <div className="p-2.5">
-                                  <p className="text-[11px] text-slate-500">Earned</p>
-                                  <p className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                  <p className="text-[11px] font-semibold text-indigo-200/75">
+                                    Earned
+                                  </p>
+                                  <p className="mt-0.5 font-mono text-sm font-black text-emerald-300 tabular-nums">
                                     {formatTaka(sub.commissionEarned || 0, sym)}
                                   </p>
                                 </div>
                               </div>
 
-                              <div className="space-y-1.5 text-xs text-slate-600">
+                              <div className="space-y-1.5 text-xs text-indigo-100/85">
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="inline-flex items-center gap-1.5 font-mono">
-                                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                                    <Phone className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
                                     {sub.phone}
                                   </span>
-                                  <span className="text-slate-500 truncate">
+                                  <span className="text-indigo-200/80 truncate">
                                     {sub.channels.join(", ")}
                                   </span>
                                 </div>
@@ -3466,29 +1894,29 @@ export function AgentDashboard({
                                   <button
                                     type="button"
                                     onClick={() => copyValue(sub.id, sub.loginEmail!)}
-                                    className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-600 hover:text-emerald-700 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 font-mono text-[11px] text-indigo-200 hover:text-[#FACC15] cursor-pointer max-w-full"
                                   >
-                                    <Mail className="w-3.5 h-3.5 text-slate-400" />
+                                    <Mail className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
                                     <span className="truncate">{sub.loginEmail}</span>
                                     {copiedId === sub.id ? (
-                                      <Check className="w-3 h-3 text-emerald-600" />
+                                      <Check className="w-3 h-3 text-emerald-300 shrink-0" />
                                     ) : (
-                                      <Copy className="w-3 h-3 text-slate-400" />
+                                      <Copy className="w-3 h-3 text-indigo-300 shrink-0" />
                                     )}
                                   </button>
                                 )}
                               </div>
 
-                              <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
+                              <div className="pt-3 border-t border-indigo-400/20 flex items-center gap-2">
                                 <button
                                   type="button"
                                   disabled={isBusy || isSuspended}
                                   onClick={() =>
                                     void handleUpdateSubAgent(sub.id, { isOnline: !sub.isOnline })
                                   }
-                                  className="flex-1 min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+                                  className="flex-1 min-h-[40px] px-3 rounded-xl border border-indigo-400/35 bg-[#10184D] hover:bg-[#19256E] text-xs font-bold text-indigo-100 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-45 transition-colors"
                                 >
-                                  <Power className="w-3.5 h-3.5" />
+                                  <Power className="w-3.5 h-3.5 text-cyan-300" />
                                   {sub.isOnline ? "Set Offline" : "Set Online"}
                                 </button>
                                 <button
@@ -3499,10 +1927,10 @@ export function AgentDashboard({
                                       status: isSuspended ? "active" : "suspended",
                                     })
                                   }
-                                  className={`flex-1 min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 ${
+                                  className={`flex-1 min-h-[40px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-45 transition-colors ${
                                     isSuspended
-                                      ? "border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
-                                      : "border-rose-200 bg-white hover:bg-rose-50 text-rose-700"
+                                      ? "border-emerald-400/45 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200"
+                                      : "border-rose-400/35 bg-rose-500/15 hover:bg-rose-500/30 text-rose-200"
                                   }`}
                                 >
                                   <Ban className="w-3.5 h-3.5" />
@@ -3514,7 +1942,7 @@ export function AgentDashboard({
                         })}
                       </div>
                     )}
-                  </div>
+                  </section>
                 </div>
               )}
 
@@ -3544,337 +1972,499 @@ export function AgentDashboard({
 
               {/* ==================== DESK SETTINGS TAB ==================== */}
               {tab === "settings" && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  <form
-                    onSubmit={handleSaveProfile}
-                    className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-5"
-                  >
-                    <div>
-                      <h2 className="text-base font-bold text-slate-900">Agent Desk Profile & Security</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Update your full name, avatar photo, login password, contact phone, district, and accepted channels.
-                      </p>
-                    </div>
+                <div className="rounded-2xl sm:rounded-3xl bg-gradient-to-b from-[#050821] via-[#070B2A] to-[#04071D] p-2.5 sm:p-5 lg:p-6 border border-indigo-500/25 shadow-[0_24px_64px_rgba(3,5,24,0.65)] space-y-4 sm:space-y-5">
+                  {/* Cosmic Desk Settings Hero */}
+                  <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-[#0A0F3D] via-[#131352] to-[#1E1159] text-white border border-cyan-400/40 shadow-[0_0_36px_rgba(56,189,248,0.18)] p-3.5 sm:p-6 lg:p-7">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-violet-500/25 blur-3xl"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-cyan-400/15 blur-3xl"
+                    />
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Full Name
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={profileFullName}
-                          onChange={(e) => {
-                            profileFormDirtyRef.current = true;
-                            setProfileFullName(e.target.value);
-                          }}
-                          placeholder="e.g. Md Billal Hossain"
-                          className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
+                    <div className="relative z-10 space-y-3.5 sm:space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-200">
+                        <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-amber-300">
+                          <Settings className="w-4 h-4 text-[#FACC15] shrink-0" />
+                          Desk Settings &amp; Security · @{agent.username}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            agent.isOnline ? "text-emerald-300" : "text-amber-200"
+                          }`}
+                        >
+                          {agent.isOnline ? "Desk Online for Players" : "Desk Currently Offline"}
+                        </span>
                       </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Profile Photo (Upload from Device)
-                        </label>
-                        <div className="flex items-center gap-3">
-                          <UserAvatar
-                            src={previewObjectUrl || profileAvatarUrl || agent.avatarUrl}
-                            name={profileFullName || agent.fullName}
-                            size="xl"
-                            objectFit="contain"
-                            className="w-16 h-16 rounded-xl border border-slate-700 bg-slate-900 shrink-0"
+
+                      <div className="flex items-start justify-between gap-3 sm:gap-6">
+                        <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2.5">
+                          <h2 className="text-[22px] sm:text-3xl lg:text-[34px] font-black tracking-tight leading-[1.12] text-white">
+                            Agent Desk{" "}
+                            <span className="text-[#FACC15] drop-shadow-[0_2px_12px_rgba(250,204,21,0.3)] block sm:inline">
+                              &amp; Payment Studio
+                            </span>
+                          </h2>
+                          <p className="text-[11.5px] sm:text-sm text-indigo-100/85 max-w-2xl leading-relaxed">
+                            Configure your agent profile photo, portal login security, district
+                            service area, and live payment gateway numbers for bKash, Nagad, Rocket,
+                            Upay, TapTap, and Bank transfers.
+                          </p>
+                        </div>
+
+                        <div className="shrink-0">
+                          <div className="relative w-24 h-24 sm:w-36 sm:h-36 lg:w-40 lg:h-40 rounded-2xl sm:rounded-3xl overflow-hidden border border-amber-300/35 bg-[#090D2E] shadow-[0_0_36px_rgba(124,58,237,0.45)] flex items-center justify-center">
+                            <img
+                              src={deskSettingsHeroImg}
+                              alt="Agent Desk Settings security shield"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-[#090D2E]/40 via-transparent to-amber-400/10"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleOnline()}
+                          disabled={togglingOnline}
+                          className={`min-h-[44px] px-4 sm:px-5 rounded-full text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-all disabled:opacity-50 ${
+                            agent.isOnline
+                              ? "bg-gradient-to-r from-[#059669] to-[#10B981] hover:brightness-110 text-white shadow-[0_8px_22px_rgba(16,185,129,0.3)]"
+                              : "bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] hover:brightness-105 text-slate-950 shadow-[0_8px_24px_rgba(250,204,21,0.34)]"
+                          }`}
+                        >
+                          <Power className="w-4 h-4 shrink-0" />
+                          <span>{agent.isOnline ? "Desk Online (Tap to Pause)" : "Go Online Now"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void loadAgentPortal(false)}
+                          disabled={refreshing}
+                          className="min-h-[44px] px-4 rounded-full bg-[#0D1E63] hover:bg-[#162C85] border border-blue-400/45 text-xs sm:text-sm font-bold text-sky-100 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`w-4 h-4 text-sky-300 ${refreshing ? "animate-spin" : ""}`}
                           />
+                          <span>Sync Profile</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+                    <form
+                      onSubmit={handleSaveProfile}
+                      className="lg:col-span-7 rounded-2xl sm:rounded-3xl border border-indigo-400/35 bg-gradient-to-b from-[#0D1342] to-[#080C2D] p-3.5 sm:p-6 shadow-[0_18px_44px_rgba(4,7,32,0.55)] text-slate-100 space-y-5"
+                    >
+                      <div className="flex items-start gap-3 border-b border-indigo-400/20 pb-4">
+                        <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#FACC15] to-[#F59E0B] text-slate-950 flex items-center justify-center shrink-0 shadow-[0_6px_16px_rgba(250,204,21,0.3)]">
+                          <ShieldCheck className="w-5 h-5" />
+                        </span>
+                        <div>
+                          <h3 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+                            Agent Desk Profile &amp; Security
+                          </h3>
+                          <p className="text-xs text-indigo-100/75 mt-0.5 leading-relaxed">
+                            Update your full name, avatar photo, login password, contact phone,
+                            district, and accepted payment channels.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-bold text-indigo-100 mb-1.5">
+                            Full Name
+                          </label>
                           <input
-                            type="file"
-                            accept="image/*"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              if (file.size > 12 * 1024 * 1024) {
-                                showToast("Image file size must be under 12 MB.", "error");
-                                return;
-                              }
-                              const nextObjectUrl = URL.createObjectURL(file);
-                              if (previewObjectUrlRef.current) {
-                                URL.revokeObjectURL(previewObjectUrlRef.current);
-                              }
-                              previewObjectUrlRef.current = nextObjectUrl;
-                              setPreviewObjectUrl(nextObjectUrl);
-                              profileAvatarDirtyRef.current = true;
+                            type="text"
+                            required
+                            value={profileFullName}
+                            onChange={(e) => {
                               profileFormDirtyRef.current = true;
-                              try {
-                                const compressed = await compressAgentAvatarPreservingAspect(file);
-                                setProfileAvatarUrl(compressed);
-                                try {
-                                  window.localStorage.setItem(avatarCacheKey, compressed);
-                                } catch {
-                                  // ignore storage quota
-                                }
-                                showToast("Photo ready. Tap Save Desk Settings to apply.", "success");
-                              } catch (err: unknown) {
-                                showToast(
-                                  err instanceof Error ? err.message : "Could not process image.",
-                                  "error"
-                                );
-                              }
+                              setProfileFullName(e.target.value);
                             }}
-                            className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
+                            placeholder="e.g. Md Billal Hossain"
+                            className="w-full min-h-[44px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15] focus:ring-2 focus:ring-amber-400/20 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-indigo-100 mb-1.5">
+                            Profile Photo (Upload from Device)
+                          </label>
+                          <div className="flex items-center gap-3 rounded-xl border border-indigo-400/30 bg-[#050922] p-2">
+                            <UserAvatar
+                              src={previewObjectUrl || profileAvatarUrl || agent.avatarUrl}
+                              name={profileFullName || agent.fullName}
+                              size="xl"
+                              objectFit="contain"
+                              className="w-14 h-14 rounded-xl border border-indigo-400/40 bg-[#080C2D] shrink-0"
+                            />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                if (file.size > 12 * 1024 * 1024) {
+                                  showToast("Image file size must be under 12 MB.", "error");
+                                  return;
+                                }
+                                const nextObjectUrl = URL.createObjectURL(file);
+                                if (previewObjectUrlRef.current) {
+                                  URL.revokeObjectURL(previewObjectUrlRef.current);
+                                }
+                                previewObjectUrlRef.current = nextObjectUrl;
+                                setPreviewObjectUrl(nextObjectUrl);
+                                profileAvatarDirtyRef.current = true;
+                                profileFormDirtyRef.current = true;
+                                try {
+                                  const compressed = await compressAgentAvatarPreservingAspect(file);
+                                  setProfileAvatarUrl(compressed);
+                                  try {
+                                    window.localStorage.setItem(avatarCacheKey, compressed);
+                                  } catch {
+                                    // ignore storage quota
+                                  }
+                                  showToast("Photo ready. Tap Save Desk Settings to apply.", "success");
+                                } catch (err: unknown) {
+                                  showToast(
+                                    err instanceof Error ? err.message : "Could not process image.",
+                                    "error"
+                                  );
+                                }
+                              }}
+                              className="w-full text-xs text-indigo-200 file:mr-2.5 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-extrabold file:bg-[#FACC15] file:text-slate-950 hover:file:brightness-105 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-bold text-indigo-100 mb-1.5">
+                            Desk Phone / WhatsApp
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={profilePhone}
+                            onChange={(e) => {
+                              profileFormDirtyRef.current = true;
+                              setProfilePhone(e.target.value);
+                            }}
+                            className="w-full min-h-[44px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3.5 text-sm font-mono text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-indigo-100 mb-1.5">
+                            New Login Password (Optional)
+                          </label>
+                          <input
+                            type="password"
+                            value={profilePassword}
+                            onChange={(e) => setProfilePassword(e.target.value)}
+                            placeholder="Leave blank to keep current"
+                            className="w-full min-h-[44px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                           />
                         </div>
                       </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Desk Phone / WhatsApp
+                        <label className="block text-xs font-bold text-indigo-100 mb-1.5">
+                          District / Service Area
                         </label>
                         <input
                           type="text"
                           required
-                          value={profilePhone}
+                          value={profileDistrict}
                           onChange={(e) => {
                             profileFormDirtyRef.current = true;
-                            setProfilePhone(e.target.value);
+                            setProfileDistrict(e.target.value);
                           }}
-                          className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm font-mono text-slate-900 focus:outline-none focus:border-slate-900"
+                          className="w-full min-h-[44px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                         />
                       </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          New Login Password (Optional)
-                        </label>
-                        <input
-                          type="password"
-                          value={profilePassword}
-                          onChange={(e) => setProfilePassword(e.target.value)}
-                          placeholder="Leave blank to keep current"
-                          className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-                    </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        District / Service Area
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={profileDistrict}
-                        onChange={(e) => {
-                          profileFormDirtyRef.current = true;
-                          setProfileDistrict(e.target.value);
-                        }}
-                        className="w-full min-h-[42px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                      />
-                    </div>
+                      <div className="space-y-3 pt-3 border-t border-indigo-400/20">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[#FACC15] flex items-center gap-1.5">
+                            <Wallet className="w-4 h-4 shrink-0" />
+                            <span>Agent Payment Gateways &amp; Instructions</span>
+                          </h3>
+                          <p className="text-xs text-indigo-100/75 mt-0.5 leading-relaxed">
+                            Configure separate account numbers, account types, and deposit
+                            instructions for bKash, Nagad, Rocket, Upay, TapTap, and Bank.
+                          </p>
+                        </div>
 
-                    <div className="space-y-3 pt-2 border-t border-slate-100">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">
-                          Agent Payment Gateways &amp; Instructions
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Configure separate account numbers, account types, and deposit instructions for bKash, Nagad, Rocket, Upay, TapTap, and Bank.
-                        </p>
-                      </div>
+                        <div className="space-y-3">
+                          {AGENT_GATEWAY_KEYS.map((key) => {
+                            const gw = profileGateways[key] || {
+                              enabled: false,
+                              number: "",
+                              accountType: key === "Bank" ? "Bank Account" : "Personal",
+                              instructions: "",
+                            };
+                            return (
+                              <div
+                                key={key}
+                                className={`rounded-2xl border p-3.5 sm:p-4 transition-all ${
+                                  gw.enabled
+                                    ? "border-emerald-400/45 bg-emerald-950/35"
+                                    : "border-indigo-400/25 bg-[#050922]"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="text-sm font-extrabold text-white">{key}</span>
+                                    <span aria-hidden="true" className="text-indigo-400/50">
+                                      ·
+                                    </span>
+                                    <span
+                                      className={`text-[11px] font-bold ${
+                                        gw.enabled ? "text-emerald-300" : "text-indigo-300/60"
+                                      }`}
+                                    >
+                                      {gw.enabled ? "Active for Players" : "Disabled"}
+                                    </span>
+                                  </div>
 
-                      <div className="space-y-3">
-                        {AGENT_GATEWAY_KEYS.map((key) => {
-                          const gw = profileGateways[key] || {
-                            enabled: false,
-                            number: "",
-                            accountType: key === "Bank" ? "Bank Account" : "Personal",
-                            instructions: "",
-                          };
-                          return (
-                            <div
-                              key={key}
-                              className={`rounded-xl border p-4 transition-colors ${
-                                gw.enabled
-                                  ? "border-emerald-200 bg-emerald-50/40"
-                                  : "border-slate-200 bg-slate-50/60"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-2.5">
-                                  <span className="text-sm font-bold text-slate-900">{key}</span>
-                                  <span
-                                    className={`text-[11px] font-semibold ${
-                                      gw.enabled ? "text-emerald-700" : "text-slate-400"
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      profileFormDirtyRef.current = true;
+                                      setProfileGateways((prev) => ({
+                                        ...prev,
+                                        [key]: {
+                                          ...prev[key],
+                                          enabled: !prev[key]?.enabled,
+                                        },
+                                      }));
+                                    }}
+                                    className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold border cursor-pointer whitespace-nowrap transition-colors ${
+                                      gw.enabled
+                                        ? "bg-emerald-500/25 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/35"
+                                        : "bg-[#10184D] border-indigo-400/35 text-indigo-100 hover:bg-[#19256E]"
                                     }`}
                                   >
-                                    {gw.enabled ? "Active for Players" : "Disabled"}
-                                  </span>
+                                    {gw.enabled ? "Enabled" : "Enable"}
+                                  </button>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    profileFormDirtyRef.current = true;
-                                    setProfileGateways((prev) => ({
-                                      ...prev,
-                                      [key]: {
-                                        ...prev[key],
-                                        enabled: !prev[key]?.enabled,
-                                      },
-                                    }));
-                                  }}
-                                  className={`min-h-[34px] px-3 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
-                                    gw.enabled
-                                      ? "bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700"
-                                      : "bg-white border-slate-300 text-slate-700 hover:bg-slate-100"
+                                {gw.enabled && (
+                                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                    <div className="sm:col-span-7">
+                                      <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
+                                        {key === "Bank"
+                                          ? "Bank Account / Routing Info"
+                                          : `${key} Number`}
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={gw.number}
+                                        onChange={(e) => {
+                                          profileFormDirtyRef.current = true;
+                                          const val = e.target.value;
+                                          setProfileGateways((prev) => ({
+                                            ...prev,
+                                            [key]: { ...prev[key], number: val },
+                                          }));
+                                        }}
+                                        placeholder={
+                                          key === "Bank"
+                                            ? "e.g. City Bank · A/C 123456789"
+                                            : `e.g. 017XXXXXXXX`
+                                        }
+                                        className="w-full min-h-[40px] rounded-xl border border-indigo-400/30 bg-[#080C2D] px-3 text-xs font-mono text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
+                                      />
+                                    </div>
+
+                                    <div className="sm:col-span-5">
+                                      <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
+                                        Account Type
+                                      </label>
+                                      <select
+                                        value={
+                                          gw.accountType ||
+                                          (key === "Bank" ? "Bank Account" : "Personal")
+                                        }
+                                        onChange={(e) => {
+                                          profileFormDirtyRef.current = true;
+                                          const val = e.target.value;
+                                          setProfileGateways((prev) => ({
+                                            ...prev,
+                                            [key]: { ...prev[key], accountType: val },
+                                          }));
+                                        }}
+                                        className="w-full min-h-[40px] rounded-xl border border-indigo-400/30 bg-[#080C2D] px-2.5 text-xs font-semibold text-white focus:outline-none focus:border-[#FACC15]"
+                                      >
+                                        {key === "Bank" ? (
+                                          <>
+                                            <option value="Bank Account" className="bg-[#080C2D]">
+                                              Bank Account
+                                            </option>
+                                            <option value="NPSB / BEFTN" className="bg-[#080C2D]">
+                                              NPSB / BEFTN
+                                            </option>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <option value="Personal" className="bg-[#080C2D]">
+                                              Personal (Send Money)
+                                            </option>
+                                            <option value="Agent" className="bg-[#080C2D]">
+                                              Agent (Cash Out)
+                                            </option>
+                                            <option value="Merchant" className="bg-[#080C2D]">
+                                              Merchant (Payment)
+                                            </option>
+                                          </>
+                                        )}
+                                      </select>
+                                    </div>
+
+                                    <div className="sm:col-span-12">
+                                      <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
+                                        Instructions for Players (Optional)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={gw.instructions || ""}
+                                        onChange={(e) => {
+                                          profileFormDirtyRef.current = true;
+                                          const val = e.target.value;
+                                          setProfileGateways((prev) => ({
+                                            ...prev,
+                                            [key]: { ...prev[key], instructions: val },
+                                          }));
+                                        }}
+                                        placeholder={`e.g. Send Money to this ${key} number and paste TrxID below.`}
+                                        className="w-full min-h-[40px] rounded-xl border border-indigo-400/30 bg-[#080C2D] px-3 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={profileSaving}
+                        className="w-full min-h-[48px] px-5 rounded-2xl bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] hover:brightness-105 text-slate-950 text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shadow-[0_10px_28px_rgba(250,204,21,0.34)] disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{profileSaving ? "Saving Desk Settings..." : "Save Desk Settings"}</span>
+                      </button>
+                    </form>
+
+                    {/* Right Sidebar: Desk Identity & Configured Channels Summary */}
+                    <aside className="lg:col-span-5 space-y-4">
+                      <div className="rounded-2xl sm:rounded-3xl border border-cyan-400/35 bg-gradient-to-b from-[#0D1342] to-[#080C2D] p-3.5 sm:p-6 space-y-4 shadow-[0_18px_44px_rgba(4,7,32,0.55)] text-slate-100">
+                        <div className="flex items-center gap-3.5 pb-4 border-b border-indigo-400/20">
+                          <UserAvatar
+                            src={previewObjectUrl || profileAvatarUrl || agent.avatarUrl}
+                            name={agent.fullName}
+                            size="lg"
+                            objectFit="contain"
+                            className="w-14 h-14 rounded-2xl border border-amber-300/40 bg-[#050922] shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-base font-extrabold text-white truncate">
+                              {agent.fullName}
+                            </p>
+                            <p className="text-xs font-mono text-cyan-300 truncate">
+                              @{agent.username}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="divide-y divide-indigo-400/15 text-xs">
+                          <div className="py-2.5 flex items-center justify-between gap-2">
+                            <span className="text-indigo-200/75">Role Tier</span>
+                            <span className="font-bold text-white">
+                              {isMasterAgent ? "Master Agent" : "Sub-Agent"}
+                            </span>
+                          </div>
+                          <div className="py-2.5 flex items-center justify-between gap-2">
+                            <span className="text-indigo-200/75">Login Email</span>
+                            <span className="font-mono text-white truncate">
+                              {currentUser.email}
+                            </span>
+                          </div>
+                          <div className="py-2.5 flex items-center justify-between gap-2">
+                            <span className="text-indigo-200/75">Commission Rate</span>
+                            <span className="font-mono font-black text-[#FACC15] tabular-nums">
+                              {stats.commissionRate}%
+                            </span>
+                          </div>
+                          <div className="py-2.5 flex items-center justify-between gap-2">
+                            <span className="text-indigo-200/75">Location</span>
+                            <span className="inline-flex items-center gap-1 text-white font-semibold">
+                              <MapPin className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                              {agent.district}, {agent.division}
+                            </span>
+                          </div>
+                          <div className="py-2.5 flex items-center justify-between gap-2">
+                            <span className="text-indigo-200/75">Desk Joined</span>
+                            <span className="font-mono text-indigo-100 tabular-nums">
+                              <Clock className="w-3 h-3 inline mr-1 text-indigo-300" />
+                              {formatDateTime(agent.createdAt || currentUser.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-indigo-400/25 bg-[#050922] p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-[#FACC15]">
+                              Active Payment Channels
+                            </span>
+                            <span className="font-mono text-xs font-bold text-emerald-300 tabular-nums">
+                              {
+                                AGENT_GATEWAY_KEYS.filter(
+                                  (k) => profileGateways[k]?.enabled && profileGateways[k]?.number
+                                ).length
+                              }{" "}
+                              / {AGENT_GATEWAY_KEYS.length} Ready
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                            {AGENT_GATEWAY_KEYS.map((key) => {
+                              const gw = profileGateways[key];
+                              const ready = Boolean(gw?.enabled && gw?.number?.trim());
+                              return (
+                                <div
+                                  key={key}
+                                  className={`rounded-xl border px-2.5 py-2 ${
+                                    ready
+                                      ? "border-emerald-400/35 bg-emerald-950/35 text-emerald-100"
+                                      : "border-indigo-400/20 bg-[#080C2D] text-indigo-300/65"
                                   }`}
                                 >
-                                  {gw.enabled ? "Enabled" : "Enable"}
-                                </button>
-                              </div>
-
-                              {gw.enabled && (
-                                <div className="mt-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                                  <div className="sm:col-span-7">
-                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                      {key === "Bank" ? "Bank Account / Routing Info" : `${key} Number`}
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={gw.number}
-                                      onChange={(e) => {
-                                        profileFormDirtyRef.current = true;
-                                        const val = e.target.value;
-                                        setProfileGateways((prev) => ({
-                                          ...prev,
-                                          [key]: { ...prev[key], number: val },
-                                        }));
-                                      }}
-                                      placeholder={
-                                        key === "Bank"
-                                          ? "e.g. City Bank · A/C 123456789"
-                                          : `e.g. 017XXXXXXXX`
-                                      }
-                                      className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono text-slate-900 focus:outline-none focus:border-slate-900"
-                                    />
-                                  </div>
-
-                                  <div className="sm:col-span-5">
-                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                      Account Type
-                                    </label>
-                                    <select
-                                      value={gw.accountType || (key === "Bank" ? "Bank Account" : "Personal")}
-                                      onChange={(e) => {
-                                        profileFormDirtyRef.current = true;
-                                        const val = e.target.value;
-                                        setProfileGateways((prev) => ({
-                                          ...prev,
-                                          [key]: { ...prev[key], accountType: val },
-                                        }));
-                                      }}
-                                      className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-slate-900"
-                                    >
-                                      {key === "Bank" ? (
-                                        <>
-                                          <option value="Bank Account">Bank Account</option>
-                                          <option value="NPSB / BEFTN">NPSB / BEFTN</option>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <option value="Personal">Personal (Send Money)</option>
-                                          <option value="Agent">Agent (Cash Out)</option>
-                                          <option value="Merchant">Merchant (Payment)</option>
-                                        </>
-                                      )}
-                                    </select>
-                                  </div>
-
-                                  <div className="sm:col-span-12">
-                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                      Instructions for Players (Optional)
-                                    </label>
-                                    <input
-                                      type="text"
-                                      value={gw.instructions || ""}
-                                      onChange={(e) => {
-                                        profileFormDirtyRef.current = true;
-                                        const val = e.target.value;
-                                        setProfileGateways((prev) => ({
-                                          ...prev,
-                                          [key]: { ...prev[key], instructions: val },
-                                        }));
-                                      }}
-                                      placeholder={`e.g. Send Money to this ${key} number and paste TrxID below.`}
-                                      className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
-                                    />
-                                  </div>
+                                  <p className="font-bold text-white">{key}</p>
+                                  <p className="font-mono truncate tabular-nums mt-0.5">
+                                    {ready ? gw?.number : gw?.enabled ? "Number needed" : "Off"}
+                                  </p>
                                 </div>
-                              )}
-                            </div>
-                          );
-                        })}
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={profileSaving}
-                      className="min-h-[44px] px-5 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer transition-colors disabled:opacity-50"
-                    >
-                      {profileSaving ? "Saving..." : "Save Desk Settings"}
-                    </button>
-                  </form>
-
-                  <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <UserAvatar
-                        src={previewObjectUrl || profileAvatarUrl || agent.avatarUrl}
-                        name={agent.fullName}
-                        size="lg"
-                        objectFit="contain"
-                        className="w-12 h-12 rounded-xl border border-slate-200 bg-slate-900"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate">
-                          {agent.fullName}
-                        </p>
-                        <p className="text-xs font-mono text-slate-500">@{agent.username}</p>
-                      </div>
-                    </div>
-                    <div className="divide-y divide-slate-100 text-xs">
-                      <div className="py-2.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Role Tier</span>
-                        <span className="font-semibold text-slate-900">
-                          {isMasterAgent ? "Master Agent" : "Sub-Agent"}
-                        </span>
-                      </div>
-                      <div className="py-2.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Login Email</span>
-                        <span className="font-mono text-slate-900 truncate">
-                          {currentUser.email}
-                        </span>
-                      </div>
-                      <div className="py-2.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Commission Rate</span>
-                        <span className="font-mono font-bold text-emerald-700">
-                          {stats.commissionRate}%
-                        </span>
-                      </div>
-                      <div className="py-2.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Location</span>
-                        <span className="inline-flex items-center gap-1 text-slate-900 font-medium">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                          {agent.district}, {agent.division}
-                        </span>
-                      </div>
-                      <div className="py-2.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-500">Desk Joined</span>
-                        <span className="font-mono text-slate-600 tabular-nums">
-                          <Clock className="w-3 h-3 inline mr-1 text-slate-400" />
-                          {formatDateTime(agent.createdAt || currentUser.createdAt)}
-                        </span>
-                      </div>
-                    </div>
+                    </aside>
                   </div>
                 </div>
               )}
@@ -3885,27 +2475,28 @@ export function AgentDashboard({
 
       {/* Add Sub-Agent Modal */}
       {subModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 bg-[#071A17] text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#030518]/80 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl sm:rounded-3xl border border-indigo-400/35 bg-[#080C2D] overflow-hidden shadow-[0_24px_64px_rgba(3,5,24,0.8)] text-slate-100">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0C1240] via-[#131756] to-[#1A1250] border-b border-indigo-400/20 text-white flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold">Add Sub-Agent</h3>
-                <p className="text-xs text-emerald-300/80">
+                <h3 className="text-base font-extrabold text-white">Add Sub-Agent</h3>
+                <p className="text-xs text-indigo-100/75 mt-0.5">
                   Sub-Agents can sign in through the standard login screen into their own Agent Desk.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSubModalOpen(false)}
-                className="w-9 h-9 rounded-lg border border-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+                aria-label="Close modal"
+                className="w-9 h-9 rounded-xl border border-indigo-400/35 bg-[#050922] text-indigo-200 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateSubAgent} className="p-6 space-y-4">
+            <form onSubmit={handleCreateSubAgent} className="p-4 sm:p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-indigo-100 mb-1.5">
                     Full Name
                   </label>
                   <input
@@ -3914,11 +2505,11 @@ export function AgentDashboard({
                     value={subFullName}
                     onChange={(e) => setSubFullName(e.target.value)}
                     placeholder="e.g. Hasan Mahmud"
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
+                    className="w-full min-h-[42px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-indigo-100 mb-1.5">
                     Username
                   </label>
                   <input
@@ -3927,11 +2518,11 @@ export function AgentDashboard({
                     value={subUsername}
                     onChange={(e) => setSubUsername(e.target.value)}
                     placeholder="sub_hasan"
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 px-3 text-sm font-mono text-slate-900 focus:outline-none focus:border-slate-900"
+                    className="w-full min-h-[42px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3 text-sm font-mono text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-indigo-100 mb-1.5">
                     Phone Number
                   </label>
                   <input
@@ -3940,11 +2531,11 @@ export function AgentDashboard({
                     value={subPhone}
                     onChange={(e) => setSubPhone(e.target.value)}
                     placeholder="01712345678"
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 px-3 text-sm font-mono text-slate-900 focus:outline-none focus:border-slate-900"
+                    className="w-full min-h-[42px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3 text-sm font-mono text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-indigo-100 mb-1.5">
                     Area / District
                   </label>
                   <input
@@ -3953,18 +2544,18 @@ export function AgentDashboard({
                     value={subDistrict}
                     onChange={(e) => setSubDistrict(e.target.value)}
                     placeholder="Mirpur, Dhaka"
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
+                    className="w-full min-h-[42px] rounded-xl border border-indigo-400/30 bg-[#050922] px-3 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                   />
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                <p className="text-xs font-bold text-slate-800">
+              <div className="rounded-2xl border border-indigo-400/25 bg-[#050922] p-4 space-y-3">
+                <p className="text-xs font-extrabold text-[#FACC15]">
                   Portal Login Credentials (Optional)
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
                       Login Email
                     </label>
                     <input
@@ -3972,11 +2563,11 @@ export function AgentDashboard({
                       value={subLoginEmail}
                       onChange={(e) => setSubLoginEmail(e.target.value)}
                       placeholder="sub@domain.com"
-                      className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+                      className="w-full min-h-[40px] rounded-xl border border-indigo-400/25 bg-[#080C2D] px-2.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
                       Login Password
                     </label>
                     <input
@@ -3984,11 +2575,11 @@ export function AgentDashboard({
                       value={subLoginPassword}
                       onChange={(e) => setSubLoginPassword(e.target.value)}
                       placeholder="Min 6 chars"
-                      className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+                      className="w-full min-h-[40px] rounded-xl border border-indigo-400/25 bg-[#080C2D] px-2.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#FACC15]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-indigo-200 mb-1">
                       Commission (%)
                     </label>
                     <input
@@ -3998,7 +2589,7 @@ export function AgentDashboard({
                       max={20}
                       value={subCommission}
                       onChange={(e) => setSubCommission(e.target.value)}
-                      className="w-full min-h-[38px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-slate-900"
+                      className="w-full min-h-[40px] rounded-xl border border-indigo-400/25 bg-[#080C2D] px-2.5 text-xs font-mono tabular-nums text-[#FACC15] focus:outline-none focus:border-[#FACC15]"
                     />
                   </div>
                 </div>
@@ -4008,14 +2599,14 @@ export function AgentDashboard({
                 <button
                   type="button"
                   onClick={() => setSubModalOpen(false)}
-                  className="min-h-[40px] px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                  className="min-h-[42px] px-4 rounded-xl border border-indigo-400/35 bg-[#10184D] hover:bg-[#19256E] text-xs font-bold text-indigo-100 cursor-pointer whitespace-nowrap"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={subSaving}
-                  className="min-h-[40px] px-5 rounded-lg bg-[#071A17] hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] hover:brightness-105 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap disabled:opacity-50 shadow-[0_6px_18px_rgba(250,204,21,0.3)]"
                 >
                   {subSaving ? "Creating..." : "Create Sub-Agent"}
                 </button>

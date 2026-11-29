@@ -182,10 +182,10 @@ export function AdminOverviewWorkspace({
   const recentAudits = useMemo(() => data.auditLogs.slice(0, 6), [data.auditLogs]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full max-w-full min-w-0 overflow-x-hidden">
       {/* 1. Executive Financial Summary Band (Single Dominant Focal Anchor) */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
-        <div className="px-5 sm:px-6 py-5 bg-[#0B1221] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+      <section className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden min-w-0">
+        <div className="px-4 sm:px-6 py-5 bg-[#0B1221] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
               <span>Financial Operations</span>
@@ -230,11 +230,11 @@ export function AdminOverviewWorkspace({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto shrink-0">
             <button
               type="button"
               onClick={onExportCsv}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap flex-1 sm:flex-none"
             >
               <Download className="w-3.5 h-3.5 text-slate-300" />
               Export CSV
@@ -242,7 +242,7 @@ export function AdminOverviewWorkspace({
             <button
               type="button"
               onClick={() => onJumpTab("payments", { paymentFilter: "pending" })}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap flex-1 sm:flex-none"
             >
               <CreditCard className="w-3.5 h-3.5 text-amber-300" />
               Verify Queue ({stats.pendingPayments})
@@ -250,7 +250,7 @@ export function AdminOverviewWorkspace({
             <button
               type="button"
               onClick={onCreateCampaign}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[38px] sm:min-h-[42px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap w-full sm:w-auto"
             >
               <Plus className="w-3.5 h-3.5" />
               New Campaign

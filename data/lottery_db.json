@@ -66,7 +66,7 @@
       "securityPinHash": "f49a28c609e31cdc5f19c72bf45fe853:9ca1e95e10beba2c379f84cc02d994ac9945d38313dcb6f291f170292b4270c45b7771e48073b110e68ecddcebcf7aca56788a4ed2bd8b2c18b364d1c67d69ee",
       "pinLockEnabled": false,
       "createdAt": "2026-11-13T15:58:27.065Z",
-      "updatedAt": "2026-11-24T09:04:40.216Z",
+      "updatedAt": "2026-11-28T15:44:51.178Z",
       "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23581C87%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23A855F7%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3EAR%3C%2Ftext%3E%3C%2Fsvg%3E",
       "spinCredits": 3,
       "dateOfBirth": "2026-11-21",
@@ -76,7 +76,10 @@
       "referralEarnings": 50,
       "referralCount": 1,
       "lastLoginIp": "127.0.0.1",
-      "deviceFingerprint": "dev_ref_owner_1"
+      "deviceFingerprint": "dev_ref_owner_1",
+      "suspendedReason": null,
+      "suspendedAt": null,
+      "restoredAt": "2026-11-28T15:45:56.100Z"
     },
     {
       "id": "u_player_nusrat",
@@ -207,7 +210,7 @@
       "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%237C2D12%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23F59E0B%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3EL7%3C%2Ftext%3E%3C%2Fsvg%3E",
       "passwordHash": "74be266cf9599d0b622a516e786cf075:133d2f8a90f9b0fb27ad95b471439c0cfa59dcad18a1d27ba4be8f14aebe79b26ff7f59b38ffcedea36dfe8e5934ddc0be6b3f2d2764afc97f1efb22718951d0",
       "role": "user",
-      "status": "blocked",
+      "status": "active",
       "balance": 25,
       "spinCredits": 1,
       "totalDeposited": 0,
@@ -223,11 +226,12 @@
       "privacyAcceptedAt": "2026-11-21T09:14:08.623Z",
       "createdAt": "2026-11-21T09:14:08.623Z",
       "updatedAt": "2026-11-21T09:14:08.726Z",
-      "suspendedReason": "Auto-suspended: 2nd account registration attempt from IP 203.0.113.77",
-      "suspendedAt": "2026-11-21T09:14:08.726Z",
+      "suspendedReason": null,
+      "suspendedAt": null,
       "referralCode": "LWLW74B81F",
       "referralEarnings": 0,
-      "referralCount": 0
+      "referralCount": 0,
+      "restoredAt": "2026-11-28T15:45:56.100Z"
     },
     {
       "id": "u_mwqasde8_d132ba5f",
@@ -311,6 +315,32 @@
       "referralCode": "LWSUBM257B",
       "referralEarnings": 0,
       "referralCount": 0
+    },
+    {
+      "id": "u_mx0l1jev_c6d6a7a6",
+      "username": "lw_788593",
+      "fullName": "Player lw_788593",
+      "email": "lw_788593@oneclick.lotterywinner.app",
+      "phone": "",
+      "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23881337%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23F43F5E%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3EL7%3C%2Ftext%3E%3C%2Fsvg%3E",
+      "passwordHash": "292c0bacbf288eb309664eb2a0ed4007:7ee9f5b59a1a3dab2fdbd4f8cf518909a67a418dc8911d9ad97392848e976893c15b3a97c65b68df12d8eb981a9ac5b046be540e1b762e678bd7d534d1acfd52",
+      "role": "user",
+      "status": "active",
+      "balance": 100,
+      "spinCredits": 1,
+      "totalDeposited": 0,
+      "totalWithdrawn": 0,
+      "winsCount": 0,
+      "securityPinHash": null,
+      "pinLockEnabled": false,
+      "otpSecret": "7ebda16e2f738987037d0e863f7b96028371e711",
+      "registeredIp": "127.0.0.1",
+      "lastLoginIp": "127.0.0.1",
+      "lastLoginAt": "2026-11-28T15:46:10.951Z",
+      "deviceFingerprint": "test_fp_new_1795880770948",
+      "registrationMethod": "one_click",
+      "createdAt": "2026-11-28T15:46:10.951Z",
+      "updatedAt": "2026-11-28T15:46:10.951Z"
     }
   ],
   "categories": [
@@ -1697,6 +1727,15 @@
   ],
   "notifications": [
     {
+      "id": "notif_1795880691179_e6d6b9",
+      "userId": "u_player_arif",
+      "title": "Account Suspended — Security Violation",
+      "message": "Multiple account creation from the same IP or device is strictly prohibited. Your account has been automatically suspended.",
+      "type": "warning",
+      "isRead": false,
+      "createdAt": "2026-11-28T15:44:51.178Z"
+    },
+    {
       "id": "notif_mwqeshur_7a120b32",
       "userId": "u_player_arif",
       "title": "Instant Agent Deposit Credited",
@@ -2331,6 +2370,81 @@
       "footerNote": "Secured Instant Checkout",
       "updatedAt": "2026-11-23T10:50:37.283Z",
       "supportEmail": "support@lotterywinner.app"
+    },
+    "seoConfig": {
+      "enabled": true,
+      "canonicalBaseUrl": "",
+      "siteName": "Lottery Winner",
+      "titleSeparator": " | ",
+      "defaultTitle": "Lottery Winner — Audited Multi-Tier Lottery & MFS Wallet Platform",
+      "defaultDescription": "Production-grade Lottery, Digital Shop & Instant MFS Rewards platform with cryptographic draws, verified winners, and bKash/Nagad/Rocket payouts.",
+      "defaultKeywords": "lottery winner, online draw bangladesh, bkash nagad rocket payout, digital store, free fire diamonds, lucky wheel, referral rewards",
+      "author": "Lottery Winner",
+      "locale": "en_US",
+      "themeColor": "#060D1E",
+      "robotsDefault": "index, follow",
+      "ogImageUrl": "/og-share-cover.jpg",
+      "ogImageAlt": "Lottery Winner — Verified Draws & Instant Digital Shop",
+      "orgLogoUrl": "/pwa-512x512.png",
+      "twitterCard": "summary_large_image",
+      "twitterHandle": "",
+      "facebookAppId": "",
+      "googleSiteVerification": "",
+      "bingSiteVerification": "",
+      "yandexVerification": "",
+      "enableJsonLd": true,
+      "enableSitemap": true,
+      "enableRobotsTxt": true,
+      "disallowPrivateRoutes": true,
+      "productTitleTemplate": "{name} — {currency}{price} ({category}) | {siteName}",
+      "productDescriptionTemplate": "Buy {name} for only {currency}{price} at {siteName}. {category} with fast verified delivery via Wallet, bKash, Nagad, Rocket & Upay.",
+      "lotteryTitleTemplate": "{name} — Win {currency}{prize} (Entry {currency}{fee}) | {siteName}",
+      "lotteryDescriptionTemplate": "Enter {name} for {currency}{fee} and compete for the {currency}{prize} audited prize pool at {siteName}. Cryptographic draw & instant payout.",
+      "pageOverrides": {
+        "home": {
+          "title": "Lottery Winner — Audited Multi-Tier Lottery, Digital Shop & Instant MFS Rewards",
+          "description": "Join verified SHA-256 lottery draws, instant bKash/Nagad/Rocket wallet payouts, Lucky Wheel bonus spins, and curated digital & gaming deals.",
+          "keywords": "lottery winner, online lottery bangladesh, bkash lottery, instant prize draw, digital shop, lucky wheel",
+          "ogImageUrl": "",
+          "robots": "index, follow"
+        },
+        "shop": {
+          "title": "Digital & Gaming Shop Panel — Instant Auto-Delivery | Lottery Winner",
+          "description": "Buy Canva Pro, Windows 11 keys, Free Fire diamonds, Carrom Pool packs, SMM boosts, spin bundles, and lottery tickets with instant bKash, Nagad & Wallet checkout.",
+          "keywords": "digital shop bangladesh, free fire topup, canva pro bd, smm service, gaming topup bkash",
+          "ogImageUrl": "",
+          "robots": "index, follow"
+        },
+        "referrals": {
+          "title": "Referral Rewards & Lifetime Commission Program | Lottery Winner",
+          "description": "Invite friends with your custom referral code and earn instant signup bonuses plus recurring commission on deposits and ticket purchases.",
+          "keywords": "referral bonus bangladesh, earn money invite friends, passive commission program",
+          "ogImageUrl": "",
+          "robots": "index, follow"
+        },
+        "lucky_wheel": {
+          "title": "Lucky Wheel Bonus Spins — Win Instant Cash & Credits | Lottery Winner",
+          "description": "Spin the audited Lucky Wheel to win instant wallet cash rewards, bonus spin credits, and promo prizes credited directly to your balance.",
+          "keywords": "lucky wheel spin win, instant cash spin, bonus spin rewards",
+          "ogImageUrl": "",
+          "robots": "index, follow"
+        },
+        "daily_task": {
+          "title": "Daily Micro-Tasks & Instant Wallet Rewards | Lottery Winner",
+          "description": "Complete verified daily tasks, social actions, and promo missions to earn instant Taka wallet payouts every day.",
+          "keywords": "daily task earn money, micro tasks bangladesh, instant wallet reward",
+          "ogImageUrl": "",
+          "robots": "index, follow"
+        },
+        "chat": {
+          "title": "Community Chat & Live Winner Feed | Lottery Winner",
+          "description": "Connect with verified winners, district agents, and 24/7 customer support in real time.",
+          "keywords": "lottery community chat, verified winners feed, live agent support",
+          "ogImageUrl": "",
+          "robots": "index, follow"
+        }
+      },
+      "updatedAt": "2026-11-28T15:44:51.172Z"
     }
   },
   "auditLogs": [
@@ -7181,11 +7295,11 @@
     "policy": {
       "oneClickRegistrationEnabled": true,
       "requirePrivacyConsent": true,
-      "requireRegisterCaptcha": true,
-      "requireLoginCaptcha": true,
-      "maxAccountsPerIp": 1,
-      "autoSuspendMultiAccount": true,
-      "autoBlockIpOnMultiAccount": true,
+      "requireRegisterCaptcha": false,
+      "requireLoginCaptcha": false,
+      "maxAccountsPerIp": 5,
+      "autoSuspendMultiAccount": false,
+      "autoBlockIpOnMultiAccount": false,
       "enforceDeviceFingerprint": true,
       "blockDisposableEmails": true,
       "maxFailedLogins": 5,
@@ -7194,6 +7308,27 @@
     },
     "blockedIps": [],
     "events": [
+      {
+        "id": "sec_1795880737712_4401ebf2",
+        "type": "BLOCKED_IP_ATTEMPT",
+        "severity": "warning",
+        "ip": "127.0.0.1",
+        "deviceFingerprint": "unique_fp_1795880737712",
+        "message": "Blocked IP (127.0.0.1) attempted account registration. Block reason: Auto-blocked: Multi-account violation (arif_99)",
+        "createdAt": "2026-11-28T15:45:37.713Z"
+      },
+      {
+        "id": "sec_1795880691179_a4b77dbf",
+        "type": "MULTI_ACCOUNT_AUTO_SUSPEND",
+        "severity": "critical",
+        "ip": "127.0.0.1",
+        "deviceFingerprint": "test_fp_123",
+        "affectedUsernames": [
+          "arif_99"
+        ],
+        "message": "2nd account attempt blocked from IP 127.0.0.1. Auto-suspended linked account(s): arif_99 + IP auto-blocked.",
+        "createdAt": "2026-11-28T15:44:51.179Z"
+      },
       {
         "id": "sec_1795438290511_afc119fc",
         "type": "CAPTCHA_FAILED",
@@ -7336,11 +7471,12 @@
         "createdAt": "2026-11-21T09:14:08.711Z"
       }
     ],
-    "updatedAt": "2026-11-23T12:51:30.511Z"
+    "updatedAt": "2026-11-28T15:45:37.713Z"
   },
   "referrals": {
     "config": {
       "enabled": true,
+      "requireDepositForCommission": true,
       "signupBonusForReferrer": 5,
       "signupBonusForInvitee": 15,
       "depositCommissionPercent": 5,

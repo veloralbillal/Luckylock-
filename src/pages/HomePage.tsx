@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -9,6 +10,7 @@ import {
   ShoppingCart,
   Ticket,
   Trophy,
+  UserCheck,
   Wallet,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -38,6 +40,9 @@ interface HomePageProps {
   onOpenShop: () => void;
   onOpenWheel: () => void;
   onOpenTasks: () => void;
+  onOpenBlog: () => void;
+  onOpenWinners: () => void;
+  onOpenAgentNetwork: () => void;
 }
 
 function getRankTone(rank: number): string {
@@ -332,6 +337,9 @@ export function HomePage({
   onOpenShop,
   onOpenWheel,
   onOpenTasks,
+  onOpenBlog,
+  onOpenWinners,
+  onOpenAgentNetwork,
 }: HomePageProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [announcementIndex, setAnnouncementIndex] = useState(0);
@@ -837,6 +845,93 @@ export function HomePage({
                   {user ? `${readyTasksCount} Ready` : "4 Missions"}
                 </p>
                 <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-sky-300/70 bg-sky-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
+                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
+                </span>
+              </div>
+            </motion.button>
+          </div>
+
+          {/* 3 More Quick Feature Cards: Blog & News, Winners Hall, Agent Network */}
+          <div
+            aria-label="Additional Features"
+            className="grid grid-cols-3 gap-2 sm:gap-4 mt-2"
+          >
+            {/* Blog & News Card */}
+            <motion.button
+              type="button"
+              onClick={onOpenBlog}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              className="group relative rounded-2xl border border-purple-400/65 bg-gradient-to-b from-[#4C1D95] via-[#2E1065] to-[#120826] shadow-[0_10px_26px_rgba(109,40,217,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+            >
+              <div className="flex flex-col items-center">
+                <BookOpen className="w-5 h-5 sm:w-7 sm:h-7 text-purple-300 drop-shadow-[0_2px_10px_rgba(216,180,254,0.45)]" />
+                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+                  Blog &amp; News
+                </h2>
+              </div>
+              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
+                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
+                  Guides &amp; Tips
+                </p>
+                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-purple-300/70 bg-purple-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
+                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
+                </span>
+              </div>
+            </motion.button>
+
+            {/* Winners Hall Card */}
+            <motion.button
+              type="button"
+              onClick={onOpenWinners}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, delay: 0.20, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              className="group relative rounded-2xl border border-amber-400/65 bg-gradient-to-b from-[#78350F] via-[#451A03] to-[#1C0A00] shadow-[0_10px_26px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+            >
+              <div className="flex flex-col items-center">
+                <Trophy className="w-5 h-5 sm:w-7 sm:h-7 text-amber-400 drop-shadow-[0_2px_10px_rgba(250,204,21,0.45)]" />
+                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+                  Winners Hall
+                </h2>
+              </div>
+              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
+                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
+                  Wall of Fame
+                </p>
+                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-amber-300/70 bg-amber-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
+                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
+                </span>
+              </div>
+            </motion.button>
+
+            {/* Agent Network Card */}
+            <motion.button
+              type="button"
+              onClick={onOpenAgentNetwork}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              className="group relative rounded-2xl border border-emerald-400/65 bg-gradient-to-b from-[#064E3B] via-[#022C22] to-[#011C16] shadow-[0_10px_26px_rgba(16,185,129,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+            >
+              <div className="flex flex-col items-center">
+                <UserCheck className="w-5 h-5 sm:w-7 sm:h-7 text-emerald-300 drop-shadow-[0_2px_10px_rgba(52,211,153,0.45)]" />
+                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+                  Agent Network
+                </h2>
+              </div>
+              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
+                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
+                  Earn Commission
+                </p>
+                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-emerald-300/70 bg-emerald-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
                   <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
                 </span>
               </div>

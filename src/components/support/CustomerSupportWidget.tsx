@@ -18,6 +18,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../ToastProvider";
+import { dispatchNativeBarNotification } from "../../lib/nativeNotifications";
 import {
   buildSupportAttachmentUrl,
   connectSupportSocket,
@@ -104,6 +105,8 @@ export function CustomerSupportWidget({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const currentChat = viewingClosedChat || activeChat;
   const currentChatIdRef = useRef<string | null>(null);
@@ -307,6 +310,29 @@ export function CustomerSupportWidget({
                 .then((detail) => setMessages(detail.messages || []))
                 .catch(() => {});
             }
+          }
+        } else if (event === "support:message_push") {
+          const title = (payload.title as string | undefined) || `${siteName} Support`;
+          const message = (payload.message as string | undefined) || "New support reply received.";
+          const tag = (payload.tag as string | undefined) || `support_msg_${Date.now()}`;
+          const url = (payload.url as string | undefined) || "/?openSupport=1";
+          const pushChatId = payload.chatId as string | undefined;
+          const isFocusedOnSameChat =
+            openRef.current &&
+            viewRef.current === "chat" &&
+            document.visibilityState === "visible" &&
+            Boolean(pushChatId && currentChatIdRef.current === pushChatId);
+
+          if (!isFocusedOnSameChat) {
+            void dispatchNativeBarNotification({
+              title,
+              body: message,
+              tag,
+              url,
+              actionTitle: "Open Support",
+              requireInteraction: true,
+              playSound: true,
+            });
           }
         }
       },

@@ -1,37 +1,107 @@
 const TOKEN_KEY = "lw_auth_token";
 const DEVICE_FP_KEY = "lw_device_fp_v1";
+const DEVICE_COOKIE_KEY = "lw_dev_id";
 let cachedCsrfToken: string | null = null;
+let cachedHardwareFingerprint: string | null = null;
 
-function hashShort(input: string): string {
-  let h = 2166136261;
+function hashFnv32(input: string, seed = 2166136261): string {
+  let h = seed >>> 0;
   for (let i = 0; i < input.length; i++) {
     h ^= input.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  return (h >>> 0).toString(36);
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+function getCanvasSignature(): string {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 240;
+    canvas.height = 48;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "nocanvas";
+    ctx.textBaseline = "top";
+    ctx.font = "14px 'Arial', sans-serif";
+    ctx.fillStyle = "#f60";
+    ctx.fillRect(10, 4, 62, 20);
+    ctx.fillStyle = "#069";
+    ctx.fillText("LW-Shield-Fp#94", 12, 8);
+    ctx.fillStyle = "rgba(102, 204, 0, 0.7)";
+    ctx.fillText("DeviceLock", 18, 24);
+    return hashFnv32(canvas.toDataURL(), 0x811c9dc5);
+  } catch {
+    return "nocanvas";
+  }
+}
+
+function getWebglSignature(): string {
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      canvas.getContext("webgl") ||
+      (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
+    if (!gl) return "nogl";
+    const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+    const vendor = debugInfo
+      ? String(gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) || "")
+      : String(gl.getParameter(gl.VENDOR) || "");
+    const renderer = debugInfo
+      ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || "")
+      : String(gl.getParameter(gl.RENDERER) || "");
+    return hashFnv32(`${vendor}|${renderer}`, 0x9e3779b9);
+  } catch {
+    return "nogl";
+  }
 }
 
 export function getClientDeviceFingerprint(): string {
+  if (cachedHardwareFingerprint) return cachedHardwareFingerprint;
   try {
-    const existing = localStorage.getItem(DEVICE_FP_KEY);
-    if (existing && existing.length >= 12) return existing;
+    const nav = navigator as Navigator & { deviceMemory?: number };
     const traits = [
-      navigator.userAgent || "",
-      navigator.language || "",
+      nav.platform || "",
+      nav.language || "",
       String(screen.width || 0),
       String(screen.height || 0),
+      String(screen.colorDepth || 0),
+      String(window.devicePixelRatio || 1),
       String(Intl.DateTimeFormat().resolvedOptions().timeZone || ""),
-      String(navigator.hardwareConcurrency || 0),
+      String(nav.hardwareConcurrency || 0),
+      String(nav.deviceMemory || 0),
+      String(nav.maxTouchPoints || 0),
+      getCanvasSignature(),
+      getWebglSignature(),
     ].join("|");
-    const randPart =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID().replace(/-/g, "").slice(0, 14)
-        : Math.random().toString(36).slice(2, 16);
-    const fp = `dev_${hashShort(traits)}_${randPart}`;
-    localStorage.setItem(DEVICE_FP_KEY, fp);
-    return fp;
+    const h1 = hashFnv32(traits, 0x811c9dc5);
+    const h2 = hashFnv32(traits.split("").reverse().join(""), 0x01000193);
+    cachedHardwareFingerprint = `hw_${h1}${h2}`;
+    return cachedHardwareFingerprint;
   } catch {
-    return "dev_fallback_browser";
+    return "hw_fallback_browser";
+  }
+}
+
+export function getClientDeviceToken(): string {
+  try {
+    let token = localStorage.getItem(DEVICE_FP_KEY) || "";
+    if (!token && typeof document !== "undefined") {
+      const m = document.cookie.match(new RegExp(`(?:^|; )${DEVICE_COOKIE_KEY}=([^;]+)`));
+      if (m?.[1]) token = decodeURIComponent(m[1]);
+    }
+    if (!token || token.length < 12) {
+      const randPart =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+          : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+      token = `dt_${randPart}`;
+    }
+    localStorage.setItem(DEVICE_FP_KEY, token);
+    if (typeof document !== "undefined") {
+      document.cookie = `${DEVICE_COOKIE_KEY}=${encodeURIComponent(token)}; path=/; max-age=31536000; SameSite=Lax`;
+    }
+    return token;
+  } catch {
+    return "";
   }
 }
 
@@ -71,9 +141,11 @@ export async function apiRequest<T>(
   } = {}
 ): Promise<T> {
   const method = options.method || "GET";
+  const deviceToken = getClientDeviceToken();
   const headers: Record<string, string> = {
     Accept: "application/json",
     "X-Device-Fingerprint": getClientDeviceFingerprint(),
+    ...(deviceToken ? { "X-Device-Token": deviceToken } : {}),
   };
 
   const token = getStoredToken();

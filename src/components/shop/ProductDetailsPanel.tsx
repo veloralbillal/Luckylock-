@@ -271,21 +271,21 @@ export function ProductDetailsPanel({
   ];
 
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
+    <section className="rounded-[24px] border border-blue-400/20 bg-gradient-to-b from-[#0E1A3D]/95 to-[#09122D]/95 text-white overflow-hidden shadow-[0_18px_46px_rgba(5,10,30,0.55)]">
       {/* Header & Interactive Tab Bar */}
-      <div className="px-5 sm:px-6 pt-5 pb-3 border-b border-slate-200/80 bg-[#FAF9F6]">
+      <div className="px-5 sm:px-6 pt-5 pb-3.5 border-b border-white/10 bg-[#12204B]/75">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-950">
+            <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-white">
               Product Details
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-indigo-200/80 mt-0.5">
               {getShopCategoryLabel(category)}
               <span aria-hidden="true"> · </span>
               {getDeliveryModeLabel(deliveryMode)}
             </p>
           </div>
-          <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+          <span className="text-[11px] font-mono text-amber-300/90 tabular-nums">
             SKU: {product.id}
           </span>
         </div>
@@ -293,7 +293,7 @@ export function ProductDetailsPanel({
         <div
           role="tablist"
           aria-label="Product detail sections"
-          className="mt-4 flex items-center gap-1 overflow-x-auto pb-1 -mb-1"
+          className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1 -mb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -305,10 +305,10 @@ export function ProductDetailsPanel({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`relative min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                   active
-                    ? "bg-[#0C111D] text-white"
-                    : "text-slate-600 hover:text-slate-950 hover:bg-slate-200/60"
+                    ? "bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-400 text-[#071128] shadow-[0_4px_14px_rgba(250,204,21,0.25)]"
+                    : "text-indigo-200 hover:text-white hover:bg-white/10"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -333,30 +333,30 @@ export function ProductDetailsPanel({
             >
               {/* Structured Full Description */}
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-300">
                   About This Product
                 </h3>
-                <p className="mt-2 text-sm sm:text-[15px] text-slate-700 leading-relaxed whitespace-pre-line">
+                <p className="mt-2 text-sm sm:text-[15px] text-indigo-100/90 leading-relaxed whitespace-pre-line">
                   {product.description}
                 </p>
               </div>
 
-              <div className="h-px bg-slate-100" />
+              <div className="h-px bg-white/10" />
 
               {/* Product-Aware Key Highlights Grid */}
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-300">
                   Key Highlights
                 </h3>
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
                   {highlights.map((hl) => (
                     <div key={hl.title} className="flex items-start gap-2.5">
-                      <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <div>
-                        <p className="text-xs sm:text-sm font-semibold text-slate-900">
+                        <p className="text-xs sm:text-sm font-semibold text-white">
                           {hl.title}
                         </p>
-                        <p className="mt-0.5 text-xs text-slate-600 leading-relaxed">
+                        <p className="mt-0.5 text-xs text-indigo-200/80 leading-relaxed">
                           {hl.detail}
                         </p>
                       </div>
@@ -365,17 +365,17 @@ export function ProductDetailsPanel({
                 </div>
               </div>
 
-              <div className="h-px bg-slate-100" />
+              <div className="h-px bg-white/10" />
 
               {/* What You Need At Checkout */}
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-300">
                   What to Prepare for Checkout
                 </h3>
                 <ul className="mt-2.5 space-y-2">
                   {checkoutRequirements.map((req) => (
-                    <li key={req} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700">
-                      <span className="text-emerald-600 font-bold leading-5" aria-hidden="true">
+                    <li key={req} className="flex items-start gap-2 text-xs sm:text-sm text-indigo-100/85">
+                      <span className="text-amber-300 font-bold leading-5" aria-hidden="true">
                         ·
                       </span>
                       <span>{req}</span>
@@ -394,19 +394,19 @@ export function ProductDetailsPanel({
               exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             >
-              <dl className="divide-y divide-slate-100 text-sm">
+              <dl className="divide-y divide-white/10 text-sm">
                 {detailedSpecs.map((spec, idx) => (
                   <div
                     key={spec.label}
-                    className={`py-3 px-3 -mx-3 rounded-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 ${
-                      idx % 2 === 0 ? "bg-[#FAF9F6]" : "bg-white"
+                    className={`py-3 px-3 -mx-3 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 ${
+                      idx % 2 === 0 ? "bg-white/[0.04]" : "bg-transparent"
                     }`}
                   >
-                    <dt className="text-xs sm:text-sm text-slate-500">{spec.label}</dt>
+                    <dt className="text-xs sm:text-sm text-indigo-200/75">{spec.label}</dt>
                     <dd className="flex items-center gap-2 sm:justify-end">
                       <span
-                        className={`text-xs sm:text-sm font-semibold text-slate-900 sm:text-right ${
-                          spec.mono ? "font-mono tabular-nums" : ""
+                        className={`text-xs sm:text-sm font-semibold text-white sm:text-right ${
+                          spec.mono ? "font-mono tabular-nums text-amber-200" : ""
                         }`}
                       >
                         {spec.value}
@@ -422,10 +422,10 @@ export function ProductDetailsPanel({
                             )
                           }
                           aria-label="Copy product code"
-                          className="p-1 rounded-md text-slate-400 hover:text-slate-900 hover:bg-slate-200/60 cursor-pointer"
+                          className="p-1.5 rounded-lg text-indigo-300 hover:text-amber-300 hover:bg-white/10 cursor-pointer transition-colors"
                         >
                           {copiedKey === `sku:${product.id}` ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
@@ -450,12 +450,12 @@ export function ProductDetailsPanel({
               <ol className="space-y-4">
                 {deliverySteps.map((s) => (
                   <li key={s.step} className="flex items-start gap-3.5">
-                    <span className="w-8 h-8 rounded-lg bg-[#0C111D] text-white font-mono text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0 tabular-nums shadow-md">
                       {s.step}
                     </span>
                     <div>
-                      <p className="text-sm font-bold text-slate-900">{s.title}</p>
-                      <p className="mt-0.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      <p className="text-sm font-bold text-white">{s.title}</p>
+                      <p className="mt-0.5 text-xs sm:text-sm text-indigo-200/80 leading-relaxed">
                         {s.desc}
                       </p>
                     </div>
@@ -463,32 +463,32 @@ export function ProductDetailsPanel({
                 ))}
               </ol>
 
-              <div className="h-px bg-slate-100" />
+              <div className="h-px bg-white/10" />
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div className="flex items-start gap-2">
-                  <Mail className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Mail className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-semibold text-slate-900">Email &amp; Inbox Copy</p>
-                    <p className="text-slate-600 mt-0.5">
+                    <p className="font-semibold text-white">Email &amp; Inbox Copy</p>
+                    <p className="text-indigo-200/75 mt-0.5">
                       Confirmation &amp; delivery logs saved to your account.
                     </p>
                   </div>
                 </div>
                 <div className="flex items-start gap-2">
-                  <CreditCard className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <CreditCard className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-semibold text-slate-900">Protected Payments</p>
-                    <p className="text-slate-600 mt-0.5">
+                    <p className="font-semibold text-white">Protected Payments</p>
+                    <p className="text-indigo-200/75 mt-0.5">
                       Store Wallet, Bangla QR, MFS, Bank &amp; Crypto supported.
                     </p>
                   </div>
                 </div>
                 <div className="flex items-start gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-semibold text-slate-900">Verified Fulfillment</p>
-                    <p className="text-slate-600 mt-0.5">
+                    <p className="font-semibold text-white">Verified Fulfillment</p>
+                    <p className="text-indigo-200/75 mt-0.5">
                       Backed by Admin Desk review &amp; transparent status tracking.
                     </p>
                   </div>
@@ -504,7 +504,7 @@ export function ProductDetailsPanel({
               animate={{ opacity: 1, y: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="divide-y divide-slate-100"
+              className="divide-y divide-white/10"
             >
               {faqs.map((item, idx) => {
                 const isOpen = openFaqIdx === idx;
@@ -516,12 +516,12 @@ export function ProductDetailsPanel({
                       aria-expanded={isOpen}
                       className="w-full flex items-center justify-between gap-3 text-left py-1 cursor-pointer group"
                     >
-                      <span className="text-xs sm:text-sm font-semibold text-slate-900 group-hover:text-emerald-700 transition-colors">
+                      <span className="text-xs sm:text-sm font-semibold text-white group-hover:text-amber-300 transition-colors">
                         {item.q}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
-                          isOpen ? "rotate-180 text-slate-900" : ""
+                        className={`w-4 h-4 text-indigo-300 shrink-0 transition-transform duration-200 ${
+                          isOpen ? "rotate-180 text-amber-300" : ""
                         }`}
                       />
                     </button>
@@ -534,7 +534,7 @@ export function ProductDetailsPanel({
                           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                           className="overflow-hidden"
                         >
-                          <p className="pt-2 pb-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                          <p className="pt-2 pb-1 text-xs sm:text-sm text-indigo-200/85 leading-relaxed">
                             {item.a}
                           </p>
                         </motion.div>
@@ -549,26 +549,26 @@ export function ProductDetailsPanel({
       </div>
 
       {/* Quiet Footer Metadata Bar */}
-      <div className="px-5 sm:px-6 py-3 border-t border-slate-100 bg-[#FAF9F6] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+      <div className="px-5 sm:px-6 py-3 border-t border-white/10 bg-[#0B1535] flex flex-wrap items-center justify-between gap-3 text-xs text-indigo-200/80">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+          <span className="inline-flex items-center gap-1.5 font-medium text-white">
             {isAgentListing ? (
-              <Store className="w-3.5 h-3.5 text-emerald-700" />
+              <Store className="w-3.5 h-3.5 text-emerald-400" />
             ) : (
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
             )}
             {isAgentListing ? `Seller @${product.submittedByUsername}` : "Official Store Guarantee"}
           </span>
           {topCoupon && (
             <>
-              <span aria-hidden="true" className="text-slate-300">
+              <span aria-hidden="true" className="text-white/25">
                 ·
               </span>
-              <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700">
+              <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-300">
                 <TicketPercent className="w-3.5 h-3.5" />
                 {topCoupon.code}
                 {topCoupon.expiresAt && (
-                  <span className="font-sans font-normal text-slate-500 inline-flex items-center gap-0.5 ml-1">
+                  <span className="font-sans font-normal text-indigo-200/75 inline-flex items-center gap-0.5 ml-1">
                     <Clock className="w-3 h-3" />
                     {formatCouponTimeRemaining(topCoupon.expiresAt)}
                   </span>
@@ -581,16 +581,16 @@ export function ProductDetailsPanel({
         <button
           type="button"
           onClick={() => onCopyProductLink(product)}
-          className="inline-flex items-center gap-1.5 font-semibold text-slate-700 hover:text-slate-950 cursor-pointer"
+          className="inline-flex items-center gap-1.5 font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
         >
           {copiedKey === `link:${product.id}` ? (
             <>
-              <Check className="w-3.5 h-3.5 text-emerald-600" />
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
               Link Copied
             </>
           ) : (
             <>
-              <Link2 className="w-3.5 h-3.5 text-slate-500" />
+              <Link2 className="w-3.5 h-3.5" />
               Copy Direct Link
             </>
           )}
