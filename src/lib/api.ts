@@ -1,8 +1,15 @@
 const TOKEN_KEY = "lw_auth_token";
 const DEVICE_FP_KEY = "lw_device_fp_v1";
 const DEVICE_COOKIE_KEY = "lw_dev_id";
+let inMemoryAuthToken: string | null = null;
 let cachedCsrfToken: string | null = null;
 let cachedHardwareFingerprint: string | null = null;
+
+try {
+  localStorage.removeItem(TOKEN_KEY);
+} catch {
+  // Ignore storage unavailability
+}
 
 function hashFnv32(input: string, seed = 2166136261): string {
   let h = seed >>> 0;
@@ -106,20 +113,13 @@ export function getClientDeviceToken(): string {
 }
 
 export function getStoredToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+  return inMemoryAuthToken;
 }
 
 export function setStoredToken(token: string | null): void {
+  inMemoryAuthToken = token ? token : null;
   try {
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-    }
+    localStorage.removeItem(TOKEN_KEY);
   } catch {
     // Ignore storage unavailability
   }
@@ -138,6 +138,7 @@ export async function apiRequest<T>(
   options: {
     method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
+    headers?: Record<string, string>;
   } = {}
 ): Promise<T> {
   const method = options.method || "GET";
@@ -146,6 +147,7 @@ export async function apiRequest<T>(
     Accept: "application/json",
     "X-Device-Fingerprint": getClientDeviceFingerprint(),
     ...(deviceToken ? { "X-Device-Token": deviceToken } : {}),
+    ...(options.headers || {}),
   };
 
   const token = getStoredToken();
@@ -158,11 +160,23 @@ export async function apiRequest<T>(
     headers["X-CSRF-Token"] = await ensureCsrfToken();
   }
 
-  let response = await fetch(path, {
+  const normalizedPath =
+    path.startsWith("/") && !path.startsWith("/api/") && !path.startsWith("/api?") && path !== "/api"
+      ? `/api${path}`
+      : path;
+
+  const requestBody =
+    typeof options.body === "string"
+      ? options.body
+      : options.body !== undefined
+      ? JSON.stringify(options.body)
+      : undefined;
+
+  let response = await fetch(normalizedPath, {
     method,
     headers,
     credentials: "include",
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    body: requestBody,
   });
 
   // If CSRF token expired after server restart, refresh once and retry
@@ -171,19 +185,37 @@ export async function apiRequest<T>(
     if (cloned?.message?.toLowerCase().includes("csrf")) {
       cachedCsrfToken = null;
       headers["X-CSRF-Token"] = await ensureCsrfToken();
-      response = await fetch(path, {
+      response = await fetch(normalizedPath, {
         method,
         headers,
         credentials: "include",
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        body: requestBody,
       });
     }
   }
 
-  const data = await response.json().catch(() => ({
-    success: false,
-    message: "Unexpected server response.",
-  }));
+  const rawText = await response.text().catch(() => "");
+  let data: { success?: boolean; message?: string } | null = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as { success?: boolean; message?: string };
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!data) {
+    const cleanText = rawText
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 140);
+    throw new Error(
+      cleanText
+        ? `Server returned non-JSON response (HTTP ${response.status}): ${cleanText}`
+        : `Unexpected server response (HTTP ${response.status || "network"}).`
+    );
+  }
 
   if (!response.ok || data.success === false) {
     throw new Error(data.message || `Request failed (${response.status})`);

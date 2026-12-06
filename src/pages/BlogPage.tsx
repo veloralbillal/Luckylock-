@@ -384,6 +384,7 @@ function VerifiedShieldBallsArt() {
 interface BlogPageProps {
   currencySymbol: string;
   user: PublicUser | null;
+  initialPostId?: string | null;
   onBackHome: () => void;
   onOpenShop: () => void;
   onOpenProfile?: () => void;
@@ -395,6 +396,7 @@ interface BlogPageProps {
 export function BlogPage({
   currencySymbol,
   user,
+  initialPostId,
   onBackHome,
   onOpenShop,
   onOpenProfile,
@@ -408,6 +410,7 @@ export function BlogPage({
   const [posts, setPosts] = useState<BlogPost[]>(INITIAL_FALLBACK_POSTS);
   const [postsLoading, setPostsLoading] = useState(true);
   const [activeArticle, setActiveArticle] = useState<BlogPost | null>(null);
+  const appliedInitialPostRef = useRef<string | null>(null);
   const [likedPosts, setLikedPosts] = useState<Record<string, boolean>>({});
   const [bannerImgFailed, setBannerImgFailed] = useState(false);
 
@@ -449,16 +452,26 @@ export function BlogPage({
         }
         setLikedPosts((prev) => ({ ...prev, ...likedMap }));
         setCommentCounts((prev) => ({ ...prev, ...countMap }));
-        setActiveArticle((curr) =>
-          curr ? res.posts.find((p) => p.id === curr.id) || curr : null
-        );
+        setActiveArticle((curr) => {
+          if (curr) {
+            return res.posts.find((p) => p.id === curr.id) || curr;
+          }
+          if (initialPostId && appliedInitialPostRef.current !== initialPostId) {
+            const matched = res.posts.find((p) => p.id === initialPostId);
+            if (matched) {
+              appliedInitialPostRef.current = initialPostId;
+              return matched;
+            }
+          }
+          return null;
+        });
       }
     } catch {
       // Keep fallback posts on transient failure
     } finally {
       if (!silent) setPostsLoading(false);
     }
-  }, []);
+  }, [initialPostId]);
 
   const loadCommentCounts = useCallback(async () => {
     try {

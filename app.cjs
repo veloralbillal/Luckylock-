@@ -1,38 +1,197 @@
 /**
- * cPanel / Plesk / Phusion Passenger / PM2 Direct Startup Entrypoint
+ * cPanel / Plesk / Phusion Passenger / PM2 / LiteSpeed Startup Entrypoint
  *
- * Ensures process.cwd() always points to the uploaded app folder before loading
- * dist/server.cjs so .env, dist/, and data/ resolve reliably on every hosting panel.
+ * Designed for instant (<200ms) startup on shared hosting so LiteSpeed/Passenger
+ * never hits a 503 startup timeout or LVE memory kill.
  */
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-// Always anchor working directory to this project root (critical for cPanel Passenger)
+// Always anchor working directory to this project root (critical for cPanel/Passenger)
 process.chdir(__dirname);
 process.env.NODE_ENV = "production";
+if (!process.env.UV_THREADPOOL_SIZE) {
+  process.env.UV_THREADPOOL_SIZE = "2";
+}
 
-const distServer = path.resolve(__dirname, "dist", "server.cjs");
-const prebuiltServer = path.resolve(__dirname, "prebuilt", "server.cjs");
-const hasDist = fs.existsSync(distServer);
-const hasPrebuilt = fs.existsSync(prebuiltServer);
-
-let serverBundle = hasDist ? distServer : prebuiltServer;
-if (hasDist && hasPrebuilt) {
+const logStartupMessage = (label, err) => {
+  const details = err && err.stack ? err.stack : String(err || "");
+  const line = `[${new Date().toISOString()}] ${label} (${process.version}):\n${details}\n\n`;
+  console.error(line);
   try {
-    const distTime = fs.statSync(distServer).mtimeMs;
-    const prebuiltTime = fs.statSync(prebuiltServer).mtimeMs;
-    serverBundle = prebuiltTime > distTime ? prebuiltServer : distServer;
+    const dataDir = path.resolve(__dirname, "data");
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    fs.appendFileSync(path.join(dataDir, "startup-error.log"), line, "utf8");
   } catch {
-    serverBundle = distServer;
+    // Ignore log write failures on read-only filesystems
+  }
+};
+
+function startFallbackDiagnosticServer(reason) {
+  try {
+    const http = require("http");
+    const rawPort = (process.env.PORT || "").trim();
+    const listenTarget = rawPort && /^\d+$/.test(rawPort) ? Number(rawPort) : rawPort || 3000;
+    const escaped = String(reason || "Unknown startup error")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Server Setup Required</title></head><body style="font-family:system-ui,sans-serif;background:#060D1E;color:#F8FAFC;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;"><div style="max-width:560px;width:100%;background:#0F172A;border:1px solid rgba(251,191,36,.35);border-radius:16px;padding:24px;"><h2 style="margin:0 0 8px;color:#FBBF24;">Node.js Hosting Setup Required</h2><p style="margin:0 0 12px;color:#CBD5E1;font-size:14px;line-height:1.6;">The Node.js process started cleanly, but the application bundle or dependencies could not load:</p><pre style="white-space:pre-wrap;word-break:break-word;background:#020617;border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:12px;color:#FCA5A5;font-size:12px;">${escaped}</pre><p style="margin:12px 0 0;color:#94A3B8;font-size:12px;">In cPanel Setup Node.js App: click <b>Run NPM Install</b> (if <code>node_modules</code> is missing), ensure <code>dist/</code> is uploaded, then click <b>Restart</b>. Full log: <code>data/startup-error.log</code>.</p></div></body></html>`
+      );
+    });
+    server.listen(listenTarget, () => {
+      console.error("[FallbackDiagnosticServer] Listening on", listenTarget);
+    });
+  } catch (err) {
+    logStartupMessage("FallbackDiagnosticServerFailed", err);
+    process.exit(1);
   }
 }
 
-if (!fs.existsSync(serverBundle)) {
-  console.error(
-    "[Installer] Production build not found at dist/server.cjs or prebuilt/server.cjs.\n" +
-      "Please run `npm install && npm run build` before starting app.cjs."
-  );
-  process.exit(1);
+// Prevent silent worker crashes (503) on transient background async errors
+if (!process.listenerCount("unhandledRejection")) {
+  process.on("unhandledRejection", (reason) => {
+    logStartupMessage("UnhandledRejection", reason);
+  });
+}
+if (!process.listenerCount("uncaughtException")) {
+  process.on("uncaughtException", (err) => {
+    logStartupMessage("UncaughtException", err);
+    if (err && (err.code === "EADDRINUSE" || err.code === "EACCES")) {
+      process.exit(1);
+    }
+  });
 }
 
-require(serverBundle);
+const distDir = path.resolve(__dirname, "dist");
+const prebuiltDir = path.resolve(__dirname, "prebuilt");
+
+function isValidBundleDir(dir) {
+  try {
+    const serverFile = path.join(dir, "server.cjs");
+    const indexFile = path.join(dir, "index.html");
+    if (!fs.existsSync(serverFile) || !fs.existsSync(indexFile)) {
+      return { valid: false, mtimeMs: 0, serverFile };
+    }
+    const html = fs.readFileSync(indexFile, "utf8");
+    const match = html.match(/src=["'](\/assets\/[^"']+\.js)["']/i);
+    if (match && match[1]) {
+      const assetRel = match[1].replace(/^\/+/, "");
+      if (!fs.existsSync(path.join(dir, assetRel))) {
+        return { valid: false, mtimeMs: 0, serverFile };
+      }
+    }
+    const serverStat = fs.statSync(serverFile);
+    const indexStat = fs.statSync(indexFile);
+    return {
+      valid: true,
+      mtimeMs: Math.min(serverStat.mtimeMs, indexStat.mtimeMs),
+      serverFile,
+    };
+  } catch {
+    return { valid: false, mtimeMs: 0, serverFile: path.join(dir, "server.cjs") };
+  }
+}
+
+const distCheck = isValidBundleDir(distDir);
+const prebuiltCheck = isValidBundleDir(prebuiltDir);
+
+const candidates = [];
+if (distCheck.valid && prebuiltCheck.valid) {
+  if (prebuiltCheck.mtimeMs > distCheck.mtimeMs) {
+    candidates.push(prebuiltCheck.serverFile, distCheck.serverFile);
+  } else {
+    candidates.push(distCheck.serverFile, prebuiltCheck.serverFile);
+  }
+} else if (distCheck.valid) {
+  candidates.push(distCheck.serverFile);
+} else if (prebuiltCheck.valid) {
+  candidates.push(prebuiltCheck.serverFile);
+} else {
+  const distServer = path.join(distDir, "server.cjs");
+  const prebuiltServer = path.join(prebuiltDir, "server.cjs");
+  if (fs.existsSync(distServer)) candidates.push(distServer);
+  if (fs.existsSync(prebuiltServer)) candidates.push(prebuiltServer);
+}
+
+// Fast fallback (~100ms): if someone uploaded raw source without dist/ or prebuilt/,
+// bundle ONLY server.ts using esbuild with single-thread LVE caps so CloudLinux never kills it.
+if (candidates.length === 0) {
+  const esbuildBin = path.join(
+    __dirname,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "esbuild.cmd" : "esbuild"
+  );
+  const serverTs = path.join(__dirname, "server.ts");
+  const outServer = path.join(distDir, "server.cjs");
+  if (fs.existsSync(esbuildBin) && fs.existsSync(serverTs)) {
+    try {
+      if (!fs.existsSync(distDir)) fs.mkdirSync(distDir, { recursive: true });
+      execFileSync(
+        esbuildBin,
+        [
+          "server.ts",
+          "--bundle",
+          "--platform=node",
+          "--target=node18",
+          "--format=cjs",
+          "--packages=external",
+          "--outfile=dist/server.cjs",
+        ],
+        {
+          cwd: __dirname,
+          stdio: "inherit",
+          timeout: 15000,
+          env: {
+            ...process.env,
+            GOMAXPROCS: "1",
+            RAYON_NUM_THREADS: "1",
+            TOKIO_WORKER_THREADS: "1",
+            UV_THREADPOOL_SIZE: "1",
+          },
+        }
+      );
+      if (fs.existsSync(outServer)) {
+        candidates.push(outServer);
+      }
+    } catch (err) {
+      logStartupMessage("FastServerCompileFailed", err);
+    }
+  }
+}
+
+let lastBootError =
+  "Production build not found at dist/server.cjs or prebuilt/server.cjs. Run `npm install && npm run build`.";
+
+if (candidates.length === 0) {
+  logStartupMessage("MissingBuild", lastBootError);
+  startFallbackDiagnosticServer(lastBootError);
+} else {
+  let booted = false;
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      require(candidate);
+      booted = true;
+      break;
+    } catch (err) {
+      lastBootError = err && err.message ? err.message : String(err);
+      logStartupMessage(`BootAttemptFailed(${path.basename(path.dirname(candidate))})`, err);
+    }
+  }
+
+  if (!booted) {
+    startFallbackDiagnosticServer(lastBootError);
+  }
+}

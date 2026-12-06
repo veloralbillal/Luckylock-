@@ -8,7 +8,7 @@ import { RefundNoticeModal } from "./components/RefundNoticeModal";
 import { CustomerSupportWidget } from "./components/support/CustomerSupportWidget";
 import { ToastProvider, useToast } from "./components/ToastProvider";
 import { TopNav, type NavTarget } from "./components/TopNav";
-import { apiRequest, getStoredToken, setStoredToken } from "./lib/api";
+import { apiRequest, setStoredToken } from "./lib/api";
 import {
   dispatchNativeBarNotification,
   hasDispatchedOneMinuteWarning,
@@ -21,6 +21,7 @@ import { syncClientSeoMetadata } from "./lib/seoClient";
 import { AdminDashboard } from "./pages/AdminDashboard";
 import { AdminInboxChatPage } from "./pages/admin/AdminInboxChatPage";
 import { AdminReferralUserDetailsPage } from "./pages/admin/AdminReferralUserDetailsPage";
+import { AdminSmsStorePage } from "./pages/admin/AdminSmsStorePage";
 import { AdminUserDetailsPage } from "./pages/admin/AdminUserDetailsPage";
 import { AgentDashboard } from "./pages/AgentDashboard";
 import { AuthModal } from "./pages/AuthModal";
@@ -81,6 +82,7 @@ type ActiveScreen =
   | "admin-inbox-chat"
   | "admin-referral-user"
   | "admin-user-details"
+  | "admin-sms-store"
   | "agent"
   | "support-rep"
   | "install"
@@ -136,7 +138,8 @@ function getDefaultNavForScreen(screen: ActiveScreen): NavTarget {
     screen === "admin" ||
     screen === "admin-inbox-chat" ||
     screen === "admin-referral-user" ||
-    screen === "admin-user-details"
+    screen === "admin-user-details" ||
+    screen === "admin-sms-store"
   ) {
     return "admin";
   }
@@ -275,6 +278,9 @@ function parseRoutePath(rawPath: string): {
       adminUserDetailsId: decodeURIComponent(matchAdminUserDetails[1]),
     };
   }
+  if (/^\/admin\/sms-store(?:\/|\?|$)/i.test(normalized)) {
+    return { screen: "admin-sms-store", campaignSlug: null };
+  }
   if (/^\/admin(?:\/|\?|$)/i.test(normalized)) {
     return { screen: "admin", campaignSlug: null };
   }
@@ -374,12 +380,20 @@ function AppShell() {
   const [activeNav, setActiveNav] = useState<NavTarget>("home");
   const [selectedCampaignSlug, setSelectedCampaignSlug] = useState<string | null>(null);
   const [selectedShopProductId, setSelectedShopProductId] = useState<string | null>(null);
+  const [selectedBlogPostId, setSelectedBlogPostId] = useState<string | null>(null);
   const [activeShopProductMeta, setActiveShopProductMeta] = useState<ShopItem | null>(null);
   const [shopOriginScreen, setShopOriginScreen] = useState<"home" | "dashboard">("home");
   const [pendingShopCheckoutAuth, setPendingShopCheckoutAuth] = useState(false);
   const [shopCheckoutResumeTick, setShopCheckoutResumeTick] = useState(0);
   const [adminInitialTab, setAdminInitialTab] = useState<
-    "overview" | "inbox" | "referrals" | "users" | "shop-orders" | "shop-add-product" | "shop-coupons"
+    | "overview"
+    | "inbox"
+    | "referrals"
+    | "users"
+    | "sms-forwarder"
+    | "shop-orders"
+    | "shop-add-product"
+    | "shop-coupons"
   >("overview");
   const [adminInboxTarget, setAdminInboxTarget] = useState<AdminInboxTargetRef | null>(null);
   const [adminReferralUserId, setAdminReferralUserId] = useState<string | null>(null);
@@ -402,6 +416,8 @@ function AppShell() {
   const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
   const [popupEventOpen, setPopupEventOpen] = useState(false);
   const [popupDismissedVersion, setPopupDismissedVersion] = useState<string | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const referralPromptHandledRef = useRef(false);
   const handledCompletedDrawsRef = useRef<Set<string>>(new Set());
   const handledRefundEventsRef = useRef<Set<string>>(new Set());
   const handledOneMinuteWarningsRef = useRef<Set<string>>(new Set());
@@ -448,7 +464,13 @@ function AppShell() {
 
   // Capture ?ref=CODE from referral links and persist for registration auto-fill
   useEffect(() => {
+    if (!sessionChecked || referralPromptHandledRef.current) return;
     try {
+      // Skip payment return redirects (/wallet/deposit?ref=...) which carry an invoice reference
+      if ((window.location.pathname || "").startsWith("/wallet/deposit")) {
+        referralPromptHandledRef.current = true;
+        return;
+      }
       const searchParams = new URLSearchParams(window.location.search || "");
       let refParam = searchParams.get("ref") || "";
       if (!refParam && window.location.hash.includes("?")) {
@@ -456,9 +478,10 @@ function AppShell() {
         refParam = new URLSearchParams(hashQuery).get("ref") || "";
       }
       const cleanRef = refParam.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+      referralPromptHandledRef.current = true;
       if (cleanRef) {
         localStorage.setItem("lw_pending_ref_code", cleanRef);
-        if (!getStoredToken()) {
+        if (!user) {
           showToast(`Referral code ${cleanRef} applied! Create an account to claim your bonus.`, "success");
           setAuthModal({ open: true, mode: "register" });
         }
@@ -466,7 +489,7 @@ function AppShell() {
     } catch {
       // Ignore storage or URL parse issues
     }
-  }, [showToast]);
+  }, [sessionChecked, user, showToast]);
 
   const pushRoute = useCallback(
     (
@@ -561,7 +584,6 @@ function AppShell() {
   }, [showToast]);
 
   const restoreSession = useCallback(async () => {
-    if (!getStoredToken()) return;
     try {
       const res = await apiRequest<{ user: PublicUser }>("/api/auth/me");
       setUser(res.user);
@@ -574,6 +596,8 @@ function AppShell() {
     } catch {
       setStoredToken(null);
       setUser(null);
+    } finally {
+      setSessionChecked(true);
     }
   }, [pushRoute]);
 
@@ -603,10 +627,8 @@ function AppShell() {
     const connect = () => {
       if (!active) return;
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const token = getStoredToken();
-      const wsUrl = `${protocol}//${window.location.host}/ws/chat${
-        token ? `?token=${encodeURIComponent(token)}` : ""
-      }`;
+      // Authenticated via HttpOnly lw_session cookie on same-origin WebSocket upgrade.
+      const wsUrl = `${protocol}//${window.location.host}/ws/chat`;
 
       try {
         socket = new WebSocket(wsUrl);
@@ -726,7 +748,12 @@ function AppShell() {
                 body: notif.message,
                 tag: notif.tag || notif.id || `notif_${Date.now()}`,
                 url: notif.url || "/",
-                actionTitle: notif.category ? "Open Message" : "Open",
+                actionTitle:
+                  notif.category === "shop_order"
+                    ? "View Order"
+                    : notif.category
+                    ? "Open Message"
+                    : "Open",
                 requireInteraction: true,
                 vibrate: notif.type === "win" ? [300, 100, 300, 100, 400] : [220, 90, 220],
                 playSound: true,
@@ -1108,11 +1135,34 @@ function AppShell() {
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [pushRoute]);
 
+  const openAdminSmsStore = useCallback(() => {
+    setAdminInitialTab("sms-forwarder");
+    const current = parseCurrentRoute(window.history.state);
+    if (current.screen !== "admin") {
+      window.history.replaceState(
+        { screen: "admin", nav: "admin", campaignSlug: null },
+        "",
+        buildAppUrl("/admin")
+      );
+    }
+    pushRoute("admin-sms-store", "admin", "/admin/sms-store", { inAppParent: true });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pushRoute]);
+
+  const backToAdminSmsForwarder = useCallback(() => {
+    setAdminInitialTab("sms-forwarder");
+    pushRoute("admin", "admin", "/admin", { replace: true });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pushRoute]);
+
   const openFeatureRoute = useCallback(
     (screen: "shop" | "lucky-wheel" | "daily-task" | "blog" | "winners" | "agent-network") => {
       if (screen === "shop") {
         openShopPage("home");
         return;
+      }
+      if (screen === "blog") {
+        setSelectedBlogPostId(null);
       }
       pushRoute(screen, "home", `/${screen}`);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1193,6 +1243,9 @@ function AppShell() {
               adminInboxTarget: { userId: uId },
             });
           }
+        } else if (cleanUrl === "/admin/shop-orders") {
+          setAdminInitialTab("shop-orders");
+          pushRoute("admin", "admin", "/admin");
         } else if (cleanUrl === "/admin") {
           pushRoute("admin", "admin", "/admin");
         } else if (cleanUrl === "/agent") {
@@ -1336,6 +1389,7 @@ function AppShell() {
       activeScreen === "admin-inbox-chat" ||
       activeScreen === "admin-referral-user" ||
       activeScreen === "admin-user-details" ||
+      activeScreen === "admin-sms-store" ||
       activeScreen === "agent" ||
       activeScreen === "support-rep" ||
       activeScreen === "shop" ||
@@ -1562,7 +1616,8 @@ function AppShell() {
   const isSeparateAdmin =
     (activeScreen === "admin" ||
       activeScreen === "admin-referral-user" ||
-      activeScreen === "admin-user-details") &&
+      activeScreen === "admin-user-details" ||
+      activeScreen === "admin-sms-store") &&
     Boolean(user && (user.role === "admin" || user.role === "moderator"));
   const isSeparateAgent =
     activeScreen === "agent" &&
@@ -1629,7 +1684,10 @@ function AppShell() {
           onOpenShop={() => openFeatureRoute("shop")}
           onOpenWheel={() => openFeatureRoute("lucky-wheel")}
           onOpenTasks={() => openFeatureRoute("daily-task")}
-          onOpenBlog={() => openFeatureRoute("blog")}
+          onOpenBlog={(postId) => {
+            setSelectedBlogPostId(postId || null);
+            openFeatureRoute("blog");
+          }}
           onOpenWinners={() => openFeatureRoute("winners")}
           onOpenAgentNetwork={() => openFeatureRoute("agent-network")}
         />
@@ -1639,6 +1697,7 @@ function AppShell() {
         <BlogPage
           currencySymbol={overview.settings.currencySymbol}
           user={user}
+          initialPostId={selectedBlogPostId}
           onBackHome={() => handleNavigate("home")}
           onOpenShop={() => openFeatureRoute("shop")}
           onOpenProfile={() => handleNavigate("profile")}
@@ -1859,6 +1918,11 @@ function AppShell() {
           onOpenChat={() => handleNavigate("chat")}
           onOpenOtp={openOtpPage}
           onOpenVideoPromo={openVideoPromoPage}
+          onOpenBlog={(postId) => {
+            setSelectedBlogPostId(postId ?? null);
+            pushRoute("blog", "home", "/blog");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
           onLogout={handleLogout}
         />
       )}
@@ -1892,6 +1956,7 @@ function AppShell() {
             onOpenInboxConversation={openAdminInboxChat}
             onOpenReferralUserDetails={openAdminReferralUserDetails}
             onOpenUserDetails={openAdminUserDetails}
+            onOpenSmsStore={openAdminSmsStore}
             onOpenSupportRepPortal={() => {
               pushRoute("support-rep", "home", "/support/rep");
               window.scrollTo({ top: 0, behavior: "auto" });
@@ -1938,6 +2003,12 @@ function AppShell() {
             onOpenReferralDetails={openAdminReferralUserDetails}
             onRefreshParent={loadPublicOverview}
           />
+        )}
+
+      {activeScreen === "admin-sms-store" &&
+        user &&
+        (user.role === "admin" || user.role === "moderator") && (
+          <AdminSmsStorePage onBack={backToAdminSmsForwarder} />
         )}
 
       {activeScreen === "agent" &&

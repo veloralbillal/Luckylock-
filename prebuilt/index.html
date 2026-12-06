@@ -31,8 +31,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="/assets/index-BK0bG4wn.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-D53bPe4e.css">
+    <script type="module" crossorigin src="/assets/index-eIfWhnIt.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-D9ylb32i.css">
   </head>
   <body class="bg-[#060D1E] text-slate-100 antialiased selection:bg-amber-300 selection:text-slate-950">
     <div id="root">
@@ -43,6 +43,23 @@
     <script>
       (function () {
         var bootErr = "";
+        var isRawSourceHtml = !!document.querySelector('script[src*="/src/main.tsx"]');
+        var hasViteClient = !!document.querySelector('script[src*="/@vite/client"]');
+        var isStaticSourceTrap = isRawSourceHtml && !hasViteClient;
+
+        if (isStaticSourceTrap) {
+          var p = window.location.pathname || "/";
+          if (p === "/" || p === "/index.html") {
+            fetch("/api/health", { cache: "no-store" })
+              .then(function (r) {
+                if (r && r.ok) {
+                  window.location.replace("/home" + (window.location.search || "") + (window.location.hash || ""));
+                }
+              })
+              .catch(function () {});
+          }
+        }
+
         window.addEventListener("error", function (ev) {
           if (!window.__lwAppMounted && ev && ev.message) {
             bootErr = ev.message;
@@ -57,12 +74,11 @@
           if (window.__lwAppMounted) return;
           var root = document.getElementById("root");
           if (!root) return;
-          var isRawSourceHtml = !!document.querySelector('script[src*="/src/main.tsx"]');
-          var reason = bootErr
+          var reason = isStaticSourceTrap
+            ? "Hosting served source index.html instead of Node.js app (app.cjs). Click below to open app."
+            : bootErr
             ? bootErr
-            : isRawSourceHtml
-            ? "Hosting served source index.html instead of Node.js app (app.cjs)."
-            : "App bundle could not initialize. Clear browser cache and reload.";
+            : "App bundle is taking longer than expected. Clear cache and reload.";
           root.innerHTML =
             '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#060D1E;color:#F8FAFC;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">' +
             '<div style="max-width:420px;width:100%;background:#0F172A;border:1px solid rgba(251,191,36,0.3);border-radius:16px;padding:20px;">' +
@@ -75,19 +91,33 @@
           var btn = document.getElementById("lw-clear-reload");
           if (btn) {
             btn.onclick = function () {
+              var nextPath = isStaticSourceTrap
+                ? "/home"
+                : window.location.pathname && window.location.pathname !== "/index.html"
+                ? window.location.pathname
+                : "/";
               var finish = function () {
-                window.location.href = "/?v=" + Date.now();
+                window.location.replace(nextPath + "?v=" + Date.now());
               };
-              if ("serviceWorker" in navigator) {
-                navigator.serviceWorker.getRegistrations().then(function (regs) {
-                  return Promise.all(regs.map(function (r) { return r.unregister(); }));
-                }).then(finish).catch(finish);
-              } else {
-                finish();
+              var tasks = [];
+              if ("caches" in window && window.caches && typeof window.caches.keys === "function") {
+                tasks.push(
+                  window.caches.keys().then(function (keys) {
+                    return Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+                  }).catch(function () {})
+                );
               }
+              if ("serviceWorker" in navigator) {
+                tasks.push(
+                  navigator.serviceWorker.getRegistrations().then(function (regs) {
+                    return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                  }).catch(function () {})
+                );
+              }
+              Promise.all(tasks).then(finish, finish);
             };
           }
-        }, 4000);
+        }, isStaticSourceTrap ? 2500 : 15000);
       })();
     </script>
   </body>

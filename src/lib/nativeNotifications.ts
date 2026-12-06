@@ -91,7 +91,7 @@ export function registerLotteryServiceWorker(): Promise<ServiceWorkerRegistratio
   }
   if (!swRegistrationPromise) {
     swRegistrationPromise = navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .then(async (reg) => {
         try {
           await navigator.serviceWorker.ready;

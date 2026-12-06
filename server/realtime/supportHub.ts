@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server as HttpServer } from "http";
 import { WebSocket, WebSocketServer } from "ws";
 import { getDbSnapshot, withTransaction } from "../db";
-import { verifySessionToken } from "../security";
+import { isSameOriginRequest, verifySessionToken } from "../security";
 
 export interface SupportSocket extends WebSocket {
   actorType?: "customer" | "representative" | "admin";
@@ -205,6 +205,11 @@ export function attachSupportWebSocket(server: HttpServer) {
     if (pathname !== "/ws/support") {
       return;
     }
+    if (!isSameOriginRequest(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
 
     const params = parseQueryParams(req);
     const mode = params.get("mode") || "customer";
@@ -217,7 +222,7 @@ export function attachSupportWebSocket(server: HttpServer) {
     const authorizedChatIds = new Set<string>();
 
     if (mode === "representative") {
-      const repToken = params.get("repToken") || extractCookieValue(req, "lw_support_rep");
+      const repToken = extractCookieValue(req, "lw_support_rep") || params.get("repToken");
       const payload = repToken ? verifySessionToken(repToken) : null;
       if (payload && payload.role === "support_representative" && support) {
         const rep = support.representatives.find(
@@ -235,7 +240,7 @@ export function attachSupportWebSocket(server: HttpServer) {
         }
       }
     } else if (mode === "admin") {
-      const adminToken = params.get("token") || extractCookieValue(req, "lw_session");
+      const adminToken = extractCookieValue(req, "lw_session") || params.get("token");
       const payload = adminToken ? verifySessionToken(adminToken) : null;
       if (payload && (payload.role === "admin" || payload.role === "moderator")) {
         const adminUser = db.users.find((u) => u.id === payload.uid && u.status === "active");
@@ -246,9 +251,25 @@ export function attachSupportWebSocket(server: HttpServer) {
         }
       }
     } else {
-      // Customer private channel: authorized via signed chat customer token or authenticated user session
+      // Customer private channel: authorized via signed HttpOnly cookie, signed chat token, or authenticated user session
+      const bagCookie = extractCookieValue(req, "lw_support_cust");
+      const bagPayload = bagCookie ? verifySessionToken(bagCookie) : null;
+      if (bagPayload && bagPayload.role === "support_customer_bag" && support) {
+        for (const cid of bagPayload.uid.split(",").map((s) => s.trim()).filter(Boolean)) {
+          const chat = support.chats.find((c) => c.id === cid);
+          if (chat) {
+            if (!actorType) {
+              actorType = "customer";
+              actorId = chat.id;
+              actorName = chat.customerName;
+            }
+            authorizedChatIds.add(chat.id);
+          }
+        }
+      }
+
       const customerToken = params.get("customerToken");
-      const userToken = params.get("token") || extractCookieValue(req, "lw_session");
+      const userToken = extractCookieValue(req, "lw_session") || params.get("token");
       const custPayload = customerToken ? verifySessionToken(customerToken) : null;
       const userPayload = userToken ? verifySessionToken(userToken) : null;
 

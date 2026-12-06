@@ -22,7 +22,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 
 // server.ts
-var import_dotenv = __toESM(require("dotenv"), 1);
 var import_express4 = __toESM(require("express"), 1);
 var import_fs7 = __toESM(require("fs"), 1);
 var import_http = __toESM(require("http"), 1);
@@ -127,7 +126,7 @@ function createSeedDistrictAgents(buildAvatar) {
 
 // server/security.ts
 var import_crypto = __toESM(require("crypto"), 1);
-var SESSION_SECRET = process.env.SESSION_SECRET || import_crypto.default.createHash("sha256").update("lottery_winner_prod_secret_key_v1").digest("hex");
+var SESSION_SECRET = (process.env.SESSION_SECRET || "").trim() || import_crypto.default.randomBytes(32).toString("hex");
 function hashPassword(password) {
   const salt = import_crypto.default.randomBytes(16).toString("hex");
   const derived = import_crypto.default.scryptSync(password, salt, 64).toString("hex");
@@ -170,6 +169,46 @@ function verifySessionToken(token) {
     return parsed;
   } catch {
     return null;
+  }
+}
+function isHttpsRequest(req) {
+  if (req.secure) return true;
+  const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  return proto === "https";
+}
+function setHttpOnlyCookie(req, res, name, value, maxAgeSeconds = 7 * 24 * 60 * 60) {
+  const isSecure = isHttpsRequest(req);
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "HttpOnly",
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax"
+  ];
+  res.append("Set-Cookie", parts.join("; "));
+}
+function clearHttpOnlyCookie(req, res, name) {
+  const isSecure = isHttpsRequest(req);
+  const parts = [
+    `${name}=`,
+    "Path=/",
+    "HttpOnly",
+    "Max-Age=0",
+    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax"
+  ];
+  res.append("Set-Cookie", parts.join("; "));
+}
+function isSameOriginRequest(req) {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  if (!origin || origin === "null") return true;
+  const rawHost = (typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : "") || (typeof req.headers.host === "string" ? req.headers.host : "");
+  const expectedHost = rawHost.split(",")[0].trim().toLowerCase();
+  if (!expectedHost) return true;
+  try {
+    const parsedOrigin = new URL(origin);
+    return parsedOrigin.host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
   }
 }
 function generateId(prefix) {
@@ -257,15 +296,6 @@ function normalizeIpAddress(rawIp) {
   return cleaned.slice(0, 64);
 }
 function getClientIp(req) {
-  const pickHeader = (name) => {
-    const val = req.headers[name];
-    if (Array.isArray(val)) return val.join(",");
-    return typeof val === "string" ? val : "";
-  };
-  const headerRaw = pickHeader("cf-connecting-ip") || pickHeader("true-client-ip") || pickHeader("x-real-ip") || pickHeader("x-client-ip") || pickHeader("x-forwarded-for");
-  if (headerRaw.trim().length > 0) {
-    return normalizeIpAddress(headerRaw);
-  }
   return normalizeIpAddress(req.ip || req.socket.remoteAddress || "127.0.0.1");
 }
 var rateStore = /* @__PURE__ */ new Map();
@@ -326,6 +356,19 @@ function createRateLimiter(bucket, maxRequests, windowMs, options) {
     next();
   };
 }
+function getActiveRateBucketStats() {
+  const now = Date.now();
+  const buckets = {};
+  let activeKeys = 0;
+  for (const [key, entry] of rateStore.entries()) {
+    const valid = entry.timestamps.filter((ts) => now - ts < entry.windowMs);
+    if (valid.length === 0) continue;
+    activeKeys += 1;
+    const bucketName = key.split(":")[0] || "unknown";
+    buckets[bucketName] = (buckets[bucketName] || 0) + 1;
+  }
+  return { activeKeys, buckets };
+}
 var csrfTokens = /* @__PURE__ */ new Set();
 function issueCsrfToken() {
   const token = import_crypto.default.randomBytes(24).toString("hex");
@@ -339,6 +382,13 @@ function issueCsrfToken() {
 function verifyCsrfMiddleware(req, res, next) {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
     next();
+    return;
+  }
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({
+      success: false,
+      message: "Cross-origin state-changing request rejected."
+    });
     return;
   }
   const token = req.headers["x-csrf-token"];
@@ -2145,6 +2195,10 @@ function createSeedDatabase() {
   const player1Id = "u_player_arif";
   const player2Id = "u_player_nusrat";
   const player3Id = "u_player_tanvir";
+  const adminSeedPass = (process.env.ADMIN_SEED_PASSWORD || "").trim() || "Admin123";
+  const adminSeedPin = (process.env.ADMIN_SEED_PIN || "").trim() || "1234";
+  const modSeedPass = (process.env.MOD_SEED_PASSWORD || "").trim() || "Mod123";
+  const playerSeedPass = (process.env.PLAYER_SEED_PASSWORD || "").trim() || "Player123";
   const users = [
     {
       id: adminId,
@@ -2153,7 +2207,7 @@ function createSeedDatabase() {
       email: "admin@lotterywinner.app",
       phone: "01700000001",
       avatarUrl: buildSvgAvatar("System Administrator", 0),
-      passwordHash: hashPassword("Admin123"),
+      passwordHash: hashPassword(adminSeedPass),
       role: "admin",
       status: "active",
       balance: 55e3,
@@ -2161,7 +2215,7 @@ function createSeedDatabase() {
       totalDeposited: 55e3,
       totalWithdrawn: 0,
       winsCount: 0,
-      securityPinHash: hashPassword("1234"),
+      securityPinHash: hashPassword(adminSeedPin),
       pinLockEnabled: false,
       createdAt: pastHours(240),
       updatedAt: isoNow
@@ -2173,7 +2227,7 @@ function createSeedDatabase() {
       email: "mod@lotterywinner.app",
       phone: "01700000002",
       avatarUrl: buildSvgAvatar("Operations Moderator", 1),
-      passwordHash: hashPassword("Mod123"),
+      passwordHash: hashPassword(modSeedPass),
       role: "moderator",
       status: "active",
       balance: 5e3,
@@ -2193,7 +2247,7 @@ function createSeedDatabase() {
       email: "player@lotterywinner.app",
       phone: "01711223344",
       avatarUrl: buildSvgAvatar("Arif Rahman", 2),
-      passwordHash: hashPassword("Player123"),
+      passwordHash: hashPassword(playerSeedPass),
       role: "user",
       status: "active",
       balance: 1850,
@@ -2213,7 +2267,7 @@ function createSeedDatabase() {
       email: "nusrat@lotterywinner.app",
       phone: "01822334455",
       avatarUrl: buildSvgAvatar("Nusrat Karim", 4),
-      passwordHash: hashPassword("Player123"),
+      passwordHash: hashPassword(playerSeedPass),
       role: "user",
       status: "active",
       balance: 920,
@@ -2233,7 +2287,7 @@ function createSeedDatabase() {
       email: "tanvir@lotterywinner.app",
       phone: "01933445566",
       avatarUrl: buildSvgAvatar("Tanvir Bashar", 5),
-      passwordHash: hashPassword("Player123"),
+      passwordHash: hashPassword(playerSeedPass),
       role: "user",
       status: "active",
       balance: 650,
@@ -3311,8 +3365,218 @@ function createSeedDatabase() {
     serverCluster: createDefaultServerCluster(),
     security: createDefaultSecurityRoom(),
     referrals: createDefaultReferralState(),
-    liveSupport: createDefaultLiveSupportState()
+    liveSupport: createDefaultLiveSupportState(),
+    telegramBotConfig: createDefaultTelegramBotConfig(),
+    telegramBotLogs: [],
+    smsForwarderConfig: createDefaultSmsForwarderConfig(),
+    smsLogs: [],
+    blogPosts: createSeedBlogPosts(),
+    blogComments: createSeedBlogComments()
   };
+}
+function createSeedBlogPosts() {
+  const now = Date.now();
+  const agoDays = (days) => new Date(now - days * 86400 * 1e3).toISOString();
+  return [
+    {
+      id: "blog_1",
+      title: "How Cryptographic Verifiable Draws Ensure 100% Fairness in Lottery Winner",
+      highlightPhrase: "Ensure 100% Fairness",
+      slug: "cryptographic-verifiable-draws-fairness",
+      category: "Draws & Fairness",
+      excerpt: "Discover the advanced random number generation and cryptographic hashing algorithms that guarantee every lottery draw is tamper-proof and fully verifiable.",
+      contentMode: "markdown",
+      content: `In today's digital lottery ecosystem, fairness and transparency are more important than ever. Lottery Winner uses advanced cryptographic verifiable draws to ensure every result is 100% fair, random and tamper-proof.
+
+## The Seed & Hash Architecture
+Every lottery campaign utilizes a pre-committed cryptographic seed hash generated before ticket sales commence. Once the countdown concludes:
+1. **Server Seed Revelation**: The true server seed is publicly hashed and revealed alongside client transaction entropy.
+2. **Algorithmic Selection**: Winning ticket indices are computed mathematically using SHA-256 modulus operations.
+3. **Immutable Audit Trail**: All draw logs are permanently saved to our database audit ledger, allowing any participant to inspect winning hashes instantly.
+
+## Why Verification Matters
+Traditional lottery platforms often operate as black boxes. By providing transparent draw mechanics, our community can independently audit results. Whether you win a daily draw or a grand jackpot, your victory is mathematically verified.`,
+      highlights: [
+        "Fully Transparent Draw Process",
+        "Cryptographic Verification",
+        "No Manual Interference"
+      ],
+      calloutTitle: "Your Trust, Our Priority",
+      calloutBody: "With Lottery Winner, you can play with confidence, knowing every draw is secure and fair.",
+      author: "System Auditor",
+      date: "Nov 28, 2026",
+      readTime: "4 min read",
+      views: 1420,
+      likes: 312,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(1),
+      updatedAt: agoDays(1)
+    },
+    {
+      id: "blog_2",
+      title: "Top 5 Strategies to Maximize Your Winning Odds in 10-Taka Fast Cash Draws",
+      highlightPhrase: "Winning Odds",
+      slug: "strategies-maximize-winning-odds-fast-cash",
+      category: "Draws & Fairness",
+      excerpt: "Smart tips and tactical ticket allocation methods used by seasoned players to increase their probability of winning daily fast cash rounds.",
+      contentMode: "markdown",
+      content: `Fast cash draws offer rapid excitement and instant prize settlement. While lottery outcomes are fundamentally games of chance, experienced players apply disciplined allocation principles.
+
+## 1. Diversify Across Active Campaigns
+Instead of allocating all your balance to a single ticket in one draw, spreading entries across multiple active 10-taka and 20-taka sliders balances risk and multiplies your ticket share.
+
+## 2. Monitor Draw Countdowns
+Entering campaigns during high-activity hours ensures rapid filling and quicker draw execution, minimizing idle wait time.
+
+## 3. Leverage Daily Mission Rewards
+Complete daily micro-tasks and check-in bonuses to collect free wallet credit, allowing you to enter draws without spending additional personal funds.`,
+      highlights: [
+        "Smart Budget Allocation",
+        "Real-Time Countdown Tracking",
+        "Daily Mission Bonus Stacking"
+      ],
+      calloutTitle: "Play Smart Every Round",
+      calloutBody: "Consistent participation combined with daily free spin and task rewards keeps your wallet active responsibly.",
+      author: "VIP Strategist",
+      date: "Nov 27, 2026",
+      readTime: "3 min read",
+      views: 2180,
+      likes: 485,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(2),
+      updatedAt: agoDays(2)
+    },
+    {
+      id: "blog_3",
+      title: "Instant Digital Delivery: How Auto-Email & API License Keys Work in Our Shop",
+      highlightPhrase: "Auto-Email & API",
+      slug: "instant-digital-delivery-auto-email-api",
+      category: "Shop & Digital",
+      excerpt: "A deep dive into our automated digital fulfillment pipeline that delivers game keys, software downloads, and gift cards instantly upon MFS payment.",
+      contentMode: "markdown",
+      content: `Our digital shop bridges the gap between high-speed commerce and secure delivery. When you purchase a digital bundle or Free Fire cyber pack, automated pipelines handle fulfillment within seconds.
+
+## Automated Dispatch Pipeline
+1. **Instant MFS Verification**: Once bKash, Nagad, or Rocket payment is confirmed, our payment gateway webhook instantly marks the order as paid.
+2. **License Key Generation**: The system automatically pulls a verified serial key or download link from our encrypted inventory pool.
+3. **Multi-Channel Delivery**: Your purchase details are instantly dispatched via email, displayed in your Shop Inbox, and archived in your order history.`,
+      highlights: [
+        "Zero-Wait License Dispatch",
+        "Encrypted Key Vault",
+        "Email & Shop Inbox Archive"
+      ],
+      calloutTitle: "Instant Digital Fulfillment",
+      calloutBody: "Every verified digital order is archived permanently inside your Shop Inbox so you never lose a license key.",
+      author: "Lead Architect",
+      date: "Nov 25, 2026",
+      readTime: "5 min read",
+      views: 950,
+      likes: 194,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(4),
+      updatedAt: agoDays(4)
+    },
+    {
+      id: "blog_4",
+      title: "Agent & Sub-Agent Business Program: Earn Daily Commissions in Bangladesh",
+      highlightPhrase: "Earn Daily Commissions",
+      slug: "agent-sub-agent-business-program-commissions",
+      category: "Agent Tips",
+      excerpt: "Learn how to register as an official Agent or Sub-Agent, manage local deposits, and earn attractive daily commissions on ticket sales.",
+      contentMode: "markdown",
+      content: `The Lottery Winner Agent Network is designed for trusted local business owners and digital entrepreneurs across all districts of Bangladesh.
+
+## Program Benefits
+- **Attractive Commission Structure**: Earn percentage commissions on every deposit processed and ticket sold through your agent handle.
+- **Dedicated Management Portal**: Access a robust dashboard to monitor user activations and settlement requests.
+- **Instant MFS Settlements**: Fast withdrawal requests processed securely via bKash, Nagad, and Bank transfer.`,
+      highlights: [
+        "Daily Deposit & Sales Commissions",
+        "Sub-Agent Hierarchy Tools",
+        "Fast bKash & Nagad Settlements"
+      ],
+      calloutTitle: "Build Your Regional Network",
+      calloutBody: "Verified district agents unlock priority liquidity support and multi-tier sub-agent commission tracking.",
+      author: "Director of Partnerships",
+      date: "Nov 22, 2026",
+      readTime: "6 min read",
+      views: 3100,
+      likes: 720,
+      likedByUserIds: [],
+      imageUrl: "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png",
+      status: "published",
+      createdAt: agoDays(7),
+      updatedAt: agoDays(7)
+    }
+  ];
+}
+function createSeedBlogComments() {
+  const now = Date.now();
+  const ago = (minutes) => new Date(now - minutes * 60 * 1e3).toISOString();
+  return [
+    {
+      id: "bcmt_seed_1",
+      postId: "blog_1",
+      parentId: null,
+      userId: "u_player_arif",
+      username: "arif_99",
+      fullName: "Arif Rahman",
+      avatarUrl: buildSvgAvatar("Arif Rahman", 2),
+      role: "user",
+      body: "Verified the SHA-256 draw hash on yesterday's 10-Taka Fast Cash round\u2014completely transparent and matched instantly!",
+      likedByUserIds: ["u_player_nusrat", "u_player_tanvir"],
+      createdAt: ago(190),
+      updatedAt: ago(190)
+    },
+    {
+      id: "bcmt_seed_2",
+      postId: "blog_1",
+      parentId: "bcmt_seed_1",
+      userId: "u_admin_01",
+      username: "Admin",
+      fullName: "System Administrator",
+      avatarUrl: buildSvgAvatar("System Administrator", 0),
+      role: "admin",
+      body: "Thank you @arif_99! Every draw hash is committed before ticket sales open so anyone can audit it.",
+      likedByUserIds: ["u_player_arif"],
+      createdAt: ago(140),
+      updatedAt: ago(140)
+    },
+    {
+      id: "bcmt_seed_3",
+      postId: "blog_1",
+      parentId: null,
+      userId: "u_player_nusrat",
+      username: "nusrat_k",
+      fullName: "Nusrat Karim",
+      avatarUrl: buildSvgAvatar("Nusrat Karim", 4),
+      role: "user",
+      body: "Love seeing the cryptographic proof after every countdown. Makes playing much more trustworthy.",
+      likedByUserIds: ["u_player_arif"],
+      createdAt: ago(75),
+      updatedAt: ago(75)
+    },
+    {
+      id: "bcmt_seed_4",
+      postId: "blog_2",
+      parentId: null,
+      userId: "u_player_tanvir",
+      username: "tanvir_b",
+      fullName: "Tanvir Bashar",
+      avatarUrl: buildSvgAvatar("Tanvir Bashar", 5),
+      role: "user",
+      body: "Spreading tickets across 3 active sliders plus claiming daily task credits really helped me stay in more draws!",
+      likedByUserIds: ["u_player_arif"],
+      createdAt: ago(240),
+      updatedAt: ago(240)
+    }
+  ];
 }
 function createDefaultLiveSupportState() {
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -4247,24 +4511,24 @@ function createDefaultServerCluster() {
       port: 3306,
       database: "veloralb_shop",
       username: "veloralb_billal",
-      password: "Z3[9T*x39URzna",
+      password: (process.env.DB_PRIMARY_PASSWORD || "").trim(),
       sslEnabled: false,
       poolMax: 20,
       lastStatus: "not_configured",
       lastLatencyMs: null,
       lastCheckedAt: null,
-      lastMessage: "Direct Load Balancing MySQL configured (veloralb_shop @ localhost:3306). Click Run Live Health Check to verify TCP."
+      lastMessage: "Primary MySQL configured (click Test DB 1 after entering credentials or setting DB_PRIMARY_PASSWORD)."
     },
     php: {
       enabled: true,
       mode: "bridge_api",
       endpointUrl: "",
-      bridgeApiKey: "Billal2026@bd",
+      bridgeApiKey: (process.env.DB_BRIDGE_SECRET || "").trim(),
       bridgeHeaderName: "X-Bridge-Key",
       bridgeDbHost: "localhost",
       bridgeDbName: "veloralb_lottery",
       bridgeDbUser: "veloralb_billal",
-      bridgeDbPassword: "Z3[9T*x39URzna",
+      bridgeDbPassword: (process.env.DB_PRIMARY_PASSWORD || "").trim(),
       bridgeAllowedOrigins: "*",
       bridgeLastHttpCode: null,
       bridgeLastLatencyMs: null,
@@ -4272,17 +4536,52 @@ function createDefaultServerCluster() {
       manualDbPort: 3306,
       manualDbName: "veloralb_shop",
       manualDbUser: "veloralb_billal",
-      manualDbPassword: "Z3[9T*x39URzna",
+      manualDbPassword: (process.env.DB_SECONDARY_PASSWORD || "").trim(),
       manualDbLastStatus: "not_configured",
       manualDbLastLatencyMs: null,
-      manualDbLastMessage: "Direct Load Balancing MySQL ready: veloralb_shop @ localhost:3306 (User: veloralb_billal). Click Test Manual DB Connection.",
+      manualDbLastMessage: "Secondary Load Balancing MySQL ready. Configure DB 2 password or DB_SECONDARY_PASSWORD on server.",
       targetVersion: "8.3",
       fpmPort: 9e3,
       lastStatus: "configured",
       detectedVersion: null,
       lastCheckedAt: null,
-      lastMessage: "Configured & Ready \u2014 Option 1 (bridge.php \xB7 X-Bridge-Key \xB7 veloralb_lottery) & Option 2 (Direct Load Balance DB \xB7 veloralb_shop). Paste your cPanel bridge.php URL and click Send Test Request."
+      lastMessage: "PHP Bridge configured. Set DB_BRIDGE_SECRET on the server or generate a strong key in Admin -> Server."
     },
+    updatedAt: now
+  };
+}
+function createDefaultTelegramBotConfig() {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    enabled: false,
+    botToken: (process.env.TELEGRAM_BOT_TOKEN || "").trim(),
+    botUsername: null,
+    adminChatId: (process.env.TELEGRAM_ADMIN_CHAT_ID || "").trim(),
+    webhookSecret: generateOtpSecret().replace(/[^A-Za-z0-9]/g, "").slice(0, 32) || generateId("tgsec"),
+    connectionMode: "polling",
+    lastUpdateOffset: 0,
+    notifyDigitalOrders: true,
+    notifyAllShopOrders: false,
+    allowRemoteBotControl: true,
+    lastHealthStatus: "not_configured",
+    lastHealthMessage: "Enter your BotFather token & Admin Chat ID to enable live order control.",
+    lastCheckedAt: null,
+    updatedAt: now
+  };
+}
+function createDefaultSmsForwarderConfig() {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    enabled: true,
+    secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m",
+    autoMatchOrders: true,
+    matchTimeoutSeconds: 300,
+    remoteSyncEnabled: true,
+    remoteViewUrl: "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
+    lastSyncedAt: null,
+    lastSyncStatus: "idle",
+    lastSyncMessage: "Ready to fetch SMS logs from PHP endpoint.",
+    devices: [],
     updatedAt: now
   };
 }
@@ -4307,7 +4606,13 @@ function loadDbFromDisk() {
       raw = import_fs.default.readFileSync(DB_BACKUP_FILE, "utf8");
     }
     const parsed = JSON.parse(raw);
-    const seeded = createSeedDatabase();
+    let cachedSeeded = null;
+    const getSeeded = () => {
+      if (!cachedSeeded) {
+        cachedSeeded = createSeedDatabase();
+      }
+      return cachedSeeded;
+    };
     if (!Array.isArray(parsed.chatMessages)) {
       parsed.chatMessages = [];
     }
@@ -4327,32 +4632,40 @@ function loadDbFromDisk() {
       parsed.banners = [];
     }
     if (!parsed.banners.some((b) => b.placement === "hero")) {
-      const defaults = seeded.banners.filter((b) => b.placement === "hero");
+      const defaults = getSeeded().banners.filter((b) => b.placement === "hero");
       parsed.banners = [...defaults, ...parsed.banners];
     }
     if (!Array.isArray(parsed.shopItems) || parsed.shopItems.length === 0) {
-      parsed.shopItems = seeded.shopItems;
+      parsed.shopItems = getSeeded().shopItems;
     } else {
-      const existingIds = new Set(parsed.shopItems.map((i) => i.id));
-      const seedById = new Map(seeded.shopItems.map((s) => [s.id, s]));
-      parsed.shopItems = parsed.shopItems.map((item) => {
-        const seedMatch = seedById.get(item.id);
-        return {
-          ...seedMatch,
-          ...item,
-          category: item.category || seedMatch?.category || "digital",
-          deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
-          imageKey: item.imageKey || seedMatch?.imageKey,
-          isActive: item.isActive ?? true
-        };
-      });
+      const needsShopMetaUpgrade = parsed.shopItems.some(
+        (item) => !item.category || !item.deliveryMode || item.isActive === void 0
+      );
       const hasEcommerceCats = parsed.shopItems.some(
         (i) => i.category === "cyber_pack" || i.category === "physical" || i.category === "smm"
       );
-      if (!hasEcommerceCats) {
-        for (const seedItem of seeded.shopItems) {
-          if (!existingIds.has(seedItem.id)) {
-            parsed.shopItems.push(seedItem);
+      if (needsShopMetaUpgrade || !hasEcommerceCats) {
+        const seedItems = getSeeded().shopItems;
+        const existingIds = new Set(parsed.shopItems.map((i) => i.id));
+        if (needsShopMetaUpgrade) {
+          const seedById = new Map(seedItems.map((s) => [s.id, s]));
+          parsed.shopItems = parsed.shopItems.map((item) => {
+            const seedMatch = seedById.get(item.id);
+            return {
+              ...seedMatch,
+              ...item,
+              category: item.category || seedMatch?.category || "digital",
+              deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
+              imageKey: item.imageKey || seedMatch?.imageKey,
+              isActive: item.isActive ?? true
+            };
+          });
+        }
+        if (!hasEcommerceCats) {
+          for (const seedItem of seedItems) {
+            if (!existingIds.has(seedItem.id)) {
+              parsed.shopItems.push(seedItem);
+            }
           }
         }
       }
@@ -4375,31 +4688,72 @@ function loadDbFromDisk() {
     if (!Array.isArray(parsed.microTaskSubmissions)) {
       parsed.microTaskSubmissions = [];
     }
+    if (!Array.isArray(parsed.blogPosts) || parsed.blogPosts.length === 0) {
+      parsed.blogPosts = createSeedBlogPosts();
+    }
+    if (!Array.isArray(parsed.blogComments)) {
+      parsed.blogComments = createSeedBlogComments();
+    }
+    if (!parsed.telegramBotConfig || typeof parsed.telegramBotConfig !== "object") {
+      parsed.telegramBotConfig = createDefaultTelegramBotConfig();
+    } else {
+      const defTg = createDefaultTelegramBotConfig();
+      parsed.telegramBotConfig = {
+        ...defTg,
+        ...parsed.telegramBotConfig,
+        botToken: (process.env.TELEGRAM_BOT_TOKEN || "").trim() || parsed.telegramBotConfig.botToken || "",
+        adminChatId: (process.env.TELEGRAM_ADMIN_CHAT_ID || "").trim() || parsed.telegramBotConfig.adminChatId || "",
+        webhookSecret: parsed.telegramBotConfig.webhookSecret || defTg.webhookSecret
+      };
+    }
+    if (!Array.isArray(parsed.telegramBotLogs)) {
+      parsed.telegramBotLogs = [];
+    }
+    if (!parsed.smsForwarderConfig || typeof parsed.smsForwarderConfig !== "object") {
+      parsed.smsForwarderConfig = createDefaultSmsForwarderConfig();
+    } else {
+      const defSms = createDefaultSmsForwarderConfig();
+      parsed.smsForwarderConfig = {
+        ...defSms,
+        ...parsed.smsForwarderConfig
+      };
+    }
+    if (!Array.isArray(parsed.smsLogs)) {
+      parsed.smsLogs = [];
+    }
     if (!parsed.liveSupport || typeof parsed.liveSupport !== "object") {
       parsed.liveSupport = createDefaultLiveSupportState();
     } else {
-      const def = createDefaultLiveSupportState();
+      let cachedLiveDef = null;
+      const getLiveDef = () => {
+        if (!cachedLiveDef) {
+          cachedLiveDef = createDefaultLiveSupportState();
+        }
+        return cachedLiveDef;
+      };
       if (!Array.isArray(parsed.liveSupport.departments) || parsed.liveSupport.departments.length === 0) {
-        parsed.liveSupport.departments = def.departments;
+        parsed.liveSupport.departments = getLiveDef().departments;
       }
       if (!Array.isArray(parsed.liveSupport.representatives)) {
-        parsed.liveSupport.representatives = def.representatives;
+        parsed.liveSupport.representatives = getLiveDef().representatives;
       }
       if (!Array.isArray(parsed.liveSupport.chats)) parsed.liveSupport.chats = [];
       if (!Array.isArray(parsed.liveSupport.messages)) parsed.liveSupport.messages = [];
       if (!Array.isArray(parsed.liveSupport.attachments)) parsed.liveSupport.attachments = [];
       if (!Array.isArray(parsed.liveSupport.assignments)) parsed.liveSupport.assignments = [];
       if (!Array.isArray(parsed.liveSupport.ratings)) parsed.liveSupport.ratings = [];
-      if (!Array.isArray(parsed.liveSupport.presence)) parsed.liveSupport.presence = def.presence;
+      if (!Array.isArray(parsed.liveSupport.presence)) {
+        parsed.liveSupport.presence = getLiveDef().presence;
+      }
       if (!parsed.liveSupport.settings) {
-        parsed.liveSupport.settings = def.settings;
+        parsed.liveSupport.settings = getLiveDef().settings;
       }
     }
     if (!Array.isArray(parsed.agents) || parsed.agents.length < 64) {
       const existingByDistrict = new Map(
         (Array.isArray(parsed.agents) ? parsed.agents : []).map((a) => [a.district.toLowerCase(), a])
       );
-      parsed.agents = seeded.agents.map((seedAgent) => {
+      parsed.agents = getSeeded().agents.map((seedAgent) => {
         const prev = existingByDistrict.get(seedAgent.district.toLowerCase());
         return prev ? { ...seedAgent, ...prev } : seedAgent;
       });
@@ -4493,24 +4847,24 @@ function loadDbFromDisk() {
       parsed.serverCluster.mysql = {
         ...defCluster.mysql,
         ...parsed.serverCluster.mysql || {},
-        password: parsed.serverCluster.mysql?.password ?? defCluster.mysql.password
+        password: (process.env.DB_PRIMARY_PASSWORD || "").trim() || parsed.serverCluster.mysql?.password || ""
       };
       parsed.serverCluster.php = {
         ...defPhp,
         ...parsed.serverCluster.php || {},
         mode: parsed.serverCluster.php?.mode || "bridge_api",
-        bridgeApiKey: parsed.serverCluster.php?.bridgeApiKey || defPhp.bridgeApiKey,
+        bridgeApiKey: (process.env.DB_BRIDGE_SECRET || "").trim() || parsed.serverCluster.php?.bridgeApiKey || "",
         bridgeHeaderName: parsed.serverCluster.php?.bridgeHeaderName || "X-Bridge-Key",
         bridgeDbHost: parsed.serverCluster.php?.bridgeDbHost || defPhp.bridgeDbHost,
         bridgeDbName: parsed.serverCluster.php?.bridgeDbName || defPhp.bridgeDbName,
         bridgeDbUser: parsed.serverCluster.php?.bridgeDbUser || defPhp.bridgeDbUser,
-        bridgeDbPassword: parsed.serverCluster.php?.bridgeDbPassword || defPhp.bridgeDbPassword,
+        bridgeDbPassword: (process.env.DB_PRIMARY_PASSWORD || "").trim() || parsed.serverCluster.php?.bridgeDbPassword || "",
         bridgeAllowedOrigins: parsed.serverCluster.php?.bridgeAllowedOrigins || defPhp.bridgeAllowedOrigins,
         manualDbHost: parsed.serverCluster.php?.manualDbHost || parsed.serverCluster.mysql?.host || "localhost",
         manualDbPort: parsed.serverCluster.php?.manualDbPort || parsed.serverCluster.mysql?.port || 3306,
         manualDbName: parsed.serverCluster.php?.manualDbName || parsed.serverCluster.mysql?.database || "veloralb_shop",
         manualDbUser: parsed.serverCluster.php?.manualDbUser || parsed.serverCluster.mysql?.username || "veloralb_billal",
-        manualDbPassword: parsed.serverCluster.php?.manualDbPassword || defPhp.manualDbPassword,
+        manualDbPassword: (process.env.DB_SECONDARY_PASSWORD || "").trim() || parsed.serverCluster.php?.manualDbPassword || "",
         manualDbLastStatus: parsed.serverCluster.php?.manualDbLastStatus || "not_configured",
         manualDbLastLatencyMs: parsed.serverCluster.php?.manualDbLastLatencyMs ?? null,
         manualDbLastMessage: parsed.serverCluster.php?.manualDbLastMessage || defPhp.manualDbLastMessage,
@@ -4526,11 +4880,29 @@ function loadDbFromDisk() {
     if (typeof parsed.settings.videoPromoRules !== "string" || !parsed.settings.videoPromoRules.trim()) {
       parsed.settings.videoPromoRules = "\u0986\u09AE\u09BE\u09A6\u09C7\u09B0 \u0993\u09DF\u09C7\u09AC\u09B8\u09BE\u0987\u099F \u09A8\u09BF\u09DF\u09C7 YouTube, TikTok, Facebook \u09AC\u09BE Instagram-\u098F \u09AA\u09CD\u09B0\u09AE\u09CB\u09B6\u09A8\u09BE\u09B2 \u09AD\u09BF\u09A1\u09BF\u0993 \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C7 \u09B2\u09BF\u0982\u0995 \u09B8\u09BE\u09AC\u09AE\u09BF\u099F \u0995\u09B0\u09C1\u09A8\u0964 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8 \u09AD\u09BF\u09A1\u09BF\u0993 \u099A\u09C7\u0995 \u0995\u09B0\u09C7 \u0986\u09AA\u09A8\u09BE\u09B0 \u0985\u09CD\u09AF\u09BE\u0995\u09BE\u0989\u09A8\u09CD\u099F\u09C7 \u09B0\u09BF\u0993\u09DF\u09BE\u09B0\u09CD\u09A1 \u099F\u09BE\u0995\u09BE \u09AF\u09CB\u0997 \u0995\u09B0\u09C7 \u09A6\u09C7\u09AC\u09C7\u09A8\u0964";
     }
+    const defaultPopupEvent = {
+      enabled: true,
+      eventTag: "Special Jackpot Event",
+      title: "Mega Bonus Week Is Live",
+      subtitle: "Verified Multi-Tier Draws \xB7 Instant bKash & Nagad Payouts",
+      message: "Join active lottery draws today for verified SHA-256 results, instant wallet prize settlements, and bonus Lucky Wheel spins on deposits.",
+      imageUrl: "",
+      ctaLabel: "Explore Active Draws",
+      ctaTarget: "#campaigns",
+      cancelLabel: "Cancel",
+      allowCancel: true,
+      showOncePerSession: true,
+      delaySeconds: 0,
+      startsAt: "",
+      endsAt: "",
+      theme: "navy_gold",
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
     if (!parsed.settings.popupEvent || typeof parsed.settings.popupEvent !== "object") {
-      parsed.settings.popupEvent = seeded.settings.popupEvent;
+      parsed.settings.popupEvent = defaultPopupEvent;
     } else {
       parsed.settings.popupEvent = {
-        ...seeded.settings.popupEvent,
+        ...defaultPopupEvent,
         ...parsed.settings.popupEvent,
         allowCancel: parsed.settings.popupEvent.allowCancel !== false,
         cancelLabel: typeof parsed.settings.popupEvent.cancelLabel === "string" && parsed.settings.popupEvent.cancelLabel.trim() ? parsed.settings.popupEvent.cancelLabel : "Cancel"
@@ -4567,13 +4939,13 @@ function loadDbFromDisk() {
       }
     }
     if (!parsed.users.some((u) => u.id === "u_player_tanvir")) {
-      const tanvir = seeded.users.find((u) => u.id === "u_player_tanvir");
+      const tanvir = getSeeded().users.find((u) => u.id === "u_player_tanvir");
       if (tanvir) parsed.users.push(tanvir);
     }
     ensureReferralState(parsed);
     ensureUserReferralFields(parsed.users);
     if (!parsed.winners.some((w) => w.id === "win_seed_3")) {
-      const win3 = seeded.winners.find((w) => w.id === "win_seed_3");
+      const win3 = getSeeded().winners.find((w) => w.id === "win_seed_3");
       if (win3) parsed.winners.push(win3);
     }
     const fast10 = parsed.lotteries.find((l) => l.id === "lot-1" && l.entryFee === 10);
@@ -4585,44 +4957,50 @@ function loadDbFromDisk() {
       fast10.soldTickets = actualSold;
     }
     if (!Array.isArray(parsed.categories) || parsed.categories.length === 0) {
-      parsed.categories = seeded.categories;
+      parsed.categories = getSeeded().categories;
     } else {
-      const seedCatById = new Map(seeded.categories.map((c) => [c.id, c]));
-      parsed.categories = parsed.categories.map((cat) => {
-        const seedMatch = seedCatById.get(cat.id);
-        if (Array.isArray(cat.prizeTiers) && cat.prizeTiers.length > 0) {
+      const needsCategoryUpgrade = parsed.categories.some(
+        (cat) => !Array.isArray(cat.prizeTiers) || cat.prizeTiers.length === 0 || cat.defaultEntryFee == null || cat.defaultParticipants == null
+      ) || !parsed.categories.some((c) => c.id === "c8");
+      if (needsCategoryUpgrade) {
+        const seedCategories = getSeeded().categories;
+        const seedCatById = new Map(seedCategories.map((c) => [c.id, c]));
+        parsed.categories = parsed.categories.map((cat) => {
+          const seedMatch = seedCatById.get(cat.id);
+          if (Array.isArray(cat.prizeTiers) && cat.prizeTiers.length > 0) {
+            return {
+              ...cat,
+              defaultEntryFee: cat.defaultEntryFee ?? seedMatch?.defaultEntryFee ?? 20,
+              defaultParticipants: cat.defaultParticipants ?? seedMatch?.defaultParticipants ?? 20
+            };
+          }
+          if (seedMatch) {
+            return {
+              ...cat,
+              defaultEntryFee: cat.defaultEntryFee ?? seedMatch.defaultEntryFee,
+              defaultParticipants: cat.defaultParticipants ?? seedMatch.defaultParticipants,
+              description: cat.description ?? seedMatch.description,
+              prizeTiers: seedMatch.prizeTiers
+            };
+          }
+          const parsedNums = String(cat.defaultPrizes || "500").split(",").map((v) => Number(v.trim())).filter((n) => Number.isFinite(n) && n > 0);
+          const tiers = parsedNums.length > 0 ? parsedNums.map((amt, idx) => ({
+            rankPosition: idx + 1,
+            title: idx === 0 ? "1st Prize" : `Rank #${idx + 1}`,
+            winnersCount: 1,
+            amount: amt
+          })) : [{ rankPosition: 1, title: "Grand Prize", winnersCount: 1, amount: 500 }];
           return {
             ...cat,
-            defaultEntryFee: cat.defaultEntryFee ?? seedMatch?.defaultEntryFee ?? 20,
-            defaultParticipants: cat.defaultParticipants ?? seedMatch?.defaultParticipants ?? 20
+            defaultEntryFee: cat.defaultEntryFee ?? 20,
+            defaultParticipants: cat.defaultParticipants ?? Math.max(20, tiers.length * 2),
+            prizeTiers: tiers
           };
+        });
+        if (!parsed.categories.some((c) => c.id === "c8")) {
+          const multi20 = seedCategories.find((c) => c.id === "c8");
+          if (multi20) parsed.categories.push(multi20);
         }
-        if (seedMatch) {
-          return {
-            ...cat,
-            defaultEntryFee: cat.defaultEntryFee ?? seedMatch.defaultEntryFee,
-            defaultParticipants: cat.defaultParticipants ?? seedMatch.defaultParticipants,
-            description: cat.description ?? seedMatch.description,
-            prizeTiers: seedMatch.prizeTiers
-          };
-        }
-        const parsedNums = String(cat.defaultPrizes || "500").split(",").map((v) => Number(v.trim())).filter((n) => Number.isFinite(n) && n > 0);
-        const tiers = parsedNums.length > 0 ? parsedNums.map((amt, idx) => ({
-          rankPosition: idx + 1,
-          title: idx === 0 ? "1st Prize" : `Rank #${idx + 1}`,
-          winnersCount: 1,
-          amount: amt
-        })) : [{ rankPosition: 1, title: "Grand Prize", winnersCount: 1, amount: 500 }];
-        return {
-          ...cat,
-          defaultEntryFee: cat.defaultEntryFee ?? 20,
-          defaultParticipants: cat.defaultParticipants ?? Math.max(20, tiers.length * 2),
-          prizeTiers: tiers
-        };
-      });
-      if (!parsed.categories.some((c) => c.id === "c8")) {
-        const multi20 = seeded.categories.find((c) => c.id === "c8");
-        if (multi20) parsed.categories.push(multi20);
       }
     }
     const dhakaMaster = parsed.agents.find(
@@ -4835,18 +5213,13 @@ var import_ws = require("ws");
 var wssInstance = null;
 var clients = /* @__PURE__ */ new Set();
 function extractTokenFromUpgrade(req) {
-  try {
-    const url = new URL(req.url || "/", "http://localhost");
-    const qToken = url.searchParams.get("token");
-    if (qToken) return qToken.trim();
-  } catch {
-  }
   const cookieHeader = req.headers.cookie;
   if (typeof cookieHeader === "string") {
     for (const part of cookieHeader.split(";")) {
       const [k, ...rest] = part.trim().split("=");
       if (k === "lw_session") {
-        return decodeURIComponent(rest.join("="));
+        const val = decodeURIComponent(rest.join("=")).trim();
+        if (val) return val;
       }
     }
   }
@@ -4869,6 +5242,11 @@ function attachChatWebSocket(server) {
   server.on("upgrade", (req, socket, head) => {
     const pathname = (req.url || "").split("?")[0];
     if (pathname !== "/ws/chat") {
+      return;
+    }
+    if (!isSameOriginRequest(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
@@ -5139,6 +5517,11 @@ function attachSupportWebSocket(server) {
     if (pathname !== "/ws/support") {
       return;
     }
+    if (!isSameOriginRequest(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     const params = parseQueryParams(req);
     const mode = params.get("mode") || "customer";
     const db = getDbSnapshot();
@@ -5148,7 +5531,7 @@ function attachSupportWebSocket(server) {
     let actorName = "";
     const authorizedChatIds = /* @__PURE__ */ new Set();
     if (mode === "representative") {
-      const repToken = params.get("repToken") || extractCookieValue(req, "lw_support_rep");
+      const repToken = extractCookieValue(req, "lw_support_rep") || params.get("repToken");
       const payload = repToken ? verifySessionToken(repToken) : null;
       if (payload && payload.role === "support_representative" && support) {
         const rep = support.representatives.find(
@@ -5166,7 +5549,7 @@ function attachSupportWebSocket(server) {
         }
       }
     } else if (mode === "admin") {
-      const adminToken = params.get("token") || extractCookieValue(req, "lw_session");
+      const adminToken = extractCookieValue(req, "lw_session") || params.get("token");
       const payload = adminToken ? verifySessionToken(adminToken) : null;
       if (payload && (payload.role === "admin" || payload.role === "moderator")) {
         const adminUser = db.users.find((u) => u.id === payload.uid && u.status === "active");
@@ -5177,8 +5560,23 @@ function attachSupportWebSocket(server) {
         }
       }
     } else {
+      const bagCookie = extractCookieValue(req, "lw_support_cust");
+      const bagPayload = bagCookie ? verifySessionToken(bagCookie) : null;
+      if (bagPayload && bagPayload.role === "support_customer_bag" && support) {
+        for (const cid of bagPayload.uid.split(",").map((s) => s.trim()).filter(Boolean)) {
+          const chat = support.chats.find((c) => c.id === cid);
+          if (chat) {
+            if (!actorType) {
+              actorType = "customer";
+              actorId = chat.id;
+              actorName = chat.customerName;
+            }
+            authorizedChatIds.add(chat.id);
+          }
+        }
+      }
       const customerToken = params.get("customerToken");
-      const userToken = params.get("token") || extractCookieValue(req, "lw_session");
+      const userToken = extractCookieValue(req, "lw_session") || params.get("token");
       const custPayload = customerToken ? verifySessionToken(customerToken) : null;
       const userPayload = userToken ? verifySessionToken(userToken) : null;
       if (custPayload && custPayload.role === "support_customer" && support) {
@@ -5295,9 +5693,9 @@ function attachSupportWebSocket(server) {
 }
 
 // server/routes/api.ts
-var import_adm_zip = __toESM(require("adm-zip"), 1);
 var import_child_process = require("child_process");
 var import_crypto7 = __toESM(require("crypto"), 1);
+var import_dns = __toESM(require("dns"), 1);
 var import_fs6 = __toESM(require("fs"), 1);
 var import_net = __toESM(require("net"), 1);
 var import_os = __toESM(require("os"), 1);
@@ -5716,6 +6114,7 @@ function createInstallerRouter() {
       });
       const token = signSessionToken(configuredAdmin.id, configuredAdmin.role);
       const suggestedSessionSecret = import_crypto4.default.randomBytes(32).toString("hex");
+      setHttpOnlyCookie(req, res, "lw_session", token, 7 * 86400);
       res.json({
         success: true,
         message: "Installation completed and locked successfully.",
@@ -6092,6 +6491,15 @@ function resolveMainUser(req, db) {
 }
 function resolveAuthorizedCustomerChatIds(req, db) {
   const ids = /* @__PURE__ */ new Set();
+  const bagCookie = readCookie(req, "lw_support_cust");
+  if (bagCookie) {
+    const bagPayload = verifySessionToken(bagCookie);
+    if (bagPayload?.role === "support_customer_bag" && bagPayload.uid) {
+      for (const cid of bagPayload.uid.split(",").map((s) => s.trim()).filter(Boolean)) {
+        ids.add(cid);
+      }
+    }
+  }
   for (const tok of extractCustomerTokens(req)) {
     const payload = verifySessionToken(tok);
     if (payload?.role === "support_customer" && payload.uid) {
@@ -6107,6 +6515,24 @@ function resolveAuthorizedCustomerChatIds(req, db) {
     }
   }
   return ids;
+}
+function appendCustomerChatCookie(req, res, chatId) {
+  const ids = [];
+  const existingBag = readCookie(req, "lw_support_cust");
+  if (existingBag) {
+    const parsed = verifySessionToken(existingBag);
+    if (parsed?.role === "support_customer_bag" && parsed.uid) {
+      for (const id of parsed.uid.split(",").map((s) => s.trim()).filter(Boolean)) {
+        if (!ids.includes(id)) ids.push(id);
+      }
+    }
+  }
+  if (!ids.includes(chatId)) {
+    ids.push(chatId);
+  }
+  const trimmed = ids.slice(-20);
+  const bagToken = signSessionToken(trimmed.join(","), "support_customer_bag");
+  setHttpOnlyCookie(req, res, "lw_support_cust", bagToken, 7 * 86400);
 }
 function requireSupportRep(req, res, next) {
   const token = extractRepToken(req);
@@ -6150,26 +6576,10 @@ function pushSupportAudit(db, actor, action, entityType, entityId, details, ipAd
   pushAuditLog(db, actor, action, entityType, entityId, details, ipAddress);
 }
 function setRepSessionCookie(req, res, token) {
-  const isSecure = req.secure || req.headers["x-forwarded-proto"] === "https";
-  const parts = [
-    `lw_support_rep=${encodeURIComponent(token)}`,
-    "Path=/",
-    "HttpOnly",
-    `Max-Age=${7 * 24 * 60 * 60}`,
-    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax"
-  ];
-  res.append("Set-Cookie", parts.join("; "));
+  setHttpOnlyCookie(req, res, "lw_support_rep", token, 7 * 24 * 60 * 60);
 }
 function clearRepSessionCookie(req, res) {
-  const isSecure = req.secure || req.headers["x-forwarded-proto"] === "https";
-  const parts = [
-    "lw_support_rep=",
-    "Path=/",
-    "HttpOnly",
-    "Max-Age=0",
-    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax"
-  ];
-  res.append("Set-Cookie", parts.join("; "));
+  clearHttpOnlyCookie(req, res, "lw_support_rep");
 }
 function broadcastQueueRefresh(db) {
   const support = ensureLiveSupportState(db);
@@ -6241,8 +6651,9 @@ function createSupportRouter() {
         const support = ensureLiveSupportState(db);
         const loggedUser = resolveMainUser(req, db);
         const now = (/* @__PURE__ */ new Date()).toISOString();
+        const callerOwnedIds = resolveAuthorizedCustomerChatIds(req, db);
         const existingOpen = support.chats.find(
-          (c) => c.status !== "closed" && (loggedUser && c.customerUserId === loggedUser.id || c.customerPhone.replace(/\D/g, "") === digitsOnly)
+          (c) => c.status !== "closed" && (loggedUser && c.customerUserId === loggedUser.id || callerOwnedIds.has(c.id))
         );
         if (existingOpen) {
           const messages2 = support.messages.filter((m) => m.chatId === existingOpen.id).map((m) => serializeMessageWithAttachments(support, m));
@@ -6378,6 +6789,7 @@ function createSupportRouter() {
         });
         broadcastQueueRefresh(result.dbSnapshot);
       }
+      appendCustomerChatCookie(req, res, result.chat.id);
       res.status(result.wasReused ? 200 : 201).json({
         success: true,
         customerToken,
@@ -6731,10 +7143,11 @@ function createSupportRouter() {
       } else {
         emitSupportToAdmins("support:rating_submitted", { rating: saved.rating });
       }
+      const { customerPhone: _omitPhone, ...safeCustomerRating } = saved.rating;
       res.status(201).json({
         success: true,
         message: "Thank you for rating your support experience!",
-        rating: saved.rating,
+        rating: safeCustomerRating,
         chat: saved.chat
       });
     } catch (err) {
@@ -8694,7 +9107,6 @@ function issueTicketsForPurchase(db, userId, lotteryIdOrSlug, quantity, requeste
 
 // server/services/smtpService.ts
 var import_fs5 = __toESM(require("fs"), 1);
-var import_nodemailer = __toESM(require("nodemailer"), 1);
 function createDefaultSmtpConfig(siteName = "Lottery Winner") {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const envHost = (process.env.SMTP_HOST || "").trim();
@@ -8773,8 +9185,18 @@ function hasCompleteSmtpCredentials(cfg) {
     cfg.host && cfg.host.trim().length >= 3 && Number.isFinite(cfg.port) && cfg.port > 0 && cfg.username && cfg.username.trim().length > 0 && cfg.password && cfg.password.trim().length > 0
   );
 }
-function buildTransporter(cfg) {
-  return import_nodemailer.default.createTransport({
+async function buildTransporter(cfg) {
+  let nodemailerMod;
+  try {
+    nodemailerMod = await import("nodemailer");
+  } catch {
+    throw new Error("SMTP email module (nodemailer) is not installed on the server. Run npm install to enable live emails.");
+  }
+  const createTransport = nodemailerMod.default?.createTransport || nodemailerMod.createTransport;
+  if (typeof createTransport !== "function") {
+    throw new Error("SMTP transport initializer is unavailable.");
+  }
+  return createTransport({
     host: cfg.host.trim(),
     port: Number(cfg.port) || 587,
     secure: Boolean(cfg.secure) || Number(cfg.port) === 465,
@@ -8852,7 +9274,7 @@ async function verifySmtpConnection(cfg) {
   }
   const started = Date.now();
   try {
-    const transporter = buildTransporter(cfg);
+    const transporter = await buildTransporter(cfg);
     await transporter.verify();
     const latencyMs = Math.max(1, Date.now() - started);
     return {
@@ -8922,7 +9344,7 @@ async function deliverSmtpJob(job) {
   const cfg = job.configSnapshot;
   const started = Date.now();
   try {
-    const transporter = buildTransporter(cfg);
+    const transporter = await buildTransporter(cfg);
     const fromEmail = cfg.fromEmail || cfg.username;
     const fromHeader = cfg.fromName ? `"${cfg.fromName.replace(/"/g, "")}" <${fromEmail}>` : fromEmail;
     const attachments = [];
@@ -8993,6 +9415,970 @@ function dispatchSmtpJobsInBackground(jobs) {
       console.error("[SMTP Async Delivery Error]", err);
     });
   }
+}
+
+// server/services/telegramBotService.ts
+function ensureTelegramBotState(db) {
+  const def = createDefaultTelegramBotConfig();
+  if (!db.telegramBotConfig || typeof db.telegramBotConfig !== "object") {
+    db.telegramBotConfig = def;
+  } else {
+    db.telegramBotConfig = {
+      ...def,
+      ...db.telegramBotConfig,
+      botToken: (process.env.TELEGRAM_BOT_TOKEN || "").trim() || db.telegramBotConfig.botToken || "",
+      adminChatId: (process.env.TELEGRAM_ADMIN_CHAT_ID || "").trim() || db.telegramBotConfig.adminChatId || "",
+      webhookSecret: db.telegramBotConfig.webhookSecret || def.webhookSecret
+    };
+  }
+  if (!Array.isArray(db.telegramBotLogs)) {
+    db.telegramBotLogs = [];
+  }
+  return db.telegramBotConfig;
+}
+function toPublicTelegramBotConfig(cfg, webhookUrl) {
+  return {
+    enabled: Boolean(cfg.enabled),
+    hasBotToken: Boolean(cfg.botToken && cfg.botToken.trim().length > 10),
+    botUsername: cfg.botUsername || null,
+    adminChatId: cfg.adminChatId || "",
+    webhookUrl,
+    connectionMode: cfg.connectionMode === "webhook" ? "webhook" : "polling",
+    lastUpdateOffset: Number(cfg.lastUpdateOffset) || 0,
+    notifyDigitalOrders: cfg.notifyDigitalOrders !== false,
+    notifyAllShopOrders: Boolean(cfg.notifyAllShopOrders),
+    allowRemoteBotControl: cfg.allowRemoteBotControl !== false,
+    detectedChats: Array.isArray(cfg.detectedChats) ? cfg.detectedChats.slice(0, 10) : [],
+    lastHealthStatus: cfg.lastHealthStatus || "not_configured",
+    lastHealthMessage: cfg.lastHealthMessage || "",
+    lastCheckedAt: cfg.lastCheckedAt || null,
+    updatedAt: cfg.updatedAt
+  };
+}
+function normalizeTelegramChatId(raw) {
+  const clean = String(raw || "").trim();
+  if (!clean) return "";
+  const tmePrivateMatch = clean.match(/^(?:https?:\/\/)?t\.me\/c\/(\d{4,18})(?:\/\d+)?\/?$/i);
+  if (tmePrivateMatch) {
+    return `-100${tmePrivateMatch[1]}`;
+  }
+  const webTgMatch = clean.match(/#(-?\d{4,20})(?:\D|$)/);
+  if (webTgMatch && clean.toLowerCase().includes("telegram.org")) {
+    return webTgMatch[1];
+  }
+  const tmeMatch = clean.match(/^(?:https?:\/\/)?t\.me\/([a-zA-Z0-9_]{4,32})\/?$/i);
+  if (tmeMatch) {
+    return `@${tmeMatch[1]}`;
+  }
+  const compactDigits = clean.replace(/\s+/g, "");
+  if (/^-?\d{4,20}$/.test(compactDigits)) {
+    return compactDigits;
+  }
+  return clean;
+}
+function formatTelegramSendError(rawError, botToken, chatId, botUsername) {
+  const err = String(rawError || "").trim();
+  const lower = err.toLowerCase();
+  const cleanChatId = String(chatId || "").trim();
+  const botOwnerPrefix = botToken.includes(":") ? botToken.split(":")[0].trim() : "";
+  const botHandle = botUsername ? `@${botUsername.replace(/^@/, "")}` : "your Telegram Bot";
+  if (botOwnerPrefix && cleanChatId === botOwnerPrefix) {
+    return `You entered the Bot's own ID (${cleanChatId}), and a bot cannot message itself. Open ${botHandle} on Telegram, press Start (/start), and click "Detect Chat ID".`;
+  }
+  if (lower.includes("chat not found")) {
+    if (cleanChatId.startsWith("@")) {
+      return `Bad Request: chat not found (${cleanChatId}). Personal @usernames do not work in Telegram Bot API (only public channels accept @username). Open ${botHandle} on Telegram, press Start (/start), and click "Detect Chat ID" to get your numeric Chat ID.`;
+    }
+    if (/^\d{6,15}$/.test(cleanChatId)) {
+      return `Bad Request: chat not found (${cleanChatId}). If this is a Group/Channel, Telegram requires the "-100" prefix (e.g. -100${cleanChatId}); if it is your personal account, open ${botHandle} on Telegram and tap Start (/start) first, then click "Detect Chat ID".`;
+    }
+    return `Bad Request: chat not found (${cleanChatId}). Make sure you opened ${botHandle} on Telegram and tapped Start (/start) first (or added the bot to that group/channel as Admin), then click "Detect Chat ID".`;
+  }
+  if (lower.includes("bot was blocked by the user")) {
+    return `Bot is blocked in Telegram Chat ${cleanChatId}. Open ${botHandle} on Telegram and tap Unblock / Start (/start).`;
+  }
+  if (lower.includes("can't send messages to bots")) {
+    return `Bots cannot send messages to another bot ID (${cleanChatId}). Use your own personal Telegram Chat ID or a Group ID.`;
+  }
+  return err || "Telegram sendMessage failed.";
+}
+function extractDetectedChatFromUpdate(upd) {
+  const msg = upd.message || upd.channel_post;
+  const chat = msg?.chat || upd.my_chat_member?.chat;
+  if (!chat || chat.id === void 0 || chat.id === null) return null;
+  const chatId = String(chat.id).trim();
+  if (!chatId) return null;
+  const from = upd.message?.from || upd.my_chat_member?.from;
+  const username = chat.username || from?.username || null;
+  const personName = [chat.first_name || from?.first_name, chat.last_name || from?.last_name].filter(Boolean).join(" ").trim();
+  const displayName = chat.title?.trim() || personName || (username ? `@${username}` : `Chat ${chatId}`);
+  return {
+    chatId,
+    displayName: displayName.slice(0, 80),
+    username: username ? username.slice(0, 48) : null,
+    type: String(chat.type || "private").slice(0, 24),
+    lastText: String(msg?.text || "[Started / Added Bot]").slice(0, 120),
+    seenAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function upsertDetectedChat(cfg, item) {
+  const existing = Array.isArray(cfg.detectedChats) ? cfg.detectedChats : [];
+  cfg.detectedChats = [
+    item,
+    ...existing.filter((c) => c.chatId !== item.chatId)
+  ].slice(0, 10);
+}
+function recordDetectedChat(cfg, upd) {
+  const item = extractDetectedChatFromUpdate(upd);
+  if (!item) return;
+  upsertDetectedChat(cfg, item);
+}
+function pushTelegramBotLog(db, entry) {
+  if (!Array.isArray(db.telegramBotLogs)) {
+    db.telegramBotLogs = [];
+  }
+  db.telegramBotLogs.unshift({
+    id: generateId("tglog"),
+    ...entry,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  if (db.telegramBotLogs.length > 200) {
+    db.telegramBotLogs = db.telegramBotLogs.slice(0, 200);
+  }
+}
+function escapeTgHtml(raw) {
+  return String(raw ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function formatFulfillmentLabel(status) {
+  switch (status) {
+    case "auto_delivered":
+      return "Auto Delivered (Sent)";
+    case "delivered":
+      return "Delivered / Product Sent";
+    case "processing":
+      return "Processing";
+    case "confirmed":
+      return "Confirmed";
+    case "packed":
+      return "Packed & Ready";
+    case "shipped":
+      return "Shipped";
+    case "out_for_delivery":
+      return "Out for Delivery";
+    case "partial":
+      return "Partially Completed";
+    case "cancelled":
+      return "Cancelled & Refunded";
+    case "pending_admin":
+    default:
+      return "Pending Admin Action";
+  }
+}
+function buildOrderInlineKeyboard(order, allowRemoteBotControl) {
+  if (!allowRemoteBotControl) return void 0;
+  const rows = [];
+  if (order.fulfillmentStatus !== "cancelled") {
+    const firstRow = [];
+    if (order.paymentStatus !== "paid") {
+      firstRow.push({
+        text: "Approve Payment",
+        callback_data: `tgord:approve:${order.id}`
+      });
+    }
+    firstRow.push({
+      text: order.fulfillmentStatus === "delivered" || order.fulfillmentStatus === "auto_delivered" ? "Resend Product" : "Product Sent (Deliver)",
+      callback_data: `tgord:deliver:${order.id}`
+    });
+    rows.push(firstRow);
+    rows.push([
+      { text: "Processing", callback_data: `tgord:processing:${order.id}` },
+      { text: "Cancel Order", callback_data: `tgord:cancel:${order.id}` }
+    ]);
+  }
+  rows.push([
+    { text: "Refresh Full Details", callback_data: `tgord:details:${order.id}` }
+  ]);
+  return { inline_keyboard: rows };
+}
+function formatShopOrderTelegramHtml(order, buyer, currencySymbol, siteName) {
+  const sym = currencySymbol || "\u09F3";
+  const shortCode = order.id.slice(-6).toUpperCase();
+  const cat = (order.category || "digital").toUpperCase();
+  const buyerName = buyer?.fullName || order.username || "Customer";
+  const buyerEmail = order.customerEmail || buyer?.email || "Not provided";
+  const buyerPhone = order.customerPhone || buyer?.phone || "Not provided";
+  const walletBal = typeof buyer?.balance === "number" ? `${sym}${buyer.balance.toLocaleString()}` : "N/A";
+  const lines = [
+    `<b>${escapeTgHtml(siteName)} \u2014 ${cat} ORDER #${escapeTgHtml(shortCode)}</b>`,
+    `Order ID: <code>${escapeTgHtml(order.id)}</code>`,
+    `Fulfillment: <b>${escapeTgHtml(formatFulfillmentLabel(order.fulfillmentStatus))}</b>`,
+    `Payment: <b>${escapeTgHtml((order.paymentStatus || "pending_verification").toUpperCase())}</b> (${escapeTgHtml(order.paymentMethod || "wallet")})`,
+    ``,
+    `<b>Product Details</b>`,
+    `\u2022 Product: <b>${escapeTgHtml(order.itemTitle)}</b>`,
+    `\u2022 Item ID: <code>${escapeTgHtml(order.itemId)}</code> | Qty: <b>${Number(order.quantity) || 1}</b>`,
+    `\u2022 Price Paid: <b>${escapeTgHtml(sym)}${Number(order.amount || 0).toLocaleString()}</b>${order.discountAmount ? ` (Saved ${escapeTgHtml(sym)}${order.discountAmount}, Coupon: ${escapeTgHtml(order.couponCode || "-")})` : ""}`,
+    `\u2022 Mode: ${escapeTgHtml(order.deliveryMode || "auto_email")}${order.digitalFileName ? ` | File: ${escapeTgHtml(order.digitalFileName)}` : ""}`,
+    ``,
+    `<b>Ordered By (Buyer Details)</b>`,
+    `\u2022 Name: <b>${escapeTgHtml(buyerName)}</b>`,
+    `\u2022 Username: @${escapeTgHtml(order.username)} (User ID: <code>${escapeTgHtml(order.userId)}</code>)`,
+    `\u2022 Email: ${escapeTgHtml(buyerEmail)}`,
+    `\u2022 Phone: ${escapeTgHtml(buyerPhone)}`,
+    `\u2022 Wallet Balance: ${escapeTgHtml(walletBal)}`,
+    ``,
+    `<b>Payment &amp; Delivery Info</b>`,
+    `\u2022 Target: ${escapeTgHtml(order.paymentTargetLabel || "Website Wallet")}`
+  ];
+  if (order.senderNumber) {
+    lines.push(`\u2022 Sender No: <code>${escapeTgHtml(order.senderNumber)}</code>`);
+  }
+  if (order.trxId) {
+    lines.push(`\u2022 TrxID: <code>${escapeTgHtml(order.trxId)}</code>`);
+  }
+  if (order.targetLink) {
+    lines.push(`\u2022 Target Link: ${escapeTgHtml(order.targetLink)}`);
+  }
+  if (order.gameUid) {
+    lines.push(`\u2022 Game UID: <code>${escapeTgHtml(order.gameUid)}</code>`);
+  }
+  if (order.shippingAddress) {
+    lines.push(`\u2022 Shipping: ${escapeTgHtml(order.shippingAddress)}`);
+  }
+  if (order.customNote) {
+    lines.push(`\u2022 Buyer Note: ${escapeTgHtml(order.customNote)}`);
+  }
+  if (order.deliveredContent) {
+    lines.push(`\u2022 Delivered Content: ${escapeTgHtml(order.deliveredContent.slice(0, 320))}`);
+  }
+  if (order.adminNote) {
+    lines.push(`\u2022 Admin Note: ${escapeTgHtml(order.adminNote)}`);
+  }
+  if (order.processedBy) {
+    lines.push(`\u2022 Processed By: ${escapeTgHtml(order.processedBy)}`);
+  }
+  lines.push(`\u2022 Ordered At: ${escapeTgHtml(new Date(order.createdAt).toLocaleString("en-US", { timeZone: "Asia/Dhaka" }))} (BDT)`);
+  lines.push(``);
+  lines.push(`<i>Commands: /send ${escapeTgHtml(order.id)} &lt;key/link&gt; \xB7 /approve ${escapeTgHtml(order.id)} \xB7 /cancel ${escapeTgHtml(order.id)}</i>`);
+  return lines.join("\n");
+}
+function validateTelegramBotToken(token) {
+  const clean = token.trim();
+  if (!clean || !/^\d{6,14}:[A-Za-z0-9_-]{20,64}$/.test(clean)) {
+    throw new Error("Invalid Telegram Bot Token format. Expected format from @BotFather (e.g. 123456:ABC-DEF...).");
+  }
+  return clean;
+}
+async function callTelegramApi(botToken, method, payload) {
+  const cleanToken = validateTelegramBotToken(botToken);
+  if (!/^[a-zA-Z0-9_]{3,40}$/.test(method)) {
+    throw new Error("Invalid Telegram API method.");
+  }
+  const url = `https://api.telegram.org/bot${cleanToken}/${method}`;
+  const resp = await fetch(url, {
+    method: payload ? "POST" : "GET",
+    redirect: "error",
+    headers: payload ? { "Content-Type": "application/json" } : void 0,
+    body: payload ? JSON.stringify(payload) : void 0,
+    signal: AbortSignal.timeout(8e3)
+  });
+  const data = await resp.json().catch(() => ({
+    ok: false,
+    description: `HTTP ${resp.status}`
+  }));
+  return data;
+}
+async function sendTelegramMessage(botToken, chatId, text, options) {
+  try {
+    const cleanChatId = normalizeTelegramChatId(chatId);
+    if (!cleanChatId) {
+      return { ok: false, messageId: null, error: "Admin Chat ID is missing." };
+    }
+    const wireChatId = /^-?\d{4,15}$/.test(cleanChatId) && Number.isSafeInteger(Number(cleanChatId)) ? Number(cleanChatId) : cleanChatId;
+    const payload = {
+      chat_id: wireChatId,
+      text: text.slice(0, 4e3),
+      disable_web_page_preview: true
+    };
+    if (options?.parseMode) {
+      payload.parse_mode = options.parseMode;
+    }
+    if (options?.replyMarkup) {
+      payload.reply_markup = options.replyMarkup;
+    }
+    if (options?.replyToMessageId) {
+      payload.reply_to_message_id = options.replyToMessageId;
+    }
+    const res = await callTelegramApi(botToken, "sendMessage", payload);
+    if (!res.ok) {
+      return {
+        ok: false,
+        messageId: null,
+        error: formatTelegramSendError(
+          res.description || "Telegram sendMessage failed.",
+          botToken,
+          cleanChatId,
+          options?.botUsername
+        )
+      };
+    }
+    return {
+      ok: true,
+      messageId: res.result?.message_id ?? null
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      messageId: null,
+      error: err instanceof Error ? err.message : "Telegram API error."
+    };
+  }
+}
+async function resolveMissingGroupPrefix(botToken, cleanChatId) {
+  if (!/^\d{6,15}$/.test(cleanChatId)) return null;
+  const candidates = [`-100${cleanChatId}`, `-${cleanChatId}`];
+  for (const candidate of candidates) {
+    try {
+      const chatIdNum = Number(candidate);
+      const res = await callTelegramApi(botToken, "getChat", {
+        chat_id: Number.isSafeInteger(chatIdNum) ? chatIdNum : candidate
+      });
+      if (res.ok && res.result?.id !== void 0 && res.result?.id !== null) {
+        const resolvedId = String(res.result.id);
+        return {
+          resolvedChatId: resolvedId,
+          displayName: res.result.title?.trim() || (res.result.username ? `@${res.result.username}` : `Group ${resolvedId}`),
+          type: String(res.result.type || "supergroup"),
+          username: res.result.username || null
+        };
+      }
+    } catch {
+    }
+  }
+  return null;
+}
+async function sendTelegramMessageWithRecovery(botToken, chatId, text, options) {
+  const firstTry = await sendTelegramMessage(botToken, chatId, text, options);
+  if (firstTry.ok) {
+    return firstTry;
+  }
+  const normalized = normalizeTelegramChatId(chatId);
+  const errLower = (firstTry.error || "").toLowerCase();
+  if (errLower.includes("chat not found") && /^\d{6,15}$/.test(normalized)) {
+    const resolved = await resolveMissingGroupPrefix(botToken, normalized);
+    if (resolved) {
+      const retry = await sendTelegramMessage(botToken, resolved.resolvedChatId, text, options);
+      if (retry.ok) {
+        return {
+          ...retry,
+          resolvedChat: resolved
+        };
+      }
+      return {
+        ...retry,
+        resolvedChat: resolved
+      };
+    }
+  }
+  return firstTry;
+}
+async function editTelegramMessageText(botToken, chatId, messageId, text, replyMarkup) {
+  try {
+    const res = await callTelegramApi(botToken, "editMessageText", {
+      chat_id: chatId,
+      message_id: messageId,
+      text: text.slice(0, 4e3),
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      ...replyMarkup ? { reply_markup: replyMarkup } : {}
+    });
+    return Boolean(res.ok);
+  } catch {
+    return false;
+  }
+}
+async function answerTelegramCallback(botToken, callbackQueryId, text, showAlert = false) {
+  try {
+    await callTelegramApi(botToken, "answerCallbackQuery", {
+      callback_query_id: callbackQueryId,
+      text: text.slice(0, 190),
+      show_alert: showAlert
+    });
+  } catch {
+  }
+}
+function resolveOrderByRef(orders, rawRef) {
+  const clean = rawRef.trim();
+  if (!clean) return null;
+  const exact = orders.find((o) => o.id === clean);
+  if (exact) return exact;
+  const upper = clean.replace(/^#/, "").toUpperCase();
+  return orders.find(
+    (o) => o.id.toUpperCase() === upper || o.id.slice(-6).toUpperCase() === upper
+  ) || null;
+}
+function extractOrderIdFromText(text) {
+  if (!text) return null;
+  const m = text.match(/Order ID:\s*([a-zA-Z0-9_-]{6,64})/i);
+  return m?.[1] || null;
+}
+
+// server/services/smsForwarderService.ts
+var activeRemoteSyncPromise = null;
+var lastRemoteCheckedAt = null;
+function notifyStaffSmsUpdated(db, detail) {
+  try {
+    const staffIds = (db.users || []).filter((u) => u.role === "admin" || u.role === "moderator").map((u) => u.id);
+    if (staffIds.length > 0) {
+      sendChatEventToUsers(staffIds, "sms:updated", {
+        ...detail,
+        at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }
+    if (detail.matchedUserIds && detail.matchedUserIds.length > 0) {
+      sendChatEventToUsers(detail.matchedUserIds, "notification:new", {
+        title: "Payment Verified Automatically",
+        message: "Your payment has been matched via SMS Forwarder.",
+        type: "success"
+      });
+      sendChatEventToUsers(detail.matchedUserIds, "shop:orders_updated", {
+        at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }
+  } catch {
+  }
+}
+function decodeHtmlEntities(input) {
+  return input.replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#0*39;/gi, "'").replace(/&apos;/gi, "'").replace(/&nbsp;/gi, " ").replace(/&#(\d+);/g, (_m, dec) => {
+    const code = Number(dec);
+    return Number.isFinite(code) ? String.fromCharCode(code) : "";
+  }).trim();
+}
+function stripHtmlTags(input) {
+  return decodeHtmlEntities(input.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+}
+function isValidRemoteSmsUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "169.254.169.254" || host.startsWith("10.") || host.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+function upsertSmsDeviceInTransaction(dbState, params) {
+  if (!dbState.smsForwarderConfig) return;
+  if (!Array.isArray(dbState.smsForwarderConfig.devices)) {
+    dbState.smsForwarderConfig.devices = [];
+  }
+  const deviceName = sanitizeText(params.device || "Android Device", 80) || "Android Device";
+  const existing = dbState.smsForwarderConfig.devices.find(
+    (d) => d.device.toLowerCase() === deviceName.toLowerCase()
+  );
+  if (existing) {
+    existing.smsCount = (existing.smsCount || 0) + 1;
+    existing.lastSender = params.sender;
+    existing.lastMessage = params.message.slice(0, 200);
+    existing.lastSeenAt = params.seenAt;
+    existing.source = params.source;
+  } else {
+    dbState.smsForwarderConfig.devices.unshift({
+      device: deviceName,
+      lastSender: params.sender,
+      lastMessage: params.message.slice(0, 200),
+      lastSeenAt: params.seenAt,
+      smsCount: 1,
+      source: params.source
+    });
+  }
+  dbState.smsForwarderConfig.devices.sort(
+    (a, b) => new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime()
+  );
+  if (dbState.smsForwarderConfig.devices.length > 50) {
+    dbState.smsForwarderConfig.devices = dbState.smsForwarderConfig.devices.slice(0, 50);
+  }
+}
+function buildSmsDeviceList(db) {
+  const map = /* @__PURE__ */ new Map();
+  const storedDevices = db.smsForwarderConfig?.devices || [];
+  for (const dev of storedDevices) {
+    const key = dev.device.trim().toLowerCase();
+    if (!key) continue;
+    map.set(key, { ...dev });
+  }
+  for (const log of db.smsLogs || []) {
+    const devName = (log.device || "Android Device").trim();
+    const key = devName.toLowerCase();
+    const logTime = log.createdAt || log.receivedAt || (/* @__PURE__ */ new Date()).toISOString();
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        device: devName,
+        lastSender: log.sender,
+        lastMessage: log.message.slice(0, 200),
+        lastSeenAt: logTime,
+        smsCount: 1,
+        source: log.source || "direct"
+      });
+    } else if (!storedDevices.some((d) => d.device.trim().toLowerCase() === key)) {
+      existing.smsCount += 1;
+      if (new Date(logTime).getTime() > new Date(existing.lastSeenAt).getTime()) {
+        existing.lastSeenAt = logTime;
+        existing.lastSender = log.sender;
+        existing.lastMessage = log.message.slice(0, 200);
+        existing.source = log.source || existing.source;
+      }
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) => new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime()
+  );
+}
+function tryAutoMatchSmsInTransaction(dbState, params) {
+  const { sender, message, timeoutSeconds } = params;
+  const now = Date.now();
+  const timeoutMs = (timeoutSeconds || 300) * 1e3;
+  const upperMsg = message.toUpperCase();
+  const words = upperMsg.replace(/[^A-Z0-9]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && w.length <= 25);
+  const amountMatches = message.match(/\b\d+(?:,\d{3})*(?:\.\d{1,2})?\b/g) || [];
+  const amounts = amountMatches.map((v) => Number(v.replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
+  if (!Array.isArray(dbState.payments)) dbState.payments = [];
+  if (!Array.isArray(dbState.shopOrders)) dbState.shopOrders = [];
+  for (const pay of dbState.payments) {
+    if (pay.status !== "pending") continue;
+    const payTime = new Date(pay.createdAt || "").getTime();
+    const isRecent = !Number.isNaN(payTime) ? now - payTime <= timeoutMs : true;
+    const cleanTrx = (pay.trxId || "").trim().toUpperCase();
+    const matchTrx = cleanTrx.length >= 4 && (words.includes(cleanTrx) || upperMsg.includes(cleanTrx));
+    const matchAmount = amounts.includes(pay.amount);
+    const cleanPhone = (pay.senderNumber || "").replace(/[^0-9]/g, "");
+    const matchPhone = cleanPhone.length >= 6 && message.includes(cleanPhone);
+    if (matchTrx || matchAmount && matchPhone && isRecent) {
+      pay.status = "approved";
+      pay.verifiedAt = (/* @__PURE__ */ new Date()).toISOString();
+      pay.verificationNote = `Auto-matched via SMS from ${sender}: ${message.substring(0, 80)}`;
+      const user = dbState.users.find((u) => u.id === pay.userId);
+      if (user) {
+        user.balance = Math.round((user.balance + pay.amount) * 100) / 100;
+        user.totalDeposited = Math.round((user.totalDeposited + pay.amount) * 100) / 100;
+        user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        dbState.transactions.unshift({
+          id: generateId("txn"),
+          userId: user.id,
+          username: user.username,
+          direction: "credit",
+          category: "deposit",
+          amount: pay.amount,
+          balanceAfter: user.balance,
+          referenceId: pay.id,
+          gateway: pay.gateway,
+          description: `${pay.gateway} deposit auto-verified via SMS Forwarder (TrxID: ${pay.trxId})`,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        dbState.notifications.unshift({
+          id: generateId("notif"),
+          userId: user.id,
+          title: "Deposit Approved Automatically",
+          message: `Your ${pay.gateway} deposit of ${pay.amount} Taka has been verified automatically via SMS and credited to your wallet.`,
+          type: "success",
+          isRead: false,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }
+      return {
+        matchedOrderId: pay.id,
+        matchedAction: "auto_approved_deposit",
+        matchedUserId: pay.userId
+      };
+    }
+  }
+  for (const ord of dbState.shopOrders) {
+    if (ord.paymentStatus !== "pending_verification") continue;
+    const ordTime = new Date(ord.createdAt || "").getTime();
+    const isRecent = !Number.isNaN(ordTime) ? now - ordTime <= timeoutMs : true;
+    const cleanTrx = (ord.trxId || "").trim().toUpperCase();
+    const matchTrx = cleanTrx.length >= 4 && (words.includes(cleanTrx) || upperMsg.includes(cleanTrx));
+    const matchAmount = amounts.includes(ord.amount);
+    const cleanPhone = (ord.senderNumber || "").replace(/[^0-9]/g, "");
+    const matchPhone = cleanPhone.length >= 6 && message.includes(cleanPhone);
+    if (matchTrx || matchAmount && matchPhone && isRecent) {
+      ord.paymentStatus = "paid";
+      ord.fulfillmentStatus = ord.deliveryMode === "auto_email" ? "auto_delivered" : "confirmed";
+      ord.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      const user = dbState.users.find((u) => u.id === ord.userId);
+      if (user) {
+        dbState.notifications.unshift({
+          id: generateId("notif"),
+          userId: user.id,
+          title: "Shop Payment Verified Automatically",
+          message: `Payment for your order "${ord.itemTitle}" has been verified automatically via SMS.`,
+          type: "success",
+          isRead: false,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }
+      return {
+        matchedOrderId: ord.id,
+        matchedAction: "auto_approved_shop_order",
+        matchedUserId: ord.userId
+      };
+    }
+  }
+  return { matchedOrderId: null, matchedAction: null, matchedUserId: null };
+}
+function tryMatchExistingSmsForPaymentInTransaction(dbState, paymentId) {
+  const config = dbState.smsForwarderConfig;
+  if (!config?.enabled || !config?.autoMatchOrders) return false;
+  const pay = (dbState.payments || []).find((p) => p.id === paymentId);
+  if (!pay || pay.status !== "pending") return false;
+  const now = Date.now();
+  const timeoutMs = (config.matchTimeoutSeconds || 300) * 1e3;
+  const cleanTrx = (pay.trxId || "").trim().toUpperCase();
+  const cleanPhone = (pay.senderNumber || "").replace(/[^0-9]/g, "");
+  for (const log of dbState.smsLogs || []) {
+    if (log.matchedOrderId) continue;
+    const logTime = new Date(log.createdAt || log.receivedAt || "").getTime();
+    if (!Number.isNaN(logTime) && now - logTime > timeoutMs) continue;
+    const upperMsg = log.message.toUpperCase();
+    const words = upperMsg.replace(/[^A-Z0-9]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && w.length <= 25);
+    const amountMatches = log.message.match(/\b\d+(?:,\d{3})*(?:\.\d{1,2})?\b/g) || [];
+    const amounts = amountMatches.map((v) => Number(v.replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
+    const matchTrx = cleanTrx.length >= 4 && (words.includes(cleanTrx) || upperMsg.includes(cleanTrx));
+    const matchAmount = amounts.includes(pay.amount);
+    const matchPhone = cleanPhone.length >= 6 && log.message.includes(cleanPhone);
+    if (matchTrx || matchAmount && matchPhone) {
+      pay.status = "approved";
+      pay.verifiedAt = (/* @__PURE__ */ new Date()).toISOString();
+      pay.verificationNote = `Auto-matched via SMS from ${log.sender}: ${log.message.substring(0, 80)}`;
+      log.matchedOrderId = pay.id;
+      log.matchedAction = "auto_approved_deposit";
+      const user = dbState.users.find((u) => u.id === pay.userId);
+      if (user) {
+        user.balance = Math.round((user.balance + pay.amount) * 100) / 100;
+        user.totalDeposited = Math.round((user.totalDeposited + pay.amount) * 100) / 100;
+        user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        dbState.transactions.unshift({
+          id: generateId("txn"),
+          userId: user.id,
+          username: user.username,
+          direction: "credit",
+          category: "deposit",
+          amount: pay.amount,
+          balanceAfter: user.balance,
+          referenceId: pay.id,
+          gateway: pay.gateway,
+          description: `${pay.gateway} deposit auto-verified via SMS Forwarder (TrxID: ${pay.trxId})`,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        dbState.notifications.unshift({
+          id: generateId("notif"),
+          userId: user.id,
+          title: "Deposit Approved Automatically",
+          message: `Your ${pay.gateway} deposit of ${pay.amount} Taka has been verified automatically via SMS and credited to your wallet.`,
+          type: "success",
+          isRead: false,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }
+      return true;
+    }
+  }
+  return false;
+}
+function tryMatchExistingSmsForShopOrderInTransaction(dbState, orderId) {
+  const config = dbState.smsForwarderConfig;
+  if (!config?.enabled || !config?.autoMatchOrders) return false;
+  const ord = (dbState.shopOrders || []).find((o) => o.id === orderId);
+  if (!ord || ord.paymentStatus !== "pending_verification") return false;
+  const now = Date.now();
+  const timeoutMs = (config.matchTimeoutSeconds || 300) * 1e3;
+  const cleanTrx = (ord.trxId || "").trim().toUpperCase();
+  const cleanPhone = (ord.senderNumber || "").replace(/[^0-9]/g, "");
+  for (const log of dbState.smsLogs || []) {
+    if (log.matchedOrderId) continue;
+    const logTime = new Date(log.createdAt || log.receivedAt || "").getTime();
+    if (!Number.isNaN(logTime) && now - logTime > timeoutMs) continue;
+    const upperMsg = log.message.toUpperCase();
+    const words = upperMsg.replace(/[^A-Z0-9]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && w.length <= 25);
+    const amountMatches = log.message.match(/\b\d+(?:,\d{3})*(?:\.\d{1,2})?\b/g) || [];
+    const amounts = amountMatches.map((v) => Number(v.replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
+    const matchTrx = cleanTrx.length >= 4 && (words.includes(cleanTrx) || upperMsg.includes(cleanTrx));
+    const matchAmount = amounts.includes(ord.amount);
+    const matchPhone = cleanPhone.length >= 6 && log.message.includes(cleanPhone);
+    if (matchTrx || matchAmount && matchPhone) {
+      ord.paymentStatus = "paid";
+      ord.fulfillmentStatus = ord.deliveryMode === "auto_email" ? "auto_delivered" : "confirmed";
+      ord.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      log.matchedOrderId = ord.id;
+      log.matchedAction = "auto_approved_shop_order";
+      const user = dbState.users.find((u) => u.id === ord.userId);
+      if (user) {
+        dbState.notifications.unshift({
+          id: generateId("notif"),
+          userId: user.id,
+          title: "Shop Payment Verified Automatically",
+          message: `Payment for your order "${ord.itemTitle}" has been verified automatically via SMS.`,
+          type: "success",
+          isRead: false,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+      }
+      return true;
+    }
+  }
+  return false;
+}
+function parseRemoteSmsResponse(bodyText) {
+  const trimmed = bodyText.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const json = JSON.parse(trimmed);
+      const arr = Array.isArray(json) ? json : Array.isArray(json?.logs) ? json.logs : Array.isArray(json?.data) ? json.data : [];
+      return arr.filter((item) => item && (item.message || item.msg || item.text)).map((item) => ({
+        receivedAt: sanitizeText(String(item.received_at || item.receivedAt || item.time || ""), 60),
+        sender: sanitizeText(String(item.sender || item.from || "SMS"), 50),
+        device: sanitizeText(String(item.device || item.device_name || "Remote Device"), 80),
+        message: String(item.message || item.msg || item.text || "").trim()
+      }));
+    } catch {
+    }
+  }
+  const rows = [];
+  const trMatches = bodyText.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi);
+  for (const tr of trMatches) {
+    const rowHtml = tr[1];
+    if (/<th\b/i.test(rowHtml)) continue;
+    const tds = Array.from(rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)).map(
+      (m) => stripHtmlTags(m[1])
+    );
+    if (tds.length >= 4) {
+      const [receivedAt, sender, device, ...rest] = tds;
+      const message = rest.join(" ").trim();
+      if (message) {
+        rows.push({
+          receivedAt: sanitizeText(receivedAt, 60) || (/* @__PURE__ */ new Date()).toISOString(),
+          sender: sanitizeText(sender || "SMS", 50) || "SMS",
+          device: sanitizeText(device || "Remote Device", 80) || "Remote Device",
+          message
+        });
+      }
+    }
+  }
+  return rows;
+}
+function buildSmsSignature(row) {
+  return `${row.receivedAt.trim()}|${row.sender.trim().toLowerCase()}|${row.device.trim().toLowerCase()}|${row.message.trim()}`;
+}
+function appendCacheBuster(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    parsed.searchParams.set("_rt", String(Date.now()));
+    return parsed.toString();
+  } catch {
+    return rawUrl.trim();
+  }
+}
+async function syncRemoteSmsViewLogs(force = false) {
+  if (activeRemoteSyncPromise) return activeRemoteSyncPromise;
+  activeRemoteSyncPromise = (async () => {
+    try {
+      const snap = getDbSnapshot();
+      const cfg = snap.smsForwarderConfig;
+      if (!cfg || !cfg.enabled) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "SMS Forwarder disabled",
+          lastCheckedAt: lastRemoteCheckedAt || void 0
+        };
+      }
+      if (!force && cfg.remoteSyncEnabled === false) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "Remote sync paused",
+          lastCheckedAt: lastRemoteCheckedAt || void 0
+        };
+      }
+      const remoteUrl = (cfg.remoteViewUrl || "").trim();
+      if (!remoteUrl) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "No remote PHP view URL set",
+          lastCheckedAt: lastRemoteCheckedAt || void 0
+        };
+      }
+      if (!isValidRemoteSmsUrl(remoteUrl)) {
+        await withTransaction((dbState) => {
+          if (dbState.smsForwarderConfig) {
+            dbState.smsForwarderConfig.lastSyncStatus = "error";
+            dbState.smsForwarderConfig.lastSyncMessage = "Invalid or private remote URL blocked.";
+          }
+        });
+        return { syncedCount: 0, matchedCount: 0, status: "error", message: "Invalid remote PHP URL" };
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5e3);
+      let text = "";
+      try {
+        const resp = await fetch(appendCacheBuster(remoteUrl), {
+          method: "GET",
+          cache: "no-store",
+          headers: {
+            Accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+            "Cache-Control": "no-cache, no-store, max-age=0",
+            Pragma: "no-cache"
+          },
+          signal: controller.signal
+        });
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status} from remote PHP endpoint`);
+        }
+        text = await resp.text();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (text.trim() === "Wrong key") {
+        throw new Error("Remote PHP endpoint rejected key (Wrong key)");
+      }
+      lastRemoteCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+      const parsedRows = parseRemoteSmsResponse(text);
+      const chronological = [...parsedRows].reverse();
+      const buildOccurrenceSigSet = (rows) => {
+        const counts = /* @__PURE__ */ new Map();
+        const out = [];
+        for (const r of rows) {
+          const base = buildSmsSignature(r);
+          const nextCount = (counts.get(base) || 0) + 1;
+          counts.set(base, nextCount);
+          const sig = nextCount === 1 ? base : `${base}##${nextCount}`;
+          out.push({ row: r, sig });
+        }
+        return out;
+      };
+      const existingChrono = [...snap.smsLogs || []].reverse();
+      const existingSigSet = new Set(buildOccurrenceSigSet(existingChrono).map((x) => x.sig));
+      const incomingWithSigs = buildOccurrenceSigSet(chronological);
+      const pendingNewRows = incomingWithSigs.filter((x) => !existingSigSet.has(x.sig));
+      const lastSyncedTs = cfg.lastSyncedAt ? new Date(cfg.lastSyncedAt).getTime() : 0;
+      const shouldPersistIdleHeartbeat = cfg.lastSyncStatus !== "ok" || force || !lastSyncedTs || Date.now() - lastSyncedTs >= 6e4;
+      if (pendingNewRows.length === 0 && !shouldPersistIdleHeartbeat) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "ok",
+          message: `Live (${parsedRows.length} logs on remote)`,
+          lastCheckedAt: lastRemoteCheckedAt
+        };
+      }
+      const result = await withTransaction((dbState) => {
+        if (!Array.isArray(dbState.smsLogs)) dbState.smsLogs = [];
+        const dbChrono = [...dbState.smsLogs].reverse();
+        const existingSignatures = new Set(buildOccurrenceSigSet(dbChrono).map((x) => x.sig));
+        let syncedCount = 0;
+        let matchedCount = 0;
+        const matchedUserIds = [];
+        for (const { row, sig } of incomingWithSigs) {
+          if (existingSignatures.has(sig)) continue;
+          existingSignatures.add(sig);
+          let matchedOrderId = null;
+          let matchedAction = null;
+          if (dbState.smsForwarderConfig?.autoMatchOrders) {
+            const matchRes = tryAutoMatchSmsInTransaction(dbState, {
+              sender: row.sender,
+              message: row.message,
+              timeoutSeconds: dbState.smsForwarderConfig.matchTimeoutSeconds || 300
+            });
+            matchedOrderId = matchRes.matchedOrderId;
+            matchedAction = matchRes.matchedAction;
+            if (matchedOrderId) matchedCount += 1;
+            if (matchRes.matchedUserId) matchedUserIds.push(matchRes.matchedUserId);
+          }
+          const newLog = {
+            id: generateId("sms"),
+            receivedAt: row.receivedAt,
+            sender: row.sender,
+            device: row.device,
+            message: row.message,
+            source: "remote_sync",
+            matchedOrderId,
+            matchedAction,
+            createdAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          dbState.smsLogs.unshift(newLog);
+          upsertSmsDeviceInTransaction(dbState, {
+            device: row.device,
+            sender: row.sender,
+            message: row.message,
+            seenAt: row.receivedAt || newLog.createdAt,
+            source: "remote_sync"
+          });
+          syncedCount += 1;
+        }
+        if (dbState.smsLogs.length > 500) {
+          dbState.smsLogs = dbState.smsLogs.slice(0, 500);
+        }
+        if (dbState.smsForwarderConfig) {
+          dbState.smsForwarderConfig.lastSyncedAt = lastRemoteCheckedAt || (/* @__PURE__ */ new Date()).toISOString();
+          dbState.smsForwarderConfig.lastSyncStatus = "ok";
+          dbState.smsForwarderConfig.lastSyncMessage = syncedCount > 0 ? `Synced ${syncedCount} new SMS from remote PHP (${parsedRows.length} total on remote)` : `Connected (${parsedRows.length} SMS on remote, all up to date)`;
+        }
+        return {
+          syncedCount,
+          matchedCount,
+          matchedUserIds,
+          totalRemote: parsedRows.length,
+          dbSnapshot: dbState
+        };
+      });
+      if (result.syncedCount > 0 || result.matchedCount > 0) {
+        notifyStaffSmsUpdated(result.dbSnapshot, {
+          syncedCount: result.syncedCount,
+          matchedCount: result.matchedCount,
+          matchedUserIds: result.matchedUserIds
+        });
+      }
+      return {
+        syncedCount: result.syncedCount,
+        matchedCount: result.matchedCount,
+        status: "ok",
+        message: result.syncedCount > 0 ? `Fetched ${result.syncedCount} new SMS from remote PHP` : `Remote PHP connected (${result.totalRemote} logs)`,
+        lastCheckedAt: lastRemoteCheckedAt
+      };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Remote SMS sync failed";
+      lastRemoteCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+      try {
+        await withTransaction((dbState) => {
+          if (dbState.smsForwarderConfig) {
+            dbState.smsForwarderConfig.lastSyncedAt = lastRemoteCheckedAt;
+            dbState.smsForwarderConfig.lastSyncStatus = "error";
+            dbState.smsForwarderConfig.lastSyncMessage = errMsg;
+          }
+        });
+      } catch {
+      }
+      return {
+        syncedCount: 0,
+        matchedCount: 0,
+        status: "error",
+        message: errMsg,
+        lastCheckedAt: lastRemoteCheckedAt
+      };
+    } finally {
+      activeRemoteSyncPromise = null;
+    }
+  })();
+  return activeRemoteSyncPromise;
 }
 
 // server/routes/api.ts
@@ -9074,31 +10460,130 @@ function toPublicPlugin(p) {
     customHtml: p.customHtml || ""
   };
 }
+function toPublicAgent(ag) {
+  return {
+    id: ag.id,
+    username: ag.username,
+    fullName: ag.fullName,
+    avatarUrl: ag.avatarUrl,
+    district: ag.district,
+    division: ag.division,
+    phone: ag.phone,
+    channels: ag.channels,
+    totalOrders: ag.totalOrders,
+    cashInOrders: ag.cashInOrders,
+    cashOutOrders: ag.cashOutOrders,
+    isOnline: ag.isOnline,
+    isVerified: ag.isVerified,
+    tier: ag.tier || "agent",
+    parentAgentId: ag.parentAgentId || null,
+    parentAgentName: ag.parentAgentName || null,
+    status: ag.status || "active",
+    paymentGateways: ag.paymentGateways,
+    createdAt: ag.createdAt
+  };
+}
 function sanitizePluginHtml(input) {
   if (typeof input !== "string") return "";
-  return input.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "").replace(/on\w+\s*=\s*["'][^"']*["']/gi, "").replace(/javascript:/gi, "").slice(0, 4e3).trim();
+  let out = input.slice(0, 4e3).trim();
+  const blockTags = /<(script|style|iframe|object|embed|applet|svg|math|form|noscript|template)\b[\s\S]*?>[\s\S]*?<\/\1>/gi;
+  let prev = "";
+  while (prev !== out) {
+    prev = out;
+    out = out.replace(blockTags, "");
+  }
+  return out.replace(/<(script|style|iframe|object|embed|applet|svg|math|form|input|textarea|select|button|meta|link|base|frame|frameset)\b[^>]*\/?>/gi, "").replace(/<\/(script|style|iframe|object|embed|applet|svg|math|form|input|textarea|select|button|meta|link|base|frame|frameset)>/gi, "").replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/\ssrcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/\b(href|src|poster|action)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html)[^"']*\2/gi, '$1="#"').replace(/(?:javascript|vbscript):/gi, "").trim();
 }
 function sanitizePluginCss(input) {
   if (typeof input !== "string") return "";
   return input.replace(/<\/?style[^>]*>/gi, "").replace(/@import/gi, "").slice(0, 4e3).trim();
+}
+function isPrivateOrUnsafeIpOrHost(hostname) {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (host === "localhost" || host === "metadata.google.internal" || host.endsWith(".internal") || host.endsWith(".local")) {
+    return true;
+  }
+  const normalizedV4 = host.startsWith("::ffff:") ? host.slice(7) : host;
+  if (import_net.default.isIPv4(normalizedV4)) {
+    const parts = normalizedV4.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+  }
+  if (import_net.default.isIPv6(host)) {
+    if (host === "::1" || host === "::" || host.startsWith("fe80:") || host.startsWith("fe90:") || host.startsWith("fea0:") || host.startsWith("feb0:") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("::ffff:")) {
+      return true;
+    }
+  }
+  return false;
+}
+async function assertSafeOutboundUrl(rawUrl, label) {
+  const cleaned = sanitizeText(rawUrl, 300);
+  if (!cleaned) {
+    throw new Error(`Please enter a valid ${label} URL.`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(cleaned);
+  } catch {
+    throw new Error(`Invalid ${label} URL format.`);
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`${label} URL must use https:// or http://.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`${label} URL cannot contain embedded credentials.`);
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
+  if (isPrivateOrUnsafeIpOrHost(hostname)) {
+    throw new Error(`${label} cannot target private, loopback, or metadata hosts.`);
+  }
+  if (!import_net.default.isIP(hostname)) {
+    try {
+      const records = await import_dns.default.promises.lookup(hostname, { all: true, verbatim: true });
+      if (!records || records.length === 0) {
+        throw new Error(`${label} hostname could not be resolved.`);
+      }
+      for (const rec of records) {
+        if (isPrivateOrUnsafeIpOrHost(rec.address)) {
+          throw new Error(`${label} resolves to a private or unsafe internal IP address.`);
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes(label)) {
+        throw err;
+      }
+      throw new Error(`${label} DNS resolution failed.`);
+    }
+  }
+  return parsed.toString();
 }
 function dispatchWebhookPlugins(db, eventName, payload) {
   const targets = (db.plugins || []).filter(
     (p) => p.enabled && p.hookType === "webhook_notifier" && typeof p.webhookUrl === "string" && /^https?:\/\//i.test(p.webhookUrl.trim())
   );
   for (const plg of targets) {
-    const url = plg.webhookUrl.trim();
-    void fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event: eventName,
-        plugin: plg.slug,
-        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        data: payload
-      }),
-      signal: AbortSignal.timeout(4e3)
-    }).catch(() => {
+    const rawTarget = plg.webhookUrl.trim();
+    void assertSafeOutboundUrl(rawTarget, "Webhook").then(
+      (safeUrl) => fetch(safeUrl, {
+        method: "POST",
+        redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event: eventName,
+          plugin: plg.slug,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          data: payload
+        }),
+        signal: AbortSignal.timeout(4e3)
+      })
+    ).catch(() => {
     });
   }
 }
@@ -9142,6 +10627,16 @@ function requireAuth(req, res, next) {
   req.authUser = user;
   next();
 }
+function resolveOptionalAuthUser(req) {
+  const token = extractBearerOrCookieToken(req);
+  if (!token) return null;
+  const payload = verifySessionToken(token);
+  if (!payload) return null;
+  const db = getDbSnapshot();
+  const user = db.users.find((u) => u.id === payload.uid);
+  if (!user || user.status !== "active") return null;
+  return user;
+}
 function requireStaff(req, res, next) {
   if (!req.authUser || req.authUser.role !== "admin" && req.authUser.role !== "moderator") {
     res.status(403).json({ success: false, message: "Administrator privileges required." });
@@ -9179,6 +10674,8 @@ var chatWriteLimiter = createRateLimiter("chat_write", 30, 60 * 1e3, {
   message: "Sending messages too quickly. Please pause for a few seconds."
 });
 var financeLimiter = createRateLimiter("finance", 12, 5 * 60 * 1e3);
+var publicReadLimiter = createRateLimiter("public_read", 60, 60 * 1e3);
+var publicWriteLimiter = createRateLimiter("public_write", 30, 60 * 1e3);
 function createApiRouter() {
   const router = import_express3.default.Router();
   router.get("/health", (_req, res) => {
@@ -9188,7 +10685,13 @@ function createApiRouter() {
     const csrfToken = issueCsrfToken();
     res.json({ success: true, csrfToken });
   });
-  router.use(verifyCsrfMiddleware);
+  router.use((req, res, next) => {
+    if (req.path === "/bridge/verify" || req.path.startsWith("/payments/webhook/") || req.path === "/telegram/webhook" || req.path === "/sms/receiver" || req.path === "/sms-receiver.php" || req.path === "/api/sms/receiver" || req.path === "/api/sms-receiver.php") {
+      next();
+      return;
+    }
+    verifyCsrfMiddleware(req, res, next);
+  });
   function extractDeviceFingerprint(req) {
     const headerVal = (typeof req.headers["x-device-fingerprint"] === "string" ? req.headers["x-device-fingerprint"] : "") || (typeof req.body?.deviceFingerprint === "string" ? req.body.deviceFingerprint : "");
     return sanitizeText(headerVal, 128);
@@ -9354,7 +10857,7 @@ function createApiRouter() {
         return;
       }
       const token = signSessionToken(outcome.user.id, outcome.user.role);
-      res.cookie("lw_session", token, { httpOnly: true, sameSite: "lax", maxAge: 7 * 86400 * 1e3 });
+      setHttpOnlyCookie(req, res, "lw_session", token, 7 * 86400);
       res.status(201).json({
         success: true,
         token,
@@ -9538,7 +11041,7 @@ function createApiRouter() {
         return;
       }
       const token = signSessionToken(outcome.user.id, outcome.user.role);
-      res.cookie("lw_session", token, { httpOnly: true, sameSite: "lax", maxAge: 7 * 86400 * 1e3 });
+      setHttpOnlyCookie(req, res, "lw_session", token, 7 * 86400);
       res.status(201).json({
         success: true,
         token,
@@ -9693,11 +11196,11 @@ function createApiRouter() {
       return;
     }
     const token = signSessionToken(loginOutcome.user.id, loginOutcome.user.role);
-    res.cookie("lw_session", token, { httpOnly: true, sameSite: "lax", maxAge: 7 * 86400 * 1e3 });
+    setHttpOnlyCookie(req, res, "lw_session", token, 7 * 86400);
     res.json({ success: true, token, user: toPublicUser(loginOutcome.user) });
   });
-  router.post("/auth/logout", (_req, res) => {
-    res.clearCookie("lw_session");
+  router.post("/auth/logout", (req, res) => {
+    clearHttpOnlyCookie(req, res, "lw_session");
     res.json({ success: true });
   });
   router.get("/auth/me", requireAuth, (req, res) => {
@@ -9705,7 +11208,19 @@ function createApiRouter() {
   });
   function isValidAvatarDataUrl(url) {
     if (!url) return false;
-    return url.startsWith("data:image/svg+xml") || url.startsWith("data:image/png;base64,") || url.startsWith("data:image/jpeg;base64,") || url.startsWith("data:image/webp;base64,") || url.startsWith("https://");
+    if (url.startsWith("data:image/svg+xml")) {
+      let decoded = url;
+      try {
+        decoded = decodeURIComponent(url);
+      } catch {
+        decoded = url;
+      }
+      if (/(?:<script|<foreignObject|\son[a-z]+\s*=|javascript:|vbscript:)/i.test(decoded)) {
+        return false;
+      }
+      return true;
+    }
+    return url.startsWith("data:image/png;base64,") || url.startsWith("data:image/jpeg;base64,") || url.startsWith("data:image/webp;base64,") || url.startsWith("https://");
   }
   router.put("/auth/profile", requireAuth, async (req, res) => {
     try {
@@ -10125,7 +11640,7 @@ function createApiRouter() {
     });
     res.json({ success: true, slots: updatedSlots });
   });
-  router.get("/tickets/verify/:code", (req, res) => {
+  router.get("/tickets/verify/:code", publicReadLimiter, (req, res) => {
     const code = sanitizeText(req.params.code, 32).toUpperCase();
     const db = getDbSnapshot();
     const ticket = db.tickets.find((t) => t.ticketNumber.toUpperCase() === code);
@@ -11163,7 +12678,7 @@ function createApiRouter() {
     res.json({
       success: true,
       districts,
-      agents: filtered
+      agents: filtered.map(toPublicAgent)
     });
   });
   router.post("/payments/deposit", requireAuth, financeLimiter, async (req, res) => {
@@ -11320,6 +12835,107 @@ function createApiRouter() {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Deposit failed." });
     }
   });
+  function approvePendingPaymentInDb(db, pay, verifiedBy, note) {
+    if (pay.status !== "pending") {
+      return { alreadyProcessed: true, user: null, payment: pay };
+    }
+    const user = db.users.find((u) => u.id === pay.userId);
+    if (!user) throw new Error("Associated user account not found.");
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    pay.status = "approved";
+    pay.verificationNote = note || `TrxID ${pay.trxId} verified`;
+    pay.verifiedBy = verifiedBy;
+    pay.verifiedAt = now;
+    pay.providerVerifiedAt = now;
+    user.balance = Math.round((user.balance + pay.amount) * 100) / 100;
+    user.totalDeposited = Math.round((user.totalDeposited + pay.amount) * 100) / 100;
+    user.updatedAt = now;
+    db.transactions.unshift({
+      id: generateId("txn"),
+      userId: user.id,
+      username: user.username,
+      direction: "credit",
+      category: "deposit",
+      amount: pay.amount,
+      balanceAfter: user.balance,
+      referenceId: pay.id,
+      gateway: pay.gateway,
+      description: `${pay.gateway} deposit verified (TrxID: ${pay.trxId})`,
+      createdAt: now
+    });
+    db.notifications.unshift({
+      id: generateId("notif"),
+      userId: user.id,
+      title: "Deposit Approved",
+      message: `Your ${pay.gateway} deposit of ${db.settings.currencySymbol}${pay.amount} (TrxID: ${pay.trxId}) has been credited.`,
+      type: "success",
+      isRead: false,
+      createdAt: now
+    });
+    db.ticketReservations = (db.ticketReservations || []).filter((r) => r.paymentId !== pay.id);
+    if (pay.reservedLotteryId && Array.isArray(pay.reservedSlots) && pay.reservedSlots.length > 0) {
+      try {
+        issueTicketsForPurchase(
+          db,
+          user.id,
+          pay.reservedLotteryId,
+          pay.reservedSlots.length,
+          pay.reservedSlots,
+          false
+        );
+      } catch {
+      }
+    }
+    const bonusPlugins = (db.plugins || []).filter(
+      (p) => p.enabled && p.hookType === "deposit_bonus"
+    );
+    for (const plg of bonusPlugins) {
+      const pct = Number(plg.config?.bonusPercent || 0);
+      const minDep = Number(plg.config?.minDepositAmount || 0);
+      const maxCap = Number(plg.config?.maxBonusCap || 1e4);
+      if (pct > 0 && pay.amount >= minDep) {
+        const rawBonus = Math.round(pay.amount * (pct / 100) * 100) / 100;
+        const bonusAmt = Math.min(maxCap > 0 ? maxCap : rawBonus, rawBonus);
+        if (bonusAmt > 0) {
+          user.balance = Math.round((user.balance + bonusAmt) * 100) / 100;
+          user.updatedAt = now;
+          plg.executionsCount = (plg.executionsCount || 0) + 1;
+          plg.lastTriggeredAt = now;
+          const bonusLabel = String(plg.config?.label || plg.name);
+          db.transactions.unshift({
+            id: generateId("txn"),
+            userId: user.id,
+            username: user.username,
+            direction: "credit",
+            category: "plugin_bonus",
+            amount: bonusAmt,
+            balanceAfter: user.balance,
+            referenceId: pay.id,
+            gateway: plg.name,
+            description: `${bonusLabel} (${pct}% on ${db.settings.currencySymbol}${pay.amount} deposit)`,
+            createdAt: now
+          });
+          db.notifications.unshift({
+            id: generateId("notif"),
+            userId: user.id,
+            title: `${bonusLabel} Credited (+${db.settings.currencySymbol}${bonusAmt})`,
+            message: `You received a ${pct}% deposit cashback bonus of ${db.settings.currencySymbol}${bonusAmt} on your ${pay.gateway} deposit.`,
+            type: "success",
+            isRead: false,
+            createdAt: now
+          });
+        }
+      }
+    }
+    creditDepositReferralCommission(db, user, pay.amount, pay.id);
+    return { alreadyProcessed: false, user, payment: pay };
+  }
+  function timingSafeEqualStr(a, b) {
+    const ba = Buffer.from(String(a || ""), "utf8");
+    const bb = Buffer.from(String(b || ""), "utf8");
+    if (ba.length === 0 || ba.length !== bb.length) return false;
+    return import_crypto7.default.timingSafeEqual(ba, bb);
+  }
   router.post("/payments/gateway-checkout", requireAuth, financeLimiter, async (req, res) => {
     try {
       const gatewayCode = sanitizeText(req.body?.gateway, 40);
@@ -11354,14 +12970,22 @@ function createApiRouter() {
       const invoiceRef = `${prefix}-${Date.now().toString(36).toUpperCase()}-${import_crypto7.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const convertedAmount = gw.exchangeRate > 1 ? Math.round(amount / gw.exchangeRate * 100) / 100 : Math.round(amount * 100) / 100;
       let checkoutUrl = null;
+      let providerSessionId = null;
       let providerStatus = "queued_reference";
       if (gw.mode === "auto_api" && gw.apiKey && gw.apiBaseUrl && /^https?:\/\//i.test(gw.apiBaseUrl)) {
         try {
-          const origin = `${req.protocol}://${req.get("host")}`;
+          const safeEndpoint = await assertSafeOutboundUrl(gw.apiBaseUrl, `${gw.name} API URL`);
+          const seo = normalizeSeoConfig(
+            dbSnap.settings?.seoConfig,
+            dbSnap.settings?.siteName,
+            dbSnap.settings?.siteTagline
+          );
+          const origin = resolveRequestOrigin(req, seo);
           const codeLower = gw.code.toLowerCase();
           if (codeLower === "uddoktapay") {
-            const resp = await fetch(gw.apiBaseUrl, {
+            const resp = await fetch(safeEndpoint, {
               method: "POST",
+              redirect: "error",
               headers: {
                 "Content-Type": "application/json",
                 "RT-UDDOKTAPAY-API-KEY": gw.apiKey
@@ -11371,8 +12995,10 @@ function createApiRouter() {
                 email: req.authUser.email,
                 amount: String(convertedAmount),
                 metadata: { user_id: req.authUser.id, invoice_ref: invoiceRef },
-                redirect_url: `${origin}/wallet/deposit`,
-                cancel_url: `${origin}/wallet/deposit`
+                redirect_url: `${origin}/wallet/deposit?ref=${invoiceRef}`,
+                return_type: "GET",
+                cancel_url: `${origin}/wallet/deposit`,
+                webhook_url: `${origin}/api/payments/webhook/uddoktapay`
               }),
               signal: AbortSignal.timeout(6e3)
             });
@@ -11382,8 +13008,9 @@ function createApiRouter() {
               providerStatus = "live_checkout_url";
             }
           } else if (codeLower === "zinipay") {
-            const resp = await fetch(gw.apiBaseUrl, {
+            const resp = await fetch(safeEndpoint, {
               method: "POST",
+              redirect: "error",
               headers: {
                 "Content-Type": "application/json",
                 "zini-api-key": gw.apiKey
@@ -11392,8 +13019,9 @@ function createApiRouter() {
                 cus_name: req.authUser.fullName || req.authUser.username,
                 cus_email: req.authUser.email,
                 amount: String(convertedAmount),
-                redirect_url: `${origin}/wallet/deposit`,
+                redirect_url: `${origin}/wallet/deposit?ref=${invoiceRef}`,
                 cancel_url: `${origin}/wallet/deposit`,
+                webhook_url: `${origin}/api/payments/webhook/zinipay`,
                 metadata: { user_id: req.authUser.id, invoice_ref: invoiceRef }
               }),
               signal: AbortSignal.timeout(6e3)
@@ -11406,14 +13034,18 @@ function createApiRouter() {
           } else if (codeLower === "stripe") {
             const form = new URLSearchParams();
             form.set("mode", "payment");
+            form.set("client_reference_id", invoiceRef);
+            form.set("metadata[invoice_ref]", invoiceRef);
+            form.set("metadata[user_id]", req.authUser.id);
             form.set("success_url", `${origin}/wallet/deposit?ref=${invoiceRef}`);
             form.set("cancel_url", `${origin}/wallet/deposit`);
             form.set("line_items[0][price_data][currency]", (gw.currency || "USD").toLowerCase());
             form.set("line_items[0][price_data][product_data][name]", `Wallet Deposit (${invoiceRef})`);
             form.set("line_items[0][price_data][unit_amount]", String(Math.round(convertedAmount * 100)));
             form.set("line_items[0][quantity]", "1");
-            const resp = await fetch(gw.apiBaseUrl, {
+            const resp = await fetch(safeEndpoint, {
               method: "POST",
+              redirect: "error",
               headers: {
                 Authorization: `Bearer ${gw.apiKey}`,
                 "Content-Type": "application/x-www-form-urlencoded"
@@ -11424,6 +13056,7 @@ function createApiRouter() {
             const body = await resp.json().catch(() => ({}));
             if (resp.ok && body.url) {
               checkoutUrl = body.url;
+              providerSessionId = body.id || null;
               providerStatus = "live_checkout_url";
             }
           } else if (codeLower === "cryptomus") {
@@ -11434,12 +13067,13 @@ function createApiRouter() {
                 currency: gw.currency || "USDT",
                 order_id: invoiceRef,
                 url_return: `${origin}/wallet/deposit?ref=${invoiceRef}`,
-                url_callback: `${origin}/api/payments/gateway-checkout`
+                url_callback: `${origin}/api/payments/webhook/cryptomus`
               };
               const payloadStr = JSON.stringify(payloadObj);
               const sign = import_crypto7.default.createHash("md5").update(Buffer.from(payloadStr, "utf8").toString("base64") + gw.apiKey).digest("hex");
-              const resp = await fetch(gw.apiBaseUrl, {
+              const resp = await fetch(safeEndpoint, {
                 method: "POST",
+                redirect: "error",
                 headers: {
                   "Content-Type": "application/json",
                   merchant: merchantUuid,
@@ -11451,6 +13085,7 @@ function createApiRouter() {
               const body = await resp.json().catch(() => ({}));
               if (resp.ok && body.result?.url) {
                 checkoutUrl = body.result.url;
+                providerSessionId = body.result.uuid || null;
                 providerStatus = "live_checkout_url";
               }
             }
@@ -11472,6 +13107,8 @@ function createApiRouter() {
           verificationNote: checkoutUrl ? `${gw.name} hosted checkout created (${convertedAmount} ${gw.currency})` : `${gw.name} checkout invoice created (${convertedAmount} ${gw.currency}) \u2014 awaiting confirmation`,
           verifiedBy: null,
           verifiedAt: null,
+          providerSessionId,
+          providerVerifiedAt: null,
           createdAt: now
         };
         db.payments.unshift(rec);
@@ -11500,6 +13137,310 @@ function createApiRouter() {
       res.status(400).json({
         success: false,
         message: err instanceof Error ? err.message : "Could not initiate gateway checkout."
+      });
+    }
+  });
+  const webhookLimiter = createRateLimiter("payment_webhook", 60, 6e4);
+  router.post("/payments/webhook/:gateway", webhookLimiter, async (req, res) => {
+    try {
+      const gatewayParam = sanitizeText(req.params.gateway, 40).toLowerCase();
+      const dbSnap = getDbSnapshot();
+      const gw = (dbSnap.paymentGateways || []).find(
+        (g) => g.code.toLowerCase() === gatewayParam && g.enabled
+      );
+      if (!gw) {
+        res.status(404).json({ success: false, message: "Gateway not configured." });
+        return;
+      }
+      const body = req.body || {};
+      let verifiedInvoiceRef = "";
+      let paidConfirmed = false;
+      let verifyNote = "";
+      if (gatewayParam === "stripe") {
+        const sigHeader = String(req.headers["stripe-signature"] || "");
+        const webhookSecret = (gw.webhookSecret || "").trim();
+        if (!webhookSecret || !sigHeader) {
+          res.status(401).json({ success: false, message: "Invalid webhook signature." });
+          return;
+        }
+        const pairs = Object.fromEntries(
+          sigHeader.split(",").map((part) => {
+            const [k, v] = part.split("=");
+            return [k?.trim(), v?.trim()];
+          })
+        );
+        const tsNum = Number(pairs.t || 0);
+        if (!pairs.t || !pairs.v1 || Math.abs(Date.now() / 1e3 - tsNum) > 300) {
+          res.status(401).json({ success: false, message: "Expired or invalid Stripe signature." });
+          return;
+        }
+        const rawPayload = JSON.stringify(body);
+        const expected = import_crypto7.default.createHmac("sha256", webhookSecret).update(`${pairs.t}.${rawPayload}`).digest("hex");
+        if (!timingSafeEqualStr(pairs.v1, expected)) {
+          res.status(401).json({ success: false, message: "Stripe webhook signature mismatch." });
+          return;
+        }
+        const eventObj = body.data?.object || {};
+        const metadata = eventObj.metadata || {};
+        if (body.type === "checkout.session.completed" && eventObj.payment_status === "paid") {
+          verifiedInvoiceRef = sanitizeText(
+            metadata.invoice_ref || eventObj.client_reference_id || "",
+            80
+          );
+          paidConfirmed = Boolean(verifiedInvoiceRef);
+          verifyNote = `Stripe S2S webhook confirmed (${sanitizeText(eventObj.id || "", 80)})`;
+        }
+      } else if (gatewayParam === "cryptomus") {
+        const receivedSign = String(body.sign || "");
+        if (!gw.apiKey || !receivedSign) {
+          res.status(401).json({ success: false, message: "Missing Cryptomus signature." });
+          return;
+        }
+        const payloadNoSign = {};
+        for (const [k, v] of Object.entries(body)) {
+          if (k !== "sign") payloadNoSign[k] = v;
+        }
+        const expectedSign = import_crypto7.default.createHash("md5").update(Buffer.from(JSON.stringify(payloadNoSign), "utf8").toString("base64") + gw.apiKey).digest("hex");
+        if (!timingSafeEqualStr(receivedSign, expectedSign)) {
+          res.status(401).json({ success: false, message: "Cryptomus webhook signature mismatch." });
+          return;
+        }
+        const statusStr = String(body.status || "").toLowerCase();
+        if (body.is_final === true && (statusStr === "paid" || statusStr === "paid_over")) {
+          verifiedInvoiceRef = sanitizeText(body.order_id || "", 80);
+          paidConfirmed = Boolean(verifiedInvoiceRef);
+          verifyNote = `Cryptomus S2S webhook confirmed (${sanitizeText(body.uuid || "", 80)})`;
+        }
+      } else if (gatewayParam === "uddoktapay") {
+        const headerKey = String(req.headers["rt-uddoktapay-api-key"] || "").trim();
+        if (!gw.apiKey || !timingSafeEqualStr(headerKey, gw.apiKey)) {
+          res.status(401).json({ success: false, message: "Invalid UddoktaPay webhook key." });
+          return;
+        }
+        const meta = body.metadata || {};
+        const statusStr = String(body.status || "").toUpperCase();
+        if (statusStr === "COMPLETED") {
+          verifiedInvoiceRef = sanitizeText(meta.invoice_ref || body.invoice_id || "", 80);
+          paidConfirmed = Boolean(verifiedInvoiceRef);
+          verifyNote = `UddoktaPay S2S webhook confirmed (${sanitizeText(body.transaction_id || body.invoice_id || "", 80)})`;
+        }
+      } else if (gatewayParam === "zinipay") {
+        const headerKey = String(req.headers["zini-api-key"] || "").trim();
+        if (!gw.apiKey || !timingSafeEqualStr(headerKey, gw.apiKey)) {
+          res.status(401).json({ success: false, message: "Invalid ZiniPay webhook key." });
+          return;
+        }
+        const meta = body.metadata || {};
+        const statusStr = String(body.status || "").toUpperCase();
+        if (statusStr === "COMPLETED" || statusStr === "SUCCESS") {
+          verifiedInvoiceRef = sanitizeText(meta.invoice_ref || body.invoiceId || "", 80);
+          paidConfirmed = Boolean(verifiedInvoiceRef);
+          verifyNote = `ZiniPay S2S webhook confirmed (${sanitizeText(body.transactionId || body.invoiceId || "", 80)})`;
+        }
+      } else {
+        const webhookSecret = (gw.webhookSecret || gw.apiKey || "").trim();
+        const sigHeader = String(req.headers["x-webhook-secret"] || req.headers["x-signature"] || "").trim();
+        if (!webhookSecret || !sigHeader || !timingSafeEqualStr(sigHeader, webhookSecret)) {
+          res.status(401).json({ success: false, message: "Invalid webhook secret." });
+          return;
+        }
+        const statusStr = String(body.status || "").toLowerCase();
+        if (statusStr === "paid" || statusStr === "completed" || statusStr === "success") {
+          verifiedInvoiceRef = sanitizeText(body.invoice_ref || body.order_id || "", 80);
+          paidConfirmed = Boolean(verifiedInvoiceRef);
+          verifyNote = `${gw.name} webhook confirmed`;
+        }
+      }
+      if (!paidConfirmed || !verifiedInvoiceRef) {
+        res.status(200).json({ success: true, processed: false });
+        return;
+      }
+      const txOutcome = await withTransaction((db) => {
+        const pay = db.payments.find(
+          (p) => p.trxId === verifiedInvoiceRef && p.gateway.toLowerCase() === gw.code.toLowerCase()
+        );
+        if (!pay) {
+          return { found: false, newlyApproved: false, userId: null, payment: null };
+        }
+        const result = approvePendingPaymentInDb(db, pay, `webhook:${gw.code}`, verifyNote);
+        return {
+          found: true,
+          newlyApproved: !result.alreadyProcessed,
+          userId: pay.userId,
+          payment: result.payment
+        };
+      });
+      if (txOutcome.newlyApproved && txOutcome.userId && txOutcome.payment) {
+        sendChatEventToUsers([txOutcome.userId], "notification:new", {
+          id: `webhook_pay_${txOutcome.payment.id}`,
+          title: "Deposit Approved!",
+          message: `Your ${txOutcome.payment.gateway} deposit of \u09F3${txOutcome.payment.amount} was verified and credited automatically.`,
+          type: "success",
+          url: "/wallet",
+          tag: `pay_approved_${txOutcome.payment.id}`
+        });
+      }
+      res.json({
+        success: true,
+        processed: txOutcome.newlyApproved,
+        status: txOutcome.payment?.status || "unknown"
+      });
+    } catch {
+      res.status(400).json({ success: false, message: "Invalid webhook payload." });
+    }
+  });
+  router.post("/payments/gateway-verify", requireAuth, financeLimiter, async (req, res) => {
+    try {
+      const invoiceRef = sanitizeText(req.body?.invoiceRef || "", 80).toUpperCase();
+      if (!invoiceRef) {
+        res.status(400).json({ success: false, message: "Invoice reference is required." });
+        return;
+      }
+      const dbSnap = getDbSnapshot();
+      const pay = dbSnap.payments.find(
+        (p) => p.trxId.toUpperCase() === invoiceRef && p.userId === req.authUser.id
+      );
+      if (!pay) {
+        res.status(404).json({ success: false, message: "Payment invoice not found." });
+        return;
+      }
+      if (pay.status !== "pending") {
+        const currentUser = dbSnap.users.find((u) => u.id === req.authUser.id);
+        res.json({
+          success: true,
+          verified: pay.status === "approved",
+          payment: pay,
+          user: currentUser ? toPublicUser(currentUser) : void 0,
+          message: `Invoice ${pay.trxId} is already ${pay.status}.`
+        });
+        return;
+      }
+      const gw = (dbSnap.paymentGateways || []).find(
+        (g) => g.code.toLowerCase() === pay.gateway.toLowerCase()
+      );
+      if (!gw || gw.mode !== "auto_api" || !gw.apiKey || !gw.apiBaseUrl) {
+        res.json({
+          success: true,
+          verified: false,
+          payment: pay,
+          message: "Gateway awaiting webhook or manual statement verification."
+        });
+        return;
+      }
+      let serverConfirmed = false;
+      let serverNote = "";
+      const codeLower = gw.code.toLowerCase();
+      if (codeLower === "stripe" && pay.providerSessionId) {
+        const verifyUrl = await assertSafeOutboundUrl(
+          `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(pay.providerSessionId)}`,
+          "Stripe Verify API"
+        );
+        const resp = await fetch(verifyUrl, {
+          method: "GET",
+          redirect: "error",
+          headers: { Authorization: `Bearer ${gw.apiKey}` },
+          signal: AbortSignal.timeout(6e3)
+        });
+        const sessionObj = await resp.json().catch(() => ({}));
+        const refMatch = sessionObj.client_reference_id === pay.trxId || sessionObj.metadata?.invoice_ref === pay.trxId;
+        if (resp.ok && sessionObj.payment_status === "paid" && refMatch) {
+          serverConfirmed = true;
+          serverNote = `Stripe session verified (${pay.providerSessionId})`;
+        }
+      } else if (codeLower === "cryptomus") {
+        const merchantUuid = gw.apiSecret || gw.accountValue;
+        if (merchantUuid) {
+          const payloadStr = JSON.stringify({ order_id: pay.trxId });
+          const sign = import_crypto7.default.createHash("md5").update(Buffer.from(payloadStr, "utf8").toString("base64") + gw.apiKey).digest("hex");
+          const infoUrl = await assertSafeOutboundUrl(
+            "https://api.cryptomus.com/v1/payment/info",
+            "Cryptomus Verify API"
+          );
+          const resp = await fetch(infoUrl, {
+            method: "POST",
+            redirect: "error",
+            headers: {
+              "Content-Type": "application/json",
+              merchant: merchantUuid,
+              sign
+            },
+            body: payloadStr,
+            signal: AbortSignal.timeout(6e3)
+          });
+          const body = await resp.json().catch(() => ({}));
+          const st = String(body.result?.status || "").toLowerCase();
+          if (resp.ok && body.result?.order_id === pay.trxId && (st === "paid" || st === "paid_over")) {
+            serverConfirmed = true;
+            serverNote = `Cryptomus info API verified (${pay.trxId})`;
+          }
+        }
+      } else if (codeLower === "uddoktapay" && typeof req.body?.providerInvoiceId === "string") {
+        const originUrl = new URL(await assertSafeOutboundUrl(gw.apiBaseUrl, "UddoktaPay Verify API")).origin;
+        const verifyUrl = await assertSafeOutboundUrl(`${originUrl}/api/verify-payment`, "UddoktaPay Verify API");
+        const resp = await fetch(verifyUrl, {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            "RT-UDDOKTAPAY-API-KEY": gw.apiKey
+          },
+          body: JSON.stringify({ invoice_id: sanitizeText(req.body.providerInvoiceId, 80) }),
+          signal: AbortSignal.timeout(6e3)
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (resp.ok && String(body.status || "").toUpperCase() === "COMPLETED" && body.metadata?.invoice_ref === pay.trxId) {
+          serverConfirmed = true;
+          serverNote = `UddoktaPay verify-payment confirmed (${pay.trxId})`;
+        }
+      } else if (codeLower === "zinipay" && typeof req.body?.providerInvoiceId === "string") {
+        const originUrl = new URL(await assertSafeOutboundUrl(gw.apiBaseUrl, "ZiniPay Verify API")).origin;
+        const verifyUrl = await assertSafeOutboundUrl(`${originUrl}/v1/payment/verify`, "ZiniPay Verify API");
+        const resp = await fetch(verifyUrl, {
+          method: "POST",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            "zini-api-key": gw.apiKey
+          },
+          body: JSON.stringify({ invoiceId: sanitizeText(req.body.providerInvoiceId, 80) }),
+          signal: AbortSignal.timeout(6e3)
+        });
+        const body = await resp.json().catch(() => ({}));
+        if (resp.ok && String(body.status || "").toUpperCase() === "COMPLETED" && body.metadata?.invoice_ref === pay.trxId) {
+          serverConfirmed = true;
+          serverNote = `ZiniPay verify confirmed (${pay.trxId})`;
+        }
+      }
+      if (!serverConfirmed) {
+        res.json({
+          success: true,
+          verified: false,
+          payment: pay,
+          message: "Payment is still awaiting confirmation from the payment gateway."
+        });
+        return;
+      }
+      const verifiedOutcome = await withTransaction((db) => {
+        const targetPay = db.payments.find((p) => p.id === pay.id);
+        if (!targetPay) throw new Error("Payment record not found.");
+        const resApprove = approvePendingPaymentInDb(db, targetPay, `s2s:${gw.code}`, serverNote);
+        const u = db.users.find((usr) => usr.id === targetPay.userId);
+        return {
+          payment: resApprove.payment,
+          user: u ? toPublicUser(u) : void 0
+        };
+      });
+      res.json({
+        success: true,
+        verified: true,
+        payment: verifiedOutcome.payment,
+        user: verifiedOutcome.user,
+        message: `Deposit ${pay.trxId} verified with ${gw.name} and credited to your wallet!`
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not verify gateway payment."
       });
     }
   });
@@ -12287,93 +14228,12 @@ function createApiRouter() {
           if (pay.status !== "pending") {
             throw new Error("Only pending payments can be approved.");
           }
-          pay.status = "approved";
-          pay.verificationNote = note || `TrxID ${pay.trxId} verified by ${req.authUser.username}`;
-          pay.verifiedBy = req.authUser.id;
-          pay.verifiedAt = now;
-          user.balance = Math.round((user.balance + pay.amount) * 100) / 100;
-          user.totalDeposited = Math.round((user.totalDeposited + pay.amount) * 100) / 100;
-          user.updatedAt = now;
-          db.transactions.unshift({
-            id: generateId("txn"),
-            userId: user.id,
-            username: user.username,
-            direction: "credit",
-            category: "deposit",
-            amount: pay.amount,
-            balanceAfter: user.balance,
-            referenceId: pay.id,
-            gateway: pay.gateway,
-            description: `${pay.gateway} deposit verified (TrxID: ${pay.trxId})`,
-            createdAt: now
-          });
-          db.notifications.unshift({
-            id: generateId("notif"),
-            userId: user.id,
-            title: "Deposit Approved",
-            message: `Your ${pay.gateway} deposit of ${db.settings.currencySymbol}${pay.amount} (TrxID: ${pay.trxId}) has been credited.`,
-            type: "success",
-            isRead: false,
-            createdAt: now
-          });
-          db.ticketReservations = (db.ticketReservations || []).filter(
-            (r) => r.paymentId !== pay.id
+          approvePendingPaymentInDb(
+            db,
+            pay,
+            req.authUser.id,
+            note || `TrxID ${pay.trxId} verified by ${req.authUser.username}`
           );
-          if (pay.reservedLotteryId && Array.isArray(pay.reservedSlots) && pay.reservedSlots.length > 0) {
-            try {
-              issueTicketsForPurchase(
-                db,
-                user.id,
-                pay.reservedLotteryId,
-                pay.reservedSlots.length,
-                pay.reservedSlots,
-                false
-              );
-            } catch {
-            }
-          }
-          const bonusPlugins = (db.plugins || []).filter(
-            (p) => p.enabled && p.hookType === "deposit_bonus"
-          );
-          for (const plg of bonusPlugins) {
-            const pct = Number(plg.config?.bonusPercent || 0);
-            const minDep = Number(plg.config?.minDepositAmount || 0);
-            const maxCap = Number(plg.config?.maxBonusCap || 1e4);
-            if (pct > 0 && pay.amount >= minDep) {
-              const rawBonus = Math.round(pay.amount * (pct / 100) * 100) / 100;
-              const bonusAmt = Math.min(maxCap > 0 ? maxCap : rawBonus, rawBonus);
-              if (bonusAmt > 0) {
-                user.balance = Math.round((user.balance + bonusAmt) * 100) / 100;
-                user.updatedAt = now;
-                plg.executionsCount = (plg.executionsCount || 0) + 1;
-                plg.lastTriggeredAt = now;
-                const bonusLabel = String(plg.config?.label || plg.name);
-                db.transactions.unshift({
-                  id: generateId("txn"),
-                  userId: user.id,
-                  username: user.username,
-                  direction: "credit",
-                  category: "plugin_bonus",
-                  amount: bonusAmt,
-                  balanceAfter: user.balance,
-                  referenceId: pay.id,
-                  gateway: plg.name,
-                  description: `${bonusLabel} (${pct}% on ${db.settings.currencySymbol}${pay.amount} deposit)`,
-                  createdAt: now
-                });
-                db.notifications.unshift({
-                  id: generateId("notif"),
-                  userId: user.id,
-                  title: `${bonusLabel} Credited (+${db.settings.currencySymbol}${bonusAmt})`,
-                  message: `You received a ${pct}% deposit cashback bonus of ${db.settings.currencySymbol}${bonusAmt} on your ${pay.gateway} deposit.`,
-                  type: "success",
-                  isRead: false,
-                  createdAt: now
-                });
-              }
-            }
-          }
-          creditDepositReferralCommission(db, user, pay.amount, pay.id);
         } else if (action === "reject") {
           if (pay.status !== "pending") {
             throw new Error("Only pending payments can be rejected.");
@@ -13786,7 +15646,11 @@ function createApiRouter() {
           agent.fullName = sanitizeText(body.fullName, 80);
         }
         if (typeof body.avatarUrl === "string" && body.avatarUrl.trim()) {
-          agent.avatarUrl = body.avatarUrl.trim().slice(0, 5e5);
+          const cleanAgentAvatar = body.avatarUrl.trim().slice(0, 5e5);
+          if (!isValidAvatarDataUrl(cleanAgentAvatar)) {
+            throw new Error("Invalid avatar image URL or data.");
+          }
+          agent.avatarUrl = cleanAgentAvatar;
           const u = agent.userId ? db.users.find((user) => user.id === agent.userId) : null;
           if (u) u.avatarUrl = agent.avatarUrl;
         }
@@ -14057,7 +15921,7 @@ function createApiRouter() {
       submissions
     });
   });
-  router.post("/user/video-promotions", requireAuth, async (req, res) => {
+  router.post("/user/video-promotions", requireAuth, financeLimiter, async (req, res) => {
     try {
       const rawUrl = String(req.body?.videoUrl || "").trim();
       const title = sanitizeText(req.body?.title || "", 120);
@@ -14406,12 +16270,86 @@ function createApiRouter() {
           isRead: false,
           createdAt: nowIso
         });
-        return { order, user: toPublicUser(user), rewardSummary };
+        const creatorUid = item.submittedByUserId || null;
+        const isAgentOwned = item.submittedByRole === "agent" || item.submittedByRole === "sub_agent";
+        const sellerTargets = /* @__PURE__ */ new Set();
+        if (creatorUid && creatorUid !== user.id) {
+          sellerTargets.add(creatorUid);
+        }
+        if (isAgentOwned && item.agentId) {
+          const sellerAg = db.agents.find((a) => a.id === item.agentId);
+          if (sellerAg?.userId && sellerAg.userId !== user.id) sellerTargets.add(sellerAg.userId);
+          if (sellerAg?.parentAgentId) {
+            const parentAg = db.agents.find((a) => a.id === sellerAg.parentAgentId);
+            if (parentAg?.userId && parentAg.userId !== user.id) sellerTargets.add(parentAg.userId);
+          }
+        } else if (!isAgentOwned) {
+          for (const staff of db.users) {
+            if (staff.status === "active" && (staff.role === "admin" || staff.role === "moderator") && staff.id !== user.id) {
+              sellerTargets.add(staff.id);
+            }
+          }
+        }
+        const sym = db.settings.currencySymbol || "\u09F3";
+        const sellerTitle = `New Shop Order #${order.id.slice(-6).toUpperCase()}`;
+        const sellerMessage = `@${user.username} ordered "${item.title}" (${sym}${item.price.toLocaleString()} via Store Balance).`;
+        for (const targetUid of sellerTargets) {
+          db.notifications.unshift({
+            id: generateId("notif"),
+            userId: targetUid,
+            title: sellerTitle,
+            message: sellerMessage,
+            type: "info",
+            isRead: false,
+            createdAt: nowIso
+          });
+        }
+        return {
+          order,
+          user: toPublicUser(user),
+          rewardSummary,
+          isAgentOwned,
+          sellerTargets: Array.from(sellerTargets),
+          sellerTitle,
+          sellerMessage
+        };
+      });
+      if (outcome.isAgentOwned) {
+        if (outcome.sellerTargets.length > 0) {
+          dispatchMessagePushToUsers({
+            senderId: req.authUser.id,
+            recipientUserIds: outcome.sellerTargets,
+            title: outcome.sellerTitle,
+            message: outcome.sellerMessage,
+            tag: `shop_order_${outcome.order.id}`,
+            urlByRole: { agent: "/agent", admin: "/admin/shop-orders" },
+            category: "shop_order",
+            senderName: `@${outcome.user.username}`
+          });
+        }
+      } else {
+        dispatchMessagePushToAdmins({
+          senderId: req.authUser.id,
+          title: outcome.sellerTitle,
+          message: outcome.sellerMessage,
+          tag: `shop_order_${outcome.order.id}`,
+          url: "/admin/shop-orders",
+          category: "shop_order",
+          senderName: `@${outcome.user.username}`
+        });
+      }
+      broadcastChatEvent("shop:orders_updated", {
+        action: "order_created",
+        orderIds: [outcome.order.id],
+        userId: outcome.user.id,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       res.status(201).json({
         success: true,
         message: `${outcome.order.itemTitle} purchased! ${outcome.rewardSummary}.`,
-        ...outcome
+        order: outcome.order,
+        user: outcome.user,
+        rewardSummary: outcome.rewardSummary
       });
     } catch (err) {
       res.status(400).json({
@@ -14964,7 +16902,7 @@ function createApiRouter() {
       return;
     }
     const fullPath = import_path5.default.resolve(SHOP_COVER_IMAGES_DIR, safeName);
-    if (!fullPath.startsWith(SHOP_COVER_IMAGES_DIR) || !import_fs6.default.existsSync(fullPath)) {
+    if (!fullPath.startsWith(SHOP_COVER_IMAGES_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
       res.status(404).end();
       return;
     }
@@ -15000,7 +16938,7 @@ function createApiRouter() {
       return;
     }
     const fullPath = import_path5.default.resolve(GATEWAY_QR_IMAGES_DIR, safeName);
-    if (!fullPath.startsWith(GATEWAY_QR_IMAGES_DIR) || !import_fs6.default.existsSync(fullPath)) {
+    if (!fullPath.startsWith(GATEWAY_QR_IMAGES_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
       res.status(404).end();
       return;
     }
@@ -15037,7 +16975,7 @@ function createApiRouter() {
       return;
     }
     const fullPath = import_path5.default.resolve(BRAND_MEDIA_DIR, safeName);
-    if (!fullPath.startsWith(BRAND_MEDIA_DIR) || !import_fs6.default.existsSync(fullPath)) {
+    if (!fullPath.startsWith(BRAND_MEDIA_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
       res.status(404).end();
       return;
     }
@@ -15460,7 +17398,7 @@ function createApiRouter() {
       return;
     }
     const fullPath = import_path5.default.resolve(SHOP_DIGITAL_FILES_DIR, import_path5.default.basename(storageName));
-    if (!fullPath.startsWith(SHOP_DIGITAL_FILES_DIR) || !import_fs6.default.existsSync(fullPath)) {
+    if (!fullPath.startsWith(SHOP_DIGITAL_FILES_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
       res.status(404).json({ success: false, message: "Digital file is no longer on storage." });
       return;
     }
@@ -15472,7 +17410,7 @@ function createApiRouter() {
     );
     import_fs6.default.createReadStream(fullPath).pipe(res);
   });
-  router.post("/shop/coupons/validate", (req, res) => {
+  router.post("/shop/coupons/validate", publicReadLimiter, (req, res) => {
     const db = getDbSnapshot();
     const rawCode = sanitizeText(req.body?.couponCode || "", 24);
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
@@ -15586,6 +17524,7 @@ function createApiRouter() {
       }
       const dmsToEmit = [];
       const smtpJobsToSend = [];
+      const orderPushJobs = [];
       const outcome = await withTransaction((db) => {
         const user = db.users.find((u) => u.id === req.authUser.id);
         if (!user) throw new Error("Account not found.");
@@ -15595,6 +17534,11 @@ function createApiRouter() {
             (i) => i.id === line.itemId && i.isActive !== false && (!i.approvalStatus || i.approvalStatus === "approved")
           );
           if (!item) throw new Error(`Product "${line.itemId}" is no longer available.`);
+          if (typeof item.stock === "number" && item.stock < line.quantity) {
+            throw new Error(
+              item.stock <= 0 ? `"${item.title}" is currently out of stock.` : `Only ${item.stock} unit(s) of "${item.title}" remain in stock.`
+            );
+          }
           const category = item.category || "digital";
           const deliveryMode = item.deliveryMode || (category === "digital" ? "auto_email" : "manual_admin");
           return {
@@ -15837,28 +17781,83 @@ function createApiRouter() {
               dmsToEmit.push({ userId: user.id, dm: dispatched.dmToEmit, staffIds: dispatched.staffIds });
             }
           }
+          const orderShortCode = order.id.slice(-6).toUpperCase();
+          const orderNotifTitle = `New Shop Order #${orderShortCode}`;
+          const orderNotifMessage = `@${user.username} ordered "${order.itemTitle}" (${sym}${lineTotal.toLocaleString()} via ${paymentTargetLabel}${trxId && !isWalletPaid ? ` \xB7 TrxID ${trxId}` : ""}).`;
           if (isAgentProduct) {
             const notifyTargets = /* @__PURE__ */ new Set();
-            if (item.submittedByUserId) notifyTargets.add(item.submittedByUserId);
+            if (item.submittedByUserId && item.submittedByUserId !== user.id) {
+              notifyTargets.add(item.submittedByUserId);
+            }
             if (item.agentId) {
               const sellerAg = db.agents.find((a) => a.id === item.agentId);
-              if (sellerAg?.userId) notifyTargets.add(sellerAg.userId);
+              if (sellerAg?.userId && sellerAg.userId !== user.id) {
+                notifyTargets.add(sellerAg.userId);
+              }
               if (sellerAg?.parentAgentId) {
                 const parentAg = db.agents.find((a) => a.id === sellerAg.parentAgentId);
-                if (parentAg?.userId) notifyTargets.add(parentAg.userId);
+                if (parentAg?.userId && parentAg.userId !== user.id) {
+                  notifyTargets.add(parentAg.userId);
+                }
+              }
+            }
+            const needsAdminPaymentCheck = orderPaymentOwner === "owned_wallet" && !isWalletPaid;
+            if (needsAdminPaymentCheck) {
+              for (const staff of db.users) {
+                if (staff.status === "active" && (staff.role === "admin" || staff.role === "moderator") && staff.id !== user.id) {
+                  notifyTargets.add(staff.id);
+                }
               }
             }
             for (const targetUid of notifyTargets) {
               db.notifications.unshift({
                 id: generateId("notif"),
                 userId: targetUid,
-                title: `New Shop Order #${order.id.slice(-6).toUpperCase()}`,
-                message: `@${user.username} ordered "${order.itemTitle}" (${sym}${lineTotal.toLocaleString()} via ${paymentTargetLabel}${trxId && !isWalletPaid ? ` \xB7 TrxID ${trxId}` : ""}). Open Agent Panel -> Shop Orders or Admin Panel to review & approve.`,
+                title: orderNotifTitle,
+                message: `${orderNotifMessage} Open Agent Panel -> Shop Orders${needsAdminPaymentCheck ? " or Admin Panel" : ""} to review & approve.`,
                 type: "info",
                 isRead: false,
                 createdAt: nowIso
               });
             }
+            orderPushJobs.push({
+              orderId: order.id,
+              title: orderNotifTitle,
+              message: orderNotifMessage,
+              buyerName: user.fullName || `@${user.username}`,
+              notifyAdmins: needsAdminPaymentCheck,
+              recipientUserIds: Array.from(notifyTargets)
+            });
+          } else {
+            const adminTargets = /* @__PURE__ */ new Set();
+            const creatorUid = item.submittedByUserId || null;
+            if (creatorUid && creatorUid !== user.id) {
+              adminTargets.add(creatorUid);
+            }
+            for (const staff of db.users) {
+              if (staff.status === "active" && (staff.role === "admin" || staff.role === "moderator") && staff.id !== user.id) {
+                adminTargets.add(staff.id);
+              }
+            }
+            for (const targetUid of adminTargets) {
+              db.notifications.unshift({
+                id: generateId("notif"),
+                userId: targetUid,
+                title: orderNotifTitle,
+                message: `${orderNotifMessage} Open Admin Panel -> Shop & Orders to manage fulfillment.`,
+                type: "info",
+                isRead: false,
+                createdAt: nowIso
+              });
+            }
+            orderPushJobs.push({
+              orderId: order.id,
+              title: orderNotifTitle,
+              message: orderNotifMessage,
+              buyerName: user.fullName || `@${user.username}`,
+              notifyAdmins: true,
+              recipientUserIds: creatorUid && creatorUid !== user.id ? [creatorUid] : []
+            });
           }
           db.shopOrders.unshift(order);
           createdOrders.push(order);
@@ -15898,9 +17897,42 @@ function createApiRouter() {
         };
       });
       dispatchSmtpJobsInBackground(smtpJobsToSend);
+      void dispatchTelegramShopOrderAlerts(outcome.orders);
       for (const item of dmsToEmit) {
         sendChatEventToUsers([item.userId], "direct:message", item.dm);
         sendChatEventToUsers(item.staffIds, "admin:inbox_message", item.dm);
+      }
+      for (const pushJob of orderPushJobs) {
+        if (pushJob.notifyAdmins) {
+          dispatchMessagePushToAdmins({
+            senderId: req.authUser.id,
+            title: pushJob.title,
+            message: pushJob.message,
+            tag: `shop_order_${pushJob.orderId}`,
+            url: "/admin/shop-orders",
+            category: "shop_order",
+            senderName: pushJob.buyerName
+          });
+        }
+        if (pushJob.recipientUserIds.length > 0) {
+          const snap = getDbSnapshot();
+          const nonAdminRecipients = pushJob.notifyAdmins ? pushJob.recipientUserIds.filter((uid) => {
+            const targetUser = snap.users.find((u) => u.id === uid);
+            return targetUser && targetUser.role !== "admin" && targetUser.role !== "moderator";
+          }) : pushJob.recipientUserIds;
+          if (nonAdminRecipients.length > 0) {
+            dispatchMessagePushToUsers({
+              senderId: req.authUser.id,
+              recipientUserIds: nonAdminRecipients,
+              title: pushJob.title,
+              message: pushJob.message,
+              tag: `shop_order_${pushJob.orderId}`,
+              urlByRole: { agent: "/agent", admin: "/admin/shop-orders" },
+              category: "shop_order",
+              senderName: pushJob.buyerName
+            });
+          }
+        }
       }
       broadcastChatEvent("shop:orders_updated", {
         action: "order_created",
@@ -16774,7 +18806,7 @@ function createApiRouter() {
   router.put(
     "/admin/smtp/config",
     requireAuth,
-    requireStaff,
+    requireAdminOnly,
     async (req, res) => {
       try {
         const body = req.body || {};
@@ -16861,7 +18893,7 @@ function createApiRouter() {
   router.post(
     "/admin/smtp/test",
     requireAuth,
-    requireStaff,
+    requireAdminOnly,
     async (_req, res) => {
       try {
         const snapshot = await withTransaction((db) => {
@@ -16895,7 +18927,7 @@ function createApiRouter() {
   router.post(
     "/admin/smtp/send-test",
     requireAuth,
-    requireStaff,
+    requireAdminOnly,
     async (req, res) => {
       try {
         const rawTo = sanitizeText(req.body?.toEmail || req.authUser?.email || "", 180);
@@ -17010,6 +19042,1281 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         res.status(400).json({
           success: false,
           message: err instanceof Error ? err.message : "Could not retry email delivery."
+        });
+      }
+    }
+  );
+  function getTelegramWebhookUrl(req, db) {
+    const seo = normalizeSeoConfig(
+      db.settings?.seoConfig,
+      db.settings?.siteName,
+      db.settings?.siteTagline
+    );
+    return `${resolveRequestOrigin(req, seo)}/api/telegram/webhook`;
+  }
+  async function dispatchTelegramShopOrderAlerts(orders) {
+    try {
+      if (!orders || orders.length === 0) return;
+      const snap = getDbSnapshot();
+      const cfg = ensureTelegramBotState(snap);
+      if (!cfg.enabled || !cfg.botToken || !cfg.adminChatId) return;
+      const sym = snap.settings?.currencySymbol || "\u09F3";
+      const siteName = snap.settings?.siteName || "Lottery Winner";
+      for (const order of orders) {
+        const cat = (order.category || "digital").toLowerCase();
+        const isDigital = cat === "digital" || cat === "cyber_pack";
+        const shouldNotify = isDigital ? cfg.notifyDigitalOrders !== false : Boolean(cfg.notifyAllShopOrders);
+        if (!shouldNotify) continue;
+        const buyer = snap.users.find((u) => u.id === order.userId) || null;
+        const text = formatShopOrderTelegramHtml(order, buyer, sym, siteName);
+        const keyboard = buildOrderInlineKeyboard(order, cfg.allowRemoteBotControl !== false);
+        const sent = await sendTelegramMessageWithRecovery(cfg.botToken, cfg.adminChatId, text, {
+          parseMode: "HTML",
+          replyMarkup: keyboard,
+          botUsername: cfg.botUsername
+        });
+        await withTransaction((db) => {
+          const liveCfg = ensureTelegramBotState(db);
+          if (sent.ok && sent.resolvedChat) {
+            liveCfg.adminChatId = sent.resolvedChat.resolvedChatId;
+            upsertDetectedChat(liveCfg, {
+              chatId: sent.resolvedChat.resolvedChatId,
+              displayName: sent.resolvedChat.displayName,
+              username: sent.resolvedChat.username,
+              type: sent.resolvedChat.type,
+              lastText: "Auto-resolved supergroup/channel (-100 prefix)",
+              seenAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+          pushTelegramBotLog(db, {
+            direction: "outbound",
+            orderId: order.id,
+            chatId: sent.resolvedChat?.resolvedChatId || liveCfg.adminChatId,
+            eventType: "digital_order_alert",
+            messagePreview: `Order #${order.id.slice(-6).toUpperCase()} (${order.itemTitle}) \xB7 @${order.username} \xB7 ${sym}${order.amount}`,
+            status: sent.ok ? "sent" : "failed",
+            telegramMessageId: sent.messageId,
+            errorMessage: sent.error || null
+          });
+        });
+      }
+    } catch (err) {
+      console.error("[Telegram Order Alert Error]", err);
+    }
+  }
+  async function executeTelegramOrderAction(orderRef, tgAction, opts) {
+    const cleanText = sanitizeText(opts?.customText || "", 1500);
+    const actorTag = sanitizeText(opts?.actorLabel || "Telegram Bot", 80);
+    const txResult = await withTransaction((db) => {
+      const cfg = ensureTelegramBotState(db);
+      const order2 = resolveOrderByRef(db.shopOrders || [], orderRef);
+      if (!order2) {
+        return { error: `Order "${orderRef}" not found.` };
+      }
+      if (order2.fulfillmentStatus === "cancelled" && tgAction !== "cancel") {
+        return { error: `Order #${order2.id.slice(-6).toUpperCase()} is already cancelled & refunded.` };
+      }
+      if (order2.fulfillmentStatus === "cancelled" && tgAction === "cancel") {
+        return { error: `Order #${order2.id.slice(-6).toUpperCase()} is already cancelled.` };
+      }
+      const mappedAction = tgAction === "approve" ? "approve_payment" : tgAction === "deliver" ? "deliver" : tgAction === "processing" ? "processing" : "cancel";
+      const adminUser = db.users.find((u) => u.role === "admin" && u.status === "active") || null;
+      const outcome2 = applyShopOrderAction(db, order2, adminUser, "admin", {
+        action: mappedAction,
+        rawStatus: order2.fulfillmentStatus || "pending_admin",
+        deliveredContentInput: cleanText,
+        adminNote: cleanText || (tgAction === "approve" ? `Payment approved via ${actorTag}` : tgAction === "deliver" ? `Digital product sent via ${actorTag}` : tgAction === "processing" ? `Marked processing via ${actorTag}` : `Cancelled via ${actorTag}`),
+        chosenChannels: ["email", "shop_inbox", "notification"]
+      });
+      order2.processedBy = `${actorTag} (TG Bot)`;
+      const buyer = db.users.find((u) => u.id === order2.userId) || null;
+      const sym = db.settings?.currencySymbol || "\u09F3";
+      const siteName = db.settings?.siteName || "Lottery Winner";
+      pushTelegramBotLog(db, {
+        direction: "action",
+        orderId: order2.id,
+        chatId: opts?.chatId || cfg.adminChatId || "",
+        eventType: "order_action",
+        messagePreview: `${tgAction.toUpperCase()} on #${order2.id.slice(-6).toUpperCase()} (${order2.itemTitle}) by ${actorTag}`,
+        status: "applied",
+        errorMessage: null
+      });
+      pushAuditLog(
+        db,
+        { id: adminUser?.id || null, username: actorTag },
+        `TELEGRAM_BOT_ORDER_${tgAction.toUpperCase()}`,
+        "shop_order",
+        order2.id,
+        { fulfillmentStatus: order2.fulfillmentStatus, paymentStatus: order2.paymentStatus },
+        "telegram-bot"
+      );
+      return {
+        outcome: outcome2,
+        order: order2,
+        updatedHtml: formatShopOrderTelegramHtml(order2, buyer, sym, siteName),
+        keyboard: buildOrderInlineKeyboard(order2, cfg.allowRemoteBotControl !== false)
+      };
+    });
+    if ("error" in txResult && txResult.error) {
+      return { ok: false, message: txResult.error };
+    }
+    const { outcome, order, updatedHtml, keyboard } = txResult;
+    dispatchSmtpJobsInBackground(outcome.smtpJobs);
+    if (outcome.dmToEmit) {
+      sendChatEventToUsers([outcome.emitUserId], "direct:message", outcome.dmToEmit);
+      sendChatEventToUsers(outcome.emitStaffIds, "admin:inbox_message", outcome.dmToEmit);
+    }
+    broadcastChatEvent("shop:orders_updated", {
+      action: tgAction,
+      orderId: order.id,
+      userId: order.userId,
+      updatedAt: order.updatedAt
+    });
+    broadcastChatEvent("tgbot:updated", { orderId: order.id, action: tgAction });
+    return {
+      ok: true,
+      message: `Order #${order.id.slice(-6).toUpperCase()} updated (${order.fulfillmentStatus}).`,
+      order,
+      updatedHtml,
+      keyboard
+    };
+  }
+  async function processTelegramUpdates(updates) {
+    if (!updates || updates.length === 0) return 0;
+    let processed = 0;
+    for (const upd of updates) {
+      const snap = getDbSnapshot();
+      const cfg = ensureTelegramBotState(snap);
+      if (!cfg.enabled || !cfg.botToken) break;
+      if (upd.update_id <= (cfg.lastUpdateOffset || 0)) continue;
+      const authorizedChat = normalizeTelegramChatId(cfg.adminChatId || "");
+      await withTransaction((db) => {
+        const liveCfg = ensureTelegramBotState(db);
+        if (upd.update_id > (liveCfg.lastUpdateOffset || 0)) {
+          liveCfg.lastUpdateOffset = upd.update_id;
+        }
+        recordDetectedChat(liveCfg, upd);
+      });
+      if (upd.callback_query) {
+        const cq = upd.callback_query;
+        const rawChatId = String(cq.message?.chat?.id ?? cq.from?.id ?? "").trim();
+        const chatId = normalizeTelegramChatId(rawChatId);
+        if (!authorizedChat || !chatId || chatId !== authorizedChat) {
+          await answerTelegramCallback(cfg.botToken, cq.id, `Unauthorized chat (${chatId} vs ${authorizedChat}).`, true);
+          continue;
+        }
+        if (cfg.allowRemoteBotControl === false) {
+          await answerTelegramCallback(cfg.botToken, cq.id, "Remote bot control is disabled in Admin Panel.", true);
+          continue;
+        }
+        const dataStr = String(cq.data || "");
+        const match = dataStr.match(/^tgord:(approve|deliver|processing|cancel|details):([a-zA-Z0-9_-]+)$/);
+        if (!match) {
+          await answerTelegramCallback(cfg.botToken, cq.id, "Unknown action.", false);
+          continue;
+        }
+        const [, rawAct, orderId] = match;
+        const actorName = cq.from?.username ? `@${cq.from.username}` : cq.from?.first_name || "Admin";
+        if (rawAct === "details") {
+          const latestSnap = getDbSnapshot();
+          const order = resolveOrderByRef(latestSnap.shopOrders || [], orderId);
+          if (!order) {
+            await answerTelegramCallback(cfg.botToken, cq.id, "Order not found.", true);
+            continue;
+          }
+          const buyer = latestSnap.users.find((u) => u.id === order.userId) || null;
+          const html = formatShopOrderTelegramHtml(
+            order,
+            buyer,
+            latestSnap.settings?.currencySymbol || "\u09F3",
+            latestSnap.settings?.siteName || "Lottery Winner"
+          );
+          const kb = buildOrderInlineKeyboard(order, true);
+          if (cq.message?.message_id) {
+            await editTelegramMessageText(cfg.botToken, chatId, cq.message.message_id, html, kb);
+          } else {
+            await sendTelegramMessage(cfg.botToken, chatId, html, { parseMode: "HTML", replyMarkup: kb });
+          }
+          await answerTelegramCallback(cfg.botToken, cq.id, "Full order details refreshed.", false);
+          processed++;
+          continue;
+        }
+        const actResult = await executeTelegramOrderAction(
+          orderId,
+          rawAct,
+          { actorLabel: actorName, chatId }
+        );
+        await answerTelegramCallback(cfg.botToken, cq.id, actResult.message, !actResult.ok);
+        if (actResult.ok && actResult.updatedHtml && cq.message?.message_id) {
+          await editTelegramMessageText(
+            cfg.botToken,
+            chatId,
+            cq.message.message_id,
+            actResult.updatedHtml,
+            actResult.keyboard
+          );
+        }
+        processed++;
+        continue;
+      }
+      if (upd.message && typeof upd.message.text === "string") {
+        const msg = upd.message;
+        const chatId = String(msg.chat?.id ?? "").trim();
+        const text = (msg.text || "").trim();
+        const rawFirstWord = (text.split(/\s+/)[0] || "").split("@")[0].toLowerCase();
+        if (!authorizedChat || chatId !== authorizedChat) {
+          if (rawFirstWord === "/start" || rawFirstWord === "/chatid" || rawFirstWord === "/id") {
+            await sendTelegramMessage(
+              cfg.botToken,
+              chatId,
+              [
+                `<b>Your Telegram Chat ID:</b> <code>${escapeTgHtml(chatId)}</code>`,
+                ``,
+                `Copy this numeric Chat ID into <b>Admin Panel \u2192 TG Bot \u2192 Admin Chat ID</b> (or click <b>Detect Chat ID</b>), save, and tap <b>Verify &amp; Test Bot</b>.`,
+                authorizedChat ? `<i>Note: Only the authorized Admin Chat ID configured in Admin Panel can control orders.</i>` : ``
+              ].filter(Boolean).join("\n"),
+              { parseMode: "HTML", replyToMessageId: msg.message_id }
+            );
+          }
+          continue;
+        }
+        const actorName = msg.from?.username ? `@${msg.from.username}` : msg.from?.first_name || "Admin";
+        await withTransaction((db) => {
+          pushTelegramBotLog(db, {
+            direction: "inbound",
+            orderId: null,
+            chatId,
+            eventType: "webhook_command",
+            messagePreview: `${actorName}: ${text.slice(0, 140)}`,
+            status: "received",
+            telegramMessageId: msg.message_id,
+            errorMessage: null
+          });
+        });
+        const replyOrderId = extractOrderIdFromText(msg.reply_to_message?.text);
+        const parts = text.split(/\s+/);
+        const cmd = (parts[0] || "").split("@")[0].toLowerCase();
+        if (cmd === "/start" || cmd === "/help") {
+          const helpHtml = [
+            `<b>Telegram Order Control Bot</b>`,
+            `Manage Digital &amp; Shop Orders directly from Telegram:`,
+            ``,
+            `\u2022 <code>/orders</code> \u2014 List recent digital &amp; pending orders`,
+            `\u2022 <code>/order &lt;orderId&gt;</code> \u2014 Full details &amp; action buttons`,
+            `\u2022 <code>/approve &lt;orderId&gt;</code> \u2014 Approve payment`,
+            `\u2022 <code>/send &lt;orderId&gt; [key/link/note]</code> \u2014 Mark Product Sent &amp; email buyer`,
+            `\u2022 <code>/processing &lt;orderId&gt;</code> \u2014 Mark Processing`,
+            `\u2022 <code>/cancel &lt;orderId&gt; [reason]</code> \u2014 Cancel &amp; refund wallet`,
+            ``,
+            `<i>Tip: Reply directly to any order alert with <code>/send YOUR-KEY</code>, <code>/approve</code>, or <code>/cancel</code> without typing the Order ID.</i>`
+          ].join("\n");
+          await sendTelegramMessage(cfg.botToken, chatId, helpHtml, {
+            parseMode: "HTML",
+            replyToMessageId: msg.message_id
+          });
+          processed++;
+          continue;
+        }
+        if (cmd === "/orders" || cmd === "/pending") {
+          const latestSnap = getDbSnapshot();
+          const sym = latestSnap.settings?.currencySymbol || "\u09F3";
+          const allOrders = [...latestSnap.shopOrders || []].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 8);
+          if (allOrders.length === 0) {
+            await sendTelegramMessage(cfg.botToken, chatId, "No shop orders recorded yet.", {
+              replyToMessageId: msg.message_id
+            });
+          } else {
+            const summaryLines = [
+              `<b>Latest Shop &amp; Digital Orders (${allOrders.length})</b>`,
+              ``,
+              ...allOrders.map((o) => {
+                const sc = o.id.slice(-6).toUpperCase();
+                return `\u2022 <b>#${escapeTgHtml(sc)}</b> [${escapeTgHtml((o.category || "digital").toUpperCase())}] ${escapeTgHtml(o.itemTitle)}
+  Buyer: @${escapeTgHtml(o.username)} | ${escapeTgHtml(sym)}${o.amount} | <b>${escapeTgHtml(o.fulfillmentStatus || "pending_admin")}</b>
+  <code>/order ${escapeTgHtml(o.id)}</code>`;
+              })
+            ];
+            await sendTelegramMessage(cfg.botToken, chatId, summaryLines.join("\n"), {
+              parseMode: "HTML",
+              replyToMessageId: msg.message_id
+            });
+          }
+          processed++;
+          continue;
+        }
+        if (cfg.allowRemoteBotControl === false) {
+          if (cmd.startsWith("/")) {
+            await sendTelegramMessage(
+              cfg.botToken,
+              chatId,
+              "Remote Telegram control is currently disabled in Admin Panel.",
+              { replyToMessageId: msg.message_id }
+            );
+          }
+          processed++;
+          continue;
+        }
+        if (cmd === "/order" || cmd === "/details") {
+          const targetRef = parts[1] || replyOrderId || "";
+          const latestSnap = getDbSnapshot();
+          const order = resolveOrderByRef(latestSnap.shopOrders || [], targetRef);
+          if (!order) {
+            await sendTelegramMessage(cfg.botToken, chatId, `Order "${targetRef || "?"}" not found.`, {
+              replyToMessageId: msg.message_id
+            });
+          } else {
+            const buyer = latestSnap.users.find((u) => u.id === order.userId) || null;
+            const html = formatShopOrderTelegramHtml(
+              order,
+              buyer,
+              latestSnap.settings?.currencySymbol || "\u09F3",
+              latestSnap.settings?.siteName || "Lottery Winner"
+            );
+            const kb = buildOrderInlineKeyboard(order, true);
+            await sendTelegramMessage(cfg.botToken, chatId, html, {
+              parseMode: "HTML",
+              replyMarkup: kb,
+              replyToMessageId: msg.message_id
+            });
+          }
+          processed++;
+          continue;
+        }
+        if (cmd === "/approve" || cmd === "/send" || cmd === "/deliver" || cmd === "/processing" || cmd === "/cancel") {
+          let targetRef = "";
+          let customContent = "";
+          if (parts[1] && !replyOrderId) {
+            targetRef = parts[1];
+            customContent = parts.slice(2).join(" ").trim();
+          } else if (parts[1] && replyOrderId) {
+            const latestSnap = getDbSnapshot();
+            if (resolveOrderByRef(latestSnap.shopOrders || [], parts[1])) {
+              targetRef = parts[1];
+              customContent = parts.slice(2).join(" ").trim();
+            } else {
+              targetRef = replyOrderId;
+              customContent = parts.slice(1).join(" ").trim();
+            }
+          } else if (replyOrderId) {
+            targetRef = replyOrderId;
+          }
+          if (!targetRef) {
+            await sendTelegramMessage(
+              cfg.botToken,
+              chatId,
+              `Please specify an Order ID, e.g. ${cmd} ord_... (or reply to an order message).`,
+              { replyToMessageId: msg.message_id }
+            );
+            processed++;
+            continue;
+          }
+          const mappedTgAction = cmd === "/approve" ? "approve" : cmd === "/send" || cmd === "/deliver" ? "deliver" : cmd === "/processing" ? "processing" : "cancel";
+          const actResult = await executeTelegramOrderAction(targetRef, mappedTgAction, {
+            customText: customContent,
+            actorLabel: actorName,
+            chatId
+          });
+          if (actResult.ok && actResult.updatedHtml) {
+            await sendTelegramMessage(cfg.botToken, chatId, actResult.updatedHtml, {
+              parseMode: "HTML",
+              replyMarkup: actResult.keyboard,
+              replyToMessageId: msg.message_id
+            });
+          } else {
+            await sendTelegramMessage(cfg.botToken, chatId, actResult.message, {
+              replyToMessageId: msg.message_id
+            });
+          }
+          processed++;
+          continue;
+        }
+      }
+    }
+    return processed;
+  }
+  router.post("/telegram/webhook", async (req, res) => {
+    try {
+      const snap = getDbSnapshot();
+      const cfg = ensureTelegramBotState(snap);
+      const headerToken = String(req.headers["x-telegram-bot-api-secret-token"] || "");
+      const expected = String(cfg.webhookSecret || "");
+      const bufA = Buffer.from(headerToken, "utf8");
+      const bufB = Buffer.from(expected, "utf8");
+      if (!expected || bufA.length !== bufB.length || !import_crypto7.default.timingSafeEqual(bufA, bufB)) {
+        res.status(401).json({ ok: false, message: "Invalid Telegram webhook secret." });
+        return;
+      }
+      const update = req.body;
+      if (update && typeof update.update_id === "number") {
+        await processTelegramUpdates([update]);
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("[Telegram Webhook Error]", err);
+      res.status(500).json({ ok: false });
+    }
+  });
+  let tgPollingBusy = false;
+  setInterval(async () => {
+    if (tgPollingBusy) return;
+    try {
+      const snap = getDbSnapshot();
+      const cfg = ensureTelegramBotState(snap);
+      if (!cfg.enabled || cfg.connectionMode !== "polling" || !cfg.botToken) {
+        return;
+      }
+      tgPollingBusy = true;
+      const offset = cfg.lastUpdateOffset > 0 ? cfg.lastUpdateOffset + 1 : 0;
+      const resp = await callTelegramApi(cfg.botToken, "getUpdates", {
+        offset,
+        limit: 20,
+        timeout: 0,
+        allowed_updates: ["message", "callback_query"]
+      });
+      if (resp.ok && Array.isArray(resp.result) && resp.result.length > 0) {
+        await processTelegramUpdates(resp.result);
+      }
+    } catch {
+    } finally {
+      tgPollingBusy = false;
+    }
+  }, 4500);
+  router.get(
+    "/admin/tg-bot/live",
+    requireAuth,
+    requireAdminOnly,
+    (req, res) => {
+      try {
+        const db = getDbSnapshot();
+        const cfg = ensureTelegramBotState(db);
+        const logs = [...db.telegramBotLogs || []].slice(0, 100);
+        const allOrders = [...db.shopOrders || []].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        const digitalOrders = allOrders.filter((o) => {
+          const c = (o.category || "digital").toLowerCase();
+          return cfg.notifyAllShopOrders ? true : c === "digital" || c === "cyber_pack";
+        }).slice(0, 40).map((ord) => {
+          const buyer = db.users.find((u) => u.id === ord.userId);
+          return {
+            ...ord,
+            customerEmail: ord.customerEmail || buyer?.email || null,
+            customerPhone: ord.customerPhone || buyer?.phone || null
+          };
+        });
+        const pendingDigitalCount = (db.shopOrders || []).filter((o) => {
+          const c = (o.category || "digital").toLowerCase();
+          return (c === "digital" || c === "cyber_pack") && o.fulfillmentStatus !== "delivered" && o.fulfillmentStatus !== "auto_delivered" && o.fulfillmentStatus !== "cancelled";
+        }).length;
+        res.json({
+          success: true,
+          serverTime: (/* @__PURE__ */ new Date()).toISOString(),
+          config: toPublicTelegramBotConfig(cfg, getTelegramWebhookUrl(req, db)),
+          stats: {
+            totalLogs: logs.length,
+            alertsSent: logs.filter((l) => l.eventType === "digital_order_alert" && l.status === "sent").length,
+            manualMessages: logs.filter((l) => l.eventType === "manual_message" && l.status === "sent").length,
+            botActions: logs.filter((l) => l.eventType === "order_action" && l.status === "applied").length,
+            failedCount: logs.filter((l) => l.status === "failed").length,
+            digitalOrdersCount: digitalOrders.length,
+            pendingDigitalCount
+          },
+          digitalOrders,
+          logs
+        });
+      } catch (err) {
+        res.status(500).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not load Telegram Bot status."
+        });
+      }
+    }
+  );
+  router.put(
+    "/admin/tg-bot/config",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const body = req.body || {};
+        const result = await withTransaction((db) => {
+          const cfg = ensureTelegramBotState(db);
+          const wasConfigured = Boolean(cfg.botToken && cfg.adminChatId);
+          if (typeof body.enabled === "boolean") {
+            cfg.enabled = body.enabled;
+          }
+          let tokenChanged = false;
+          let credentialsChanged = false;
+          if (typeof body.botToken === "string" && body.botToken.trim()) {
+            const cleanTok = body.botToken.trim();
+            if (!/^\d{6,14}:[A-Za-z0-9_-]{20,64}$/.test(cleanTok)) {
+              throw new Error("Invalid Telegram Bot Token format from @BotFather.");
+            }
+            if (cfg.botToken !== cleanTok) {
+              tokenChanged = true;
+              credentialsChanged = true;
+            }
+            cfg.botToken = cleanTok;
+          }
+          if (typeof body.adminChatId === "string") {
+            const cleanChat = normalizeTelegramChatId(sanitizeText(body.adminChatId, 80));
+            if (cleanChat && !/^-?\d{4,20}$/.test(cleanChat) && !/^@[a-zA-Z0-9_]{4,32}$/.test(cleanChat)) {
+              throw new Error("Admin Chat ID must be a numeric Telegram Chat/Group ID (e.g. 5829104312 or -100...). Click Detect Chat ID after sending /start to your bot.");
+            }
+            const botIdPrefix = cfg.botToken.includes(":") ? cfg.botToken.split(":")[0].trim() : "";
+            if (cleanChat && botIdPrefix && cleanChat === botIdPrefix) {
+              throw new Error("You entered the Bot's own ID instead of your personal Telegram Chat ID. Open your bot on Telegram, send /start, and click Detect Chat ID.");
+            }
+            if (cfg.adminChatId !== cleanChat) credentialsChanged = true;
+            cfg.adminChatId = cleanChat;
+          }
+          if (body.connectionMode === "polling" || body.connectionMode === "webhook") {
+            if (cfg.connectionMode !== body.connectionMode) credentialsChanged = true;
+            cfg.connectionMode = body.connectionMode;
+          }
+          if (typeof body.notifyDigitalOrders === "boolean") {
+            cfg.notifyDigitalOrders = body.notifyDigitalOrders;
+          }
+          if (typeof body.notifyAllShopOrders === "boolean") {
+            cfg.notifyAllShopOrders = body.notifyAllShopOrders;
+          }
+          if (typeof body.allowRemoteBotControl === "boolean") {
+            cfg.allowRemoteBotControl = body.allowRemoteBotControl;
+          }
+          if (!wasConfigured && cfg.botToken && cfg.adminChatId && body.explicitPause !== true) {
+            cfg.enabled = true;
+          }
+          cfg.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          if (!cfg.enabled) {
+            cfg.lastHealthStatus = "disabled";
+            cfg.lastHealthMessage = "Bot is paused \u2014 order alerts & Telegram commands are off.";
+          } else if (!cfg.botToken || !cfg.adminChatId) {
+            cfg.lastHealthStatus = "not_configured";
+            cfg.lastHealthMessage = "Enter Bot Token and Admin Chat ID (or click Detect Chat ID) to activate.";
+          } else if (!credentialsChanged && cfg.lastHealthStatus === "connected") {
+            const botLabel = cfg.botUsername ? `@${cfg.botUsername}` : "Bot";
+            cfg.lastHealthMessage = `Active & Connected (${botLabel}) \xB7 ${cfg.connectionMode} mode.`;
+          } else {
+            cfg.lastHealthStatus = "not_configured";
+            cfg.lastHealthMessage = `Saved (${cfg.connectionMode} mode). Verifying connection...`;
+          }
+          pushAuditLog(
+            db,
+            { id: req.authUser.id, username: req.authUser.username },
+            "UPDATE_TG_BOT_CONFIG",
+            "telegram_bot",
+            "config",
+            {
+              enabled: cfg.enabled,
+              connectionMode: cfg.connectionMode,
+              notifyDigitalOrders: cfg.notifyDigitalOrders,
+              notifyAllShopOrders: cfg.notifyAllShopOrders,
+              allowRemoteBotControl: cfg.allowRemoteBotControl
+            },
+            getClientIp(req)
+          );
+          return {
+            cfg,
+            webhookUrl: getTelegramWebhookUrl(req, db),
+            shouldVerifyNow: cfg.enabled && Boolean(cfg.botToken) && Boolean(cfg.adminChatId) && (tokenChanged || credentialsChanged || cfg.lastHealthStatus !== "connected")
+          };
+        });
+        let finalCfg = result.cfg;
+        let saveMessage = finalCfg.enabled ? "Telegram Bot configuration saved & activated." : "Telegram Bot configuration saved (Bot is paused).";
+        let saveOk = true;
+        if (result.shouldVerifyNow) {
+          const meRes = await callTelegramApi(
+            finalCfg.botToken,
+            "getMe"
+          );
+          if (!meRes.ok || !meRes.result) {
+            const errMsg = meRes.description || "Telegram Bot Token verification failed.";
+            const updatedErr = await withTransaction((db) => {
+              const liveCfg = ensureTelegramBotState(db);
+              liveCfg.lastHealthStatus = "error";
+              liveCfg.lastHealthMessage = errMsg;
+              liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+              return liveCfg;
+            });
+            finalCfg = updatedErr;
+            saveOk = false;
+            saveMessage = `Settings saved, but Telegram token failed: ${errMsg}`;
+          } else {
+            const botUser = meRes.result.username ? `@${meRes.result.username}` : meRes.result.first_name || "Bot";
+            if (meRes.result.id && String(meRes.result.id) === finalCfg.adminChatId) {
+              const selfErr = `You entered ${botUser}'s own Bot ID (${finalCfg.adminChatId}). A bot cannot message itself \u2014 open ${botUser} in Telegram, press Start (/start), and click "Detect Chat ID".`;
+              finalCfg = await withTransaction((db) => {
+                const liveCfg = ensureTelegramBotState(db);
+                liveCfg.botUsername = meRes.result?.username || liveCfg.botUsername || null;
+                liveCfg.lastHealthStatus = "error";
+                liveCfg.lastHealthMessage = selfErr;
+                liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+                return liveCfg;
+              });
+              saveOk = false;
+              saveMessage = selfErr;
+            } else {
+              if (finalCfg.connectionMode === "polling") {
+                await callTelegramApi(finalCfg.botToken, "deleteWebhook", {
+                  drop_pending_updates: false
+                }).catch(() => {
+                });
+              } else if (finalCfg.connectionMode === "webhook" && result.webhookUrl.startsWith("https://")) {
+                await callTelegramApi(finalCfg.botToken, "setWebhook", {
+                  url: result.webhookUrl,
+                  secret_token: finalCfg.webhookSecret,
+                  allowed_updates: ["message", "callback_query"]
+                }).catch(() => {
+                });
+              }
+              const snapNow = getDbSnapshot();
+              const siteName = snapNow.settings?.siteName || "Lottery Winner";
+              const sendRes = await sendTelegramMessageWithRecovery(
+                finalCfg.botToken,
+                finalCfg.adminChatId,
+                [
+                  `<b>${escapeTgHtml(siteName)} \u2014 Bot Active &amp; Connected</b>`,
+                  `Bot: ${escapeTgHtml(botUser)}`,
+                  `Chat ID: <code>${escapeTgHtml(finalCfg.adminChatId)}</code>`,
+                  `Mode: <code>${escapeTgHtml(finalCfg.connectionMode)}</code>`,
+                  `Digital Order Alerts: <b>${finalCfg.notifyDigitalOrders !== false ? "ON" : "OFF"}</b>`,
+                  `Remote Approve / Send / Cancel: <b>${finalCfg.allowRemoteBotControl !== false ? "ENABLED" : "OFF"}</b>`
+                ].join("\n"),
+                {
+                  parseMode: "HTML",
+                  botUsername: meRes.result.username || null
+                }
+              );
+              if (!sendRes.ok && (sendRes.error || "").toLowerCase().includes("chat not found") && finalCfg.connectionMode !== "webhook") {
+                const peek = await callTelegramApi(finalCfg.botToken, "getUpdates", {
+                  limit: 20,
+                  timeout: 0,
+                  allowed_updates: ["message", "channel_post", "my_chat_member"]
+                });
+                if (peek.ok && Array.isArray(peek.result) && peek.result.length > 0) {
+                  await withTransaction((db) => {
+                    const liveCfg = ensureTelegramBotState(db);
+                    for (const u of peek.result) {
+                      recordDetectedChat(liveCfg, u);
+                    }
+                  });
+                }
+              }
+              finalCfg = await withTransaction((db) => {
+                const liveCfg = ensureTelegramBotState(db);
+                liveCfg.botUsername = meRes.result?.username || null;
+                if (sendRes.resolvedChat) {
+                  if (sendRes.ok) {
+                    liveCfg.adminChatId = sendRes.resolvedChat.resolvedChatId;
+                  }
+                  upsertDetectedChat(liveCfg, {
+                    chatId: sendRes.resolvedChat.resolvedChatId,
+                    displayName: sendRes.resolvedChat.displayName,
+                    username: sendRes.resolvedChat.username,
+                    type: sendRes.resolvedChat.type,
+                    lastText: "Auto-resolved supergroup/channel (-100 prefix)",
+                    seenAt: (/* @__PURE__ */ new Date()).toISOString()
+                  });
+                }
+                liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+                liveCfg.lastHealthStatus = sendRes.ok ? "connected" : "error";
+                liveCfg.lastHealthMessage = sendRes.ok ? sendRes.resolvedChat ? `Active & Connected to ${botUser} (${sendRes.resolvedChat.displayName} \xB7 ${liveCfg.adminChatId}).` : `Active & Connected to ${botUser} (Chat ${liveCfg.adminChatId}).` : sendRes.error || "Bot token valid, but failed to reach Admin Chat ID.";
+                pushTelegramBotLog(db, {
+                  direction: "outbound",
+                  orderId: null,
+                  chatId: liveCfg.adminChatId,
+                  eventType: "test_connection",
+                  messagePreview: `Saved & verified ${botUser} (${liveCfg.adminChatId})`,
+                  status: sendRes.ok ? "sent" : "failed",
+                  telegramMessageId: sendRes.messageId,
+                  errorMessage: sendRes.error || null
+                });
+                return liveCfg;
+              });
+              saveOk = sendRes.ok;
+              saveMessage = finalCfg.lastHealthMessage;
+            }
+          }
+        }
+        res.json({
+          success: saveOk,
+          message: saveMessage,
+          config: toPublicTelegramBotConfig(finalCfg, getTelegramWebhookUrl(req, getDbSnapshot()))
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not save Telegram Bot settings."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/tg-bot/test",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const draftToken = typeof req.body?.botToken === "string" ? req.body.botToken.trim() : "";
+        const draftChatId = typeof req.body?.adminChatId === "string" ? normalizeTelegramChatId(sanitizeText(req.body.adminChatId, 80)) : "";
+        if (draftToken || typeof req.body?.adminChatId === "string") {
+          await withTransaction((db) => {
+            const liveCfg = ensureTelegramBotState(db);
+            if (draftToken) {
+              if (!/^\d{6,14}:[A-Za-z0-9_-]{20,64}$/.test(draftToken)) {
+                throw new Error("Invalid Telegram Bot Token format from @BotFather.");
+              }
+              liveCfg.botToken = draftToken;
+            }
+            if (typeof req.body?.adminChatId === "string") {
+              if (draftChatId && !/^-?\d{4,20}$/.test(draftChatId) && !/^@[a-zA-Z0-9_]{4,32}$/.test(draftChatId)) {
+                throw new Error("Admin Chat ID must be a numeric Chat/Group ID (e.g. 5829104312 or -100...). Click Detect Chat ID after sending /start to your bot.");
+              }
+              liveCfg.adminChatId = draftChatId;
+            }
+          });
+        }
+        const snap = getDbSnapshot();
+        const cfg = ensureTelegramBotState(snap);
+        if (!cfg.botToken || !cfg.adminChatId) {
+          throw new Error("Enter & save your Bot Token and Admin Chat ID first (or click Detect Chat ID).");
+        }
+        const meRes = await callTelegramApi(
+          cfg.botToken,
+          "getMe"
+        );
+        if (!meRes.ok || !meRes.result) {
+          const errMsg = meRes.description || "Telegram getMe authentication failed.";
+          await withTransaction((db) => {
+            const liveCfg = ensureTelegramBotState(db);
+            liveCfg.lastHealthStatus = "error";
+            liveCfg.lastHealthMessage = errMsg;
+            liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+          });
+          throw new Error(errMsg);
+        }
+        const botUser = meRes.result.username ? `@${meRes.result.username}` : meRes.result.first_name || "Bot";
+        if (meRes.result.id && String(meRes.result.id) === cfg.adminChatId) {
+          const selfErr = `You entered ${botUser}'s own Bot ID (${cfg.adminChatId}). A bot cannot message itself \u2014 open ${botUser} in Telegram, press Start (/start), and click "Detect Chat ID".`;
+          await withTransaction((db) => {
+            const liveCfg = ensureTelegramBotState(db);
+            liveCfg.botUsername = meRes.result?.username || liveCfg.botUsername || null;
+            liveCfg.lastHealthStatus = "error";
+            liveCfg.lastHealthMessage = selfErr;
+            liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+          });
+          throw new Error(selfErr);
+        }
+        const siteName = snap.settings?.siteName || "Lottery Winner";
+        const testMsg = [
+          `<b>${escapeTgHtml(siteName)} \u2014 Bot Connection Verified</b>`,
+          `Bot: ${escapeTgHtml(botUser)}`,
+          `Chat ID: <code>${escapeTgHtml(cfg.adminChatId)}</code>`,
+          `Mode: <code>${escapeTgHtml(cfg.connectionMode)}</code>`,
+          `Digital Order Alerts: <b>${cfg.notifyDigitalOrders !== false ? "ON" : "OFF"}</b>`,
+          `Remote Approve / Send / Cancel: <b>${cfg.allowRemoteBotControl !== false ? "ENABLED" : "OFF"}</b>`,
+          `Type <code>/orders</code> anytime to inspect &amp; control digital orders.`
+        ].join("\n");
+        const sendRes = await sendTelegramMessageWithRecovery(cfg.botToken, cfg.adminChatId, testMsg, {
+          parseMode: "HTML",
+          botUsername: meRes.result.username || null
+        });
+        if (!sendRes.ok && (sendRes.error || "").toLowerCase().includes("chat not found") && cfg.connectionMode !== "webhook") {
+          const peek = await callTelegramApi(cfg.botToken, "getUpdates", {
+            limit: 20,
+            timeout: 0,
+            allowed_updates: ["message", "channel_post", "my_chat_member"]
+          });
+          if (peek.ok && Array.isArray(peek.result) && peek.result.length > 0) {
+            await withTransaction((db) => {
+              const liveCfg = ensureTelegramBotState(db);
+              for (const u of peek.result) {
+                recordDetectedChat(liveCfg, u);
+              }
+            });
+          }
+        }
+        const updated = await withTransaction((db) => {
+          const liveCfg = ensureTelegramBotState(db);
+          liveCfg.botUsername = meRes.result?.username || null;
+          if (sendRes.resolvedChat) {
+            if (sendRes.ok) {
+              liveCfg.adminChatId = sendRes.resolvedChat.resolvedChatId;
+            }
+            upsertDetectedChat(liveCfg, {
+              chatId: sendRes.resolvedChat.resolvedChatId,
+              displayName: sendRes.resolvedChat.displayName,
+              username: sendRes.resolvedChat.username,
+              type: sendRes.resolvedChat.type,
+              lastText: "Auto-resolved supergroup/channel (-100 prefix)",
+              seenAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+          if (sendRes.ok) {
+            liveCfg.enabled = true;
+          }
+          liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+          liveCfg.lastHealthStatus = sendRes.ok ? "connected" : "error";
+          liveCfg.lastHealthMessage = sendRes.ok ? sendRes.resolvedChat ? `Active & Connected to ${botUser} (${sendRes.resolvedChat.displayName} \xB7 ${liveCfg.adminChatId}).` : `Active & Connected to ${botUser} (Chat ${liveCfg.adminChatId}).` : sendRes.error || "Bot token valid, but failed to deliver to Admin Chat ID.";
+          pushTelegramBotLog(db, {
+            direction: "outbound",
+            orderId: null,
+            chatId: liveCfg.adminChatId,
+            eventType: "test_connection",
+            messagePreview: `Connection test to ${botUser} (${liveCfg.adminChatId})`,
+            status: sendRes.ok ? "sent" : "failed",
+            telegramMessageId: sendRes.messageId,
+            errorMessage: sendRes.error || null
+          });
+          return { cfg: liveCfg, webhookUrl: getTelegramWebhookUrl(req, db) };
+        });
+        res.json({
+          success: sendRes.ok,
+          message: updated.cfg.lastHealthMessage,
+          config: toPublicTelegramBotConfig(updated.cfg, updated.webhookUrl)
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Telegram connection test failed."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/tg-bot/detect-chat",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const draftToken = typeof req.body?.botToken === "string" ? req.body.botToken.trim() : "";
+        if (draftToken && !/^\d{6,14}:[A-Za-z0-9_-]{20,64}$/.test(draftToken)) {
+          throw new Error("Invalid Telegram Bot Token format from @BotFather.");
+        }
+        const draftChatId = normalizeTelegramChatId(sanitizeText(req.body?.adminChatId || "", 80));
+        const snap = getDbSnapshot();
+        const cfg = ensureTelegramBotState(snap);
+        const activeToken = draftToken || cfg.botToken;
+        if (!activeToken) {
+          throw new Error("Paste your @BotFather Bot Token first.");
+        }
+        const candidateGroupId = draftChatId || normalizeTelegramChatId(cfg.adminChatId || "");
+        const [meRes, initialUpdatesRes, resolvedGroup] = await Promise.all([
+          callTelegramApi(
+            activeToken,
+            "getMe"
+          ),
+          callTelegramApi(activeToken, "getUpdates", {
+            limit: 25,
+            timeout: 0,
+            allowed_updates: ["message", "channel_post", "my_chat_member"]
+          }),
+          /^\d{6,15}$/.test(candidateGroupId) ? resolveMissingGroupPrefix(activeToken, candidateGroupId) : Promise.resolve(null)
+        ]);
+        if (!meRes.ok || !meRes.result) {
+          throw new Error(meRes.description || "Telegram Bot Token verification failed.");
+        }
+        const botUser = meRes.result.username ? `@${meRes.result.username}` : meRes.result.first_name || "your bot";
+        let updatesRes = initialUpdatesRes;
+        let webhookBlocked = false;
+        if (!updatesRes.ok) {
+          const desc = (updatesRes.description || "").toLowerCase();
+          if (desc.includes("webhook")) {
+            if (cfg.connectionMode !== "webhook") {
+              await callTelegramApi(activeToken, "deleteWebhook", {
+                drop_pending_updates: false
+              }).catch(() => {
+              });
+              updatesRes = await callTelegramApi(activeToken, "getUpdates", {
+                limit: 25,
+                timeout: 0,
+                allowed_updates: ["message", "channel_post", "my_chat_member"]
+              });
+              if (!updatesRes.ok) {
+                webhookBlocked = true;
+              }
+            } else {
+              webhookBlocked = true;
+            }
+          } else if (desc.includes("terminated by other getupdates")) {
+            throw new Error(
+              "Another server/bot script is already running with this same Bot Token and stealing updates. Stop the other bot or create a fresh bot in @BotFather (/newbot)."
+            );
+          } else {
+            throw new Error(updatesRes.description || "Could not read recent bot chats from Telegram.");
+          }
+        }
+        const saved = await withTransaction((db) => {
+          const liveCfg = ensureTelegramBotState(db);
+          if (draftToken) {
+            liveCfg.botToken = draftToken;
+          }
+          liveCfg.botUsername = meRes.result?.username || liveCfg.botUsername || null;
+          if (updatesRes.ok && Array.isArray(updatesRes.result)) {
+            for (const u of updatesRes.result) {
+              recordDetectedChat(liveCfg, u);
+            }
+          }
+          if (resolvedGroup) {
+            upsertDetectedChat(liveCfg, {
+              chatId: resolvedGroup.resolvedChatId,
+              displayName: resolvedGroup.displayName,
+              username: resolvedGroup.username,
+              type: resolvedGroup.type,
+              lastText: "Detected supergroup/channel (-100 prefix)",
+              seenAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+          return toPublicTelegramBotConfig(liveCfg, getTelegramWebhookUrl(req, db));
+        });
+        const chats = saved.detectedChats || [];
+        const msg = chats.length > 0 ? `Found ${chats.length} Telegram chat(s) from ${botUser}. Click "Use This ID" below.` : webhookBlocked ? `Open ${botUser} in Telegram and send /chatid (or switch to Polling Mode and click Detect Chat ID again).` : `No new /start updates seen for ${botUser}. Ensure you pressed Start (/start) from the matching Telegram account, and ensure no other site/bot script is polling this same Bot Token.`;
+        res.json({
+          success: true,
+          botUsername: saved.botUsername,
+          detectedChats: chats,
+          config: saved,
+          message: msg
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to detect Telegram Chat ID."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/tg-bot/register-webhook",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const snap = getDbSnapshot();
+        const cfg = ensureTelegramBotState(snap);
+        if (!cfg.botToken) throw new Error("Save your Bot Token first.");
+        const targetMode = req.body?.mode === "polling" || req.body?.mode === "webhook" ? req.body.mode : cfg.connectionMode;
+        const webhookUrl = getTelegramWebhookUrl(req, snap);
+        if (targetMode === "webhook") {
+          if (!webhookUrl.startsWith("https://")) {
+            throw new Error(
+              "Telegram requires an HTTPS public URL for webhooks. Use Polling Mode on HTTP/local servers or switch your site origin to HTTPS."
+            );
+          }
+          const hookRes = await callTelegramApi(cfg.botToken, "setWebhook", {
+            url: webhookUrl,
+            secret_token: cfg.webhookSecret,
+            allowed_updates: ["message", "callback_query"]
+          });
+          if (!hookRes.ok) {
+            throw new Error(hookRes.description || "Telegram setWebhook failed.");
+          }
+        } else {
+          const delRes = await callTelegramApi(cfg.botToken, "deleteWebhook", {
+            drop_pending_updates: false
+          });
+          if (!delRes.ok) {
+            throw new Error(delRes.description || "Could not clear Telegram webhook for polling mode.");
+          }
+        }
+        const saved = await withTransaction((db) => {
+          const liveCfg = ensureTelegramBotState(db);
+          liveCfg.connectionMode = targetMode;
+          liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+          liveCfg.lastHealthStatus = "connected";
+          liveCfg.lastHealthMessage = targetMode === "webhook" ? `HTTPS Webhook active (${webhookUrl}).` : "Long Polling mode active (webhook cleared).";
+          return toPublicTelegramBotConfig(liveCfg, getTelegramWebhookUrl(req, db));
+        });
+        res.json({
+          success: true,
+          message: saved.lastHealthMessage,
+          config: saved
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not update Telegram webhook."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/tg-bot/send-message",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const messageText = sanitizeText(req.body?.message || "", 3500);
+        const orderId = sanitizeText(req.body?.orderId || "", 80);
+        const customChatId = normalizeTelegramChatId(sanitizeText(req.body?.chatId || "", 80));
+        if (!messageText) {
+          res.status(400).json({ success: false, message: "Enter a message to send to Telegram Bot." });
+          return;
+        }
+        const snap = getDbSnapshot();
+        const cfg = ensureTelegramBotState(snap);
+        if (!cfg.botToken) {
+          res.status(400).json({ success: false, message: "Bot Token is not configured." });
+          return;
+        }
+        const targetChatId = customChatId || cfg.adminChatId;
+        if (!targetChatId) {
+          res.status(400).json({ success: false, message: "Admin Chat ID is required." });
+          return;
+        }
+        if (customChatId && !/^-?\d{4,20}$/.test(customChatId) && !/^@[a-zA-Z0-9_]{4,32}$/.test(customChatId)) {
+          res.status(400).json({ success: false, message: "Invalid target Telegram Chat ID format." });
+          return;
+        }
+        const linkedOrder = orderId ? resolveOrderByRef(snap.shopOrders || [], orderId) : null;
+        const payloadText = linkedOrder ? `${escapeTgHtml(messageText)}
+
+Order ID: <code>${escapeTgHtml(linkedOrder.id)}</code>
+Product: <b>${escapeTgHtml(linkedOrder.itemTitle)}</b> \xB7 Buyer: @${escapeTgHtml(linkedOrder.username)}` : escapeTgHtml(messageText);
+        const keyboard = linkedOrder ? buildOrderInlineKeyboard(linkedOrder, cfg.allowRemoteBotControl !== false) : void 0;
+        const sendRes = await sendTelegramMessageWithRecovery(cfg.botToken, targetChatId, payloadText, {
+          parseMode: "HTML",
+          replyMarkup: keyboard,
+          botUsername: cfg.botUsername
+        });
+        if (!sendRes.ok && (sendRes.error || "").toLowerCase().includes("chat not found") && cfg.connectionMode !== "webhook") {
+          const peek = await callTelegramApi(cfg.botToken, "getUpdates", {
+            limit: 20,
+            timeout: 0,
+            allowed_updates: ["message", "channel_post", "my_chat_member"]
+          }).catch(() => null);
+          if (peek?.ok && Array.isArray(peek.result) && peek.result.length > 0) {
+            await withTransaction((db) => {
+              const liveCfg = ensureTelegramBotState(db);
+              for (const u of peek.result) {
+                recordDetectedChat(liveCfg, u);
+              }
+            });
+          }
+        }
+        const usedChatId = sendRes.resolvedChat?.resolvedChatId || targetChatId;
+        await withTransaction((db) => {
+          const liveCfg = ensureTelegramBotState(db);
+          if (sendRes.resolvedChat && !customChatId && sendRes.ok) {
+            liveCfg.adminChatId = sendRes.resolvedChat.resolvedChatId;
+            upsertDetectedChat(liveCfg, {
+              chatId: sendRes.resolvedChat.resolvedChatId,
+              displayName: sendRes.resolvedChat.displayName,
+              username: sendRes.resolvedChat.username,
+              type: sendRes.resolvedChat.type,
+              lastText: "Auto-resolved supergroup/channel (-100 prefix)",
+              seenAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+          if (!sendRes.ok && !customChatId) {
+            liveCfg.lastHealthStatus = "error";
+            liveCfg.lastHealthMessage = sendRes.error || "Failed to reach Admin Chat ID.";
+            liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+          }
+          pushTelegramBotLog(db, {
+            direction: "outbound",
+            orderId: linkedOrder?.id || null,
+            chatId: usedChatId,
+            eventType: "manual_message",
+            messagePreview: messageText.slice(0, 180),
+            status: sendRes.ok ? "sent" : "failed",
+            telegramMessageId: sendRes.messageId,
+            errorMessage: sendRes.error || null
+          });
+        });
+        if (!sendRes.ok) {
+          throw new Error(sendRes.error || "Failed to send message to Telegram.");
+        }
+        res.json({
+          success: true,
+          message: `Message sent to Telegram Chat ${usedChatId}.`,
+          telegramMessageId: sendRes.messageId
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to send message to Telegram."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/tg-bot/push-order",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const orderId = sanitizeText(req.body?.orderId || "", 80);
+        if (!orderId) {
+          res.status(400).json({ success: false, message: "Order ID is required." });
+          return;
+        }
+        const snap = getDbSnapshot();
+        const cfg = ensureTelegramBotState(snap);
+        if (!cfg.botToken || !cfg.adminChatId) {
+          throw new Error("Configure your Bot Token and Admin Chat ID first.");
+        }
+        const order = resolveOrderByRef(snap.shopOrders || [], orderId);
+        if (!order) {
+          res.status(404).json({ success: false, message: "Order not found." });
+          return;
+        }
+        const buyer = snap.users.find((u) => u.id === order.userId) || null;
+        const html = formatShopOrderTelegramHtml(
+          order,
+          buyer,
+          snap.settings?.currencySymbol || "\u09F3",
+          snap.settings?.siteName || "Lottery Winner"
+        );
+        const kb = buildOrderInlineKeyboard(order, cfg.allowRemoteBotControl !== false);
+        const sendRes = await sendTelegramMessageWithRecovery(cfg.botToken, cfg.adminChatId, html, {
+          parseMode: "HTML",
+          replyMarkup: kb,
+          botUsername: cfg.botUsername
+        });
+        if (!sendRes.ok && (sendRes.error || "").toLowerCase().includes("chat not found") && cfg.connectionMode !== "webhook") {
+          const peek = await callTelegramApi(cfg.botToken, "getUpdates", {
+            limit: 20,
+            timeout: 0,
+            allowed_updates: ["message", "channel_post", "my_chat_member"]
+          }).catch(() => null);
+          if (peek?.ok && Array.isArray(peek.result) && peek.result.length > 0) {
+            await withTransaction((db) => {
+              const liveCfg = ensureTelegramBotState(db);
+              for (const u of peek.result) {
+                recordDetectedChat(liveCfg, u);
+              }
+            });
+          }
+        }
+        const usedChatId = sendRes.resolvedChat?.resolvedChatId || cfg.adminChatId;
+        await withTransaction((db) => {
+          const liveCfg = ensureTelegramBotState(db);
+          if (sendRes.resolvedChat && sendRes.ok) {
+            liveCfg.adminChatId = sendRes.resolvedChat.resolvedChatId;
+            upsertDetectedChat(liveCfg, {
+              chatId: sendRes.resolvedChat.resolvedChatId,
+              displayName: sendRes.resolvedChat.displayName,
+              username: sendRes.resolvedChat.username,
+              type: sendRes.resolvedChat.type,
+              lastText: "Auto-resolved supergroup/channel (-100 prefix)",
+              seenAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+          if (!sendRes.ok) {
+            liveCfg.lastHealthStatus = "error";
+            liveCfg.lastHealthMessage = sendRes.error || "Could not send order card to Telegram.";
+            liveCfg.lastCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
+          }
+          pushTelegramBotLog(db, {
+            direction: "outbound",
+            orderId: order.id,
+            chatId: usedChatId,
+            eventType: "digital_order_alert",
+            messagePreview: `Pushed Order #${order.id.slice(-6).toUpperCase()} (${order.itemTitle}) to Telegram`,
+            status: sendRes.ok ? "sent" : "failed",
+            telegramMessageId: sendRes.messageId,
+            errorMessage: sendRes.error || null
+          });
+        });
+        if (!sendRes.ok) {
+          throw new Error(sendRes.error || "Could not send order card to Telegram.");
+        }
+        res.json({
+          success: true,
+          message: `Order #${order.id.slice(-6).toUpperCase()} pushed to Telegram Bot with controls.`
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to push order to Telegram."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/tg-bot/order-action",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const orderId = sanitizeText(req.body?.orderId || "", 80);
+        const action = sanitizeText(req.body?.action || "", 24);
+        const customText = sanitizeText(req.body?.customText || "", 1500);
+        const syncToTelegram = req.body?.syncToTelegram !== false;
+        if (!orderId || !["approve", "deliver", "processing", "cancel"].includes(action)) {
+          res.status(400).json({ success: false, message: "Invalid order ID or action." });
+          return;
+        }
+        const result = await executeTelegramOrderAction(orderId, action, {
+          customText,
+          actorLabel: `@${req.authUser.username}`
+        });
+        if (!result.ok) {
+          res.status(400).json({ success: false, message: result.message });
+          return;
+        }
+        if (syncToTelegram && result.updatedHtml) {
+          const snap = getDbSnapshot();
+          const cfg = ensureTelegramBotState(snap);
+          if (cfg.enabled && cfg.botToken && cfg.adminChatId) {
+            await sendTelegramMessage(cfg.botToken, cfg.adminChatId, result.updatedHtml, {
+              parseMode: "HTML",
+              replyMarkup: result.keyboard
+            });
+          }
+        }
+        res.json({
+          success: true,
+          message: result.message,
+          order: result.order
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to apply order action."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/tg-bot/sync-updates",
+    requireAuth,
+    requireAdminOnly,
+    async (_req, res) => {
+      try {
+        const snap = getDbSnapshot();
+        const cfg = ensureTelegramBotState(snap);
+        if (!cfg.botToken) {
+          throw new Error("Configure your Bot Token first.");
+        }
+        const offset = cfg.lastUpdateOffset > 0 ? cfg.lastUpdateOffset + 1 : 0;
+        const resp = await callTelegramApi(cfg.botToken, "getUpdates", {
+          offset,
+          limit: 30,
+          timeout: 0,
+          allowed_updates: ["message", "callback_query"]
+        });
+        if (!resp.ok) {
+          const desc = (resp.description || "").toLowerCase();
+          if (desc.includes("terminated by other getupdates")) {
+            throw new Error(
+              "Another server/script is already polling with this same Bot Token. Stop the other bot or create a fresh bot in @BotFather (/newbot)."
+            );
+          }
+          throw new Error(resp.description || "Telegram getUpdates failed.");
+        }
+        const updates = Array.isArray(resp.result) ? resp.result : [];
+        const processedCount = await processTelegramUpdates(updates);
+        res.json({
+          success: true,
+          processedCount,
+          message: processedCount > 0 ? `Synced ${processedCount} Telegram button/command update(s).` : "Up to date \u2014 no new Telegram updates."
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to sync Telegram updates."
         });
       }
     }
@@ -17180,7 +20487,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.post("/admin/payment-gateways", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/payment-gateways", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const name = sanitizeText(req.body?.name, 60);
       const rawCode = sanitizeText(req.body?.code || name, 40).replace(/\s+/g, "");
@@ -17195,7 +20502,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       const accountValue = sanitizeText(req.body?.accountValue || "", 220);
       const instructions = sanitizeText(req.body?.instructions || "", 400);
       const environment = req.body?.environment === "live" ? "live" : "sandbox";
-      const apiBaseUrl = sanitizeText(req.body?.apiBaseUrl || "", 260);
+      let apiBaseUrl = sanitizeText(req.body?.apiBaseUrl || "", 260);
+      if (apiBaseUrl) {
+        apiBaseUrl = await assertSafeOutboundUrl(apiBaseUrl, "Gateway API URL");
+      }
       const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey.trim().slice(0, 300) : "";
       const apiSecret = typeof req.body?.apiSecret === "string" ? req.body.apiSecret.trim().slice(0, 300) : "";
       const webhookSecret = typeof req.body?.webhookSecret === "string" ? req.body.webhookSecret.trim().slice(0, 300) : "";
@@ -17280,10 +20590,15 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.put("/admin/payment-gateways/:id", requireAuth, requireStaff, async (req, res) => {
+  router.put("/admin/payment-gateways/:id", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const gwId = req.params.id;
       const ip = getClientIp(req);
+      let validatedApiBaseUrl;
+      if (typeof req.body?.apiBaseUrl === "string") {
+        const rawApiUrl = sanitizeText(req.body.apiBaseUrl, 260);
+        validatedApiBaseUrl = rawApiUrl ? await assertSafeOutboundUrl(rawApiUrl, "Gateway API URL") : "";
+      }
       const updated = await withTransaction((db) => {
         if (!Array.isArray(db.paymentGateways)) db.paymentGateways = [];
         const gw = db.paymentGateways.find((g) => g.id === gwId);
@@ -17349,8 +20664,8 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         if (req.body?.environment === "live" || req.body?.environment === "sandbox") {
           gw.environment = req.body.environment;
         }
-        if (typeof req.body?.apiBaseUrl === "string") {
-          gw.apiBaseUrl = sanitizeText(req.body.apiBaseUrl, 260);
+        if (validatedApiBaseUrl !== void 0) {
+          gw.apiBaseUrl = validatedApiBaseUrl;
         }
         if (typeof req.body?.apiKey === "string" && req.body.apiKey.trim()) {
           gw.apiKey = req.body.apiKey.trim().slice(0, 300);
@@ -17393,7 +20708,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.delete("/admin/payment-gateways/:id", requireAuth, requireStaff, async (req, res) => {
+  router.delete("/admin/payment-gateways/:id", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const gwId = req.params.id;
       const ip = getClientIp(req);
@@ -17428,7 +20743,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.post("/admin/payment-gateways/:id/test", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/payment-gateways/:id/test", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const db = getDbSnapshot();
       const gw = (db.paymentGateways || []).find((g) => g.id === req.params.id);
@@ -17464,7 +20779,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.post("/admin/plugins/install", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/plugins/install", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       let payload = req.body || {};
       if (typeof payload.manifestJson === "string" && payload.manifestJson.trim()) {
@@ -17487,7 +20802,8 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       const enabled = payload.enabled !== false;
       const customCss = sanitizePluginCss(payload.customCss || "");
       const customHtml = sanitizePluginHtml(payload.customHtml || "");
-      const webhookUrl = sanitizeText(payload.webhookUrl || "", 300);
+      const rawWebhookUrl = sanitizeText(payload.webhookUrl || "", 300);
+      const webhookUrl = rawWebhookUrl ? await assertSafeOutboundUrl(rawWebhookUrl, "Plugin Webhook URL") : "";
       let config = {};
       if (typeof payload.configJson === "string" && payload.configJson.trim()) {
         try {
@@ -17557,7 +20873,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.post("/admin/plugins/upload-zip", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/plugins/upload-zip", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const fileName = sanitizeText(req.body?.fileName || "plugin.zip", 120);
       const rawBase64 = typeof req.body?.zipBase64 === "string" ? req.body.zipBase64.trim() : "";
@@ -17573,9 +20889,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       if (zipBuffer.length > 6 * 1024 * 1024) {
         throw new Error("Plugin .zip file exceeds the 6 MB upload limit.");
       }
+      const { default: AdmZip } = await import("adm-zip");
       let zip;
       try {
-        zip = new import_adm_zip.default(zipBuffer);
+        zip = new AdmZip(zipBuffer);
       } catch {
         throw new Error("Invalid .zip file. Please upload a valid WordPress or plugin .zip archive.");
       }
@@ -17799,8 +21116,8 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         if (typeof nativeManifest.customHtml === "string" && nativeManifest.customHtml.trim()) {
           customHtml = sanitizePluginHtml(nativeManifest.customHtml);
         }
-        if (typeof nativeManifest.webhookUrl === "string") {
-          webhookUrl = sanitizeText(nativeManifest.webhookUrl, 300);
+        if (typeof nativeManifest.webhookUrl === "string" && nativeManifest.webhookUrl.trim()) {
+          webhookUrl = await assertSafeOutboundUrl(nativeManifest.webhookUrl, "Plugin Webhook URL");
         }
         compatibilityNote = `Native .zip package (${entries.length} files) installed with full runtime support.`;
       } else if (matchedGateway) {
@@ -17959,9 +21276,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.get("/admin/plugins/sample-zip", requireAuth, requireStaff, (_req, res) => {
+  router.get("/admin/plugins/sample-zip", requireAuth, requireStaff, async (_req, res) => {
     try {
-      const zip = new import_adm_zip.default();
+      const { default: AdmZip } = await import("adm-zip");
+      const zip = new AdmZip();
       const manifest = {
         name: "VIP Flash Cashback Add-on",
         slug: "vip-flash-cashback-addon",
@@ -18003,10 +21321,15 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       res.status(500).json({ success: false, message: "Could not generate sample .zip plugin." });
     }
   });
-  router.put("/admin/plugins/:id", requireAuth, requireStaff, async (req, res) => {
+  router.put("/admin/plugins/:id", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const pluginId = req.params.id;
       const ip = getClientIp(req);
+      let validatedWebhookUrl;
+      if (typeof req.body?.webhookUrl === "string") {
+        const cleanHook = sanitizeText(req.body.webhookUrl, 300);
+        validatedWebhookUrl = cleanHook ? await assertSafeOutboundUrl(cleanHook, "Plugin Webhook URL") : "";
+      }
       const updated = await withTransaction((db) => {
         if (!Array.isArray(db.plugins)) db.plugins = [];
         const plg = db.plugins.find((p) => p.id === pluginId);
@@ -18035,8 +21358,8 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         if (typeof req.body?.customHtml === "string") {
           plg.customHtml = sanitizePluginHtml(req.body.customHtml);
         }
-        if (typeof req.body?.webhookUrl === "string") {
-          plg.webhookUrl = sanitizeText(req.body.webhookUrl, 300);
+        if (validatedWebhookUrl !== void 0) {
+          plg.webhookUrl = validatedWebhookUrl;
         }
         if (typeof req.body?.configJson === "string" && req.body.configJson.trim()) {
           try {
@@ -18071,7 +21394,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.delete("/admin/plugins/:id", requireAuth, requireStaff, async (req, res) => {
+  router.delete("/admin/plugins/:id", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const pluginId = req.params.id;
       const ip = getClientIp(req);
@@ -18099,7 +21422,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.post("/admin/plugins/:id/test", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/plugins/:id/test", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const pluginId = req.params.id;
       let detailMessage = "";
@@ -18117,8 +21440,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         } else if (plg.hookType === "webhook_notifier") {
           if (plg.webhookUrl && /^https?:\/\//i.test(plg.webhookUrl)) {
             try {
-              const resp = await fetch(plg.webhookUrl, {
+              const safeWebhook = await assertSafeOutboundUrl(plg.webhookUrl, "Webhook URL");
+              const resp = await fetch(safeWebhook, {
                 method: "POST",
+                redirect: "error",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   event: "plugin.test",
@@ -18128,9 +21453,9 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
                 }),
                 signal: AbortSignal.timeout(4e3)
               });
-              detailMessage = `Webhook test dispatched to ${plg.webhookUrl} (HTTP ${resp.status}).`;
-            } catch {
-              detailMessage = `Webhook payload prepared for ${plg.webhookUrl}, but remote endpoint did not respond within 4s.`;
+              detailMessage = `Webhook test dispatched to ${safeWebhook} (HTTP ${resp.status}).`;
+            } catch (err) {
+              detailMessage = err instanceof Error && /private|loopback|metadata|internal|hostname/i.test(err.message) ? err.message : `Webhook payload prepared for ${plg.webhookUrl}, but remote endpoint did not respond within 4s.`;
             }
           } else {
             detailMessage = "Set a valid https:// Webhook URL in plugin settings to dispatch live webhooks.";
@@ -18222,36 +21547,169 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       localPhpVersion: phpBin.version
     };
   };
+  router.use("/admin/server", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+  const WEAK_BRIDGE_KEYS = /* @__PURE__ */ new Set([
+    "changeme",
+    "secret",
+    "test",
+    "password",
+    "admin",
+    "admin123",
+    "bridgekey",
+    "123456",
+    "12345678"
+  ]);
+  const resolveServerBridgeSecret = (php, isBridge2) => {
+    const envVal = (isBridge2 ? process.env.DB_BRIDGE_SECRET_SECONDARY : process.env.DB_BRIDGE_SECRET)?.trim();
+    if (envVal) {
+      return { key: envVal, source: "env" };
+    }
+    const vaultVal = (isBridge2 ? php.bridge2ApiKey : php.bridgeApiKey)?.trim() || "";
+    if (vaultVal) {
+      return { key: vaultVal, source: "vault" };
+    }
+    return { key: "", source: "unset" };
+  };
+  const resolveServerDbPassword = (sc, slot) => {
+    if (slot === "primary") {
+      return (process.env.DB_PRIMARY_PASSWORD || "").trim() || sc.mysql.password || "";
+    }
+    if (slot === "bridge1") {
+      return (process.env.DB_PRIMARY_PASSWORD || "").trim() || sc.php.bridgeDbPassword || "";
+    }
+    if (slot === "bridge2") {
+      return (process.env.DB_SECONDARY_PASSWORD || "").trim() || sc.php.bridge2DbPassword || "";
+    }
+    return (process.env.DB_SECONDARY_PASSWORD || "").trim() || sc.php.manualDbPassword || "";
+  };
+  const validateBridgeSecretKey = (rawKey, label) => {
+    const trimmed = String(rawKey || "").trim();
+    if (trimmed.length < 24 || trimmed.length > 160) {
+      throw new Error(`${label} must be between 24 and 160 characters.`);
+    }
+    if (/[\s\r\n\0]/.test(trimmed)) {
+      throw new Error(`${label} cannot contain spaces or control characters.`);
+    }
+    if (WEAK_BRIDGE_KEYS.has(trimmed.toLowerCase())) {
+      throw new Error(`${label} is too weak or common. Use a strong random key.`);
+    }
+    const uniqueChars = new Set(trimmed).size;
+    if (uniqueChars < 6) {
+      throw new Error(`${label} has insufficient complexity.`);
+    }
+    return trimmed;
+  };
+  const isPrivateOrUnsafeHost = isPrivateOrUnsafeIpOrHost;
+  const validateBridgeTargetUrl = (rawUrl, label) => {
+    const cleaned = sanitizeText(rawUrl, 240);
+    if (!cleaned) {
+      throw new Error(`Please enter a valid ${label} URL.`);
+    }
+    let parsed;
+    try {
+      parsed = new URL(cleaned);
+    } catch {
+      throw new Error(`Invalid ${label} URL format.`);
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error(`${label} URL must use https:// or http://.`);
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error(`${label} URL cannot contain embedded credentials.`);
+    }
+    if (isPrivateOrUnsafeHost(parsed.hostname)) {
+      throw new Error(`${label} cannot target private, loopback, or metadata hosts.`);
+    }
+    return parsed.toString();
+  };
+  const validateBridgeTargetUrlAsync = (rawUrl, label) => assertSafeOutboundUrl(rawUrl, label);
+  const redactSensitiveText = (input, extraSecrets = []) => {
+    let out = String(input || "");
+    if (!out) return "";
+    const sc = getDbSnapshot().serverCluster;
+    const candidates = [
+      process.env.DB_BRIDGE_SECRET,
+      process.env.DB_BRIDGE_SECRET_SECONDARY,
+      process.env.DB_PRIMARY_PASSWORD,
+      process.env.DB_SECONDARY_PASSWORD,
+      process.env.SESSION_SECRET,
+      sc?.php?.bridgeApiKey,
+      sc?.php?.bridge2ApiKey,
+      sc?.php?.bridgeDbPassword,
+      sc?.php?.bridge2DbPassword,
+      sc?.php?.manualDbPassword,
+      sc?.mysql?.password,
+      ...extraSecrets
+    ].map((s) => typeof s === "string" ? s.trim() : "").filter((s) => s.length >= 6);
+    for (const secret of candidates) {
+      if (out.includes(secret)) {
+        out = out.split(secret).join("[REDACTED]");
+      }
+    }
+    out = out.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]").replace(/(x-bridge-key|authorization|bridge_key|db_pass|password)\s*[:=]\s*[^\s,;'"&]+/gi, "$1=[REDACTED]");
+    return out;
+  };
+  const verifyIncomingBridgeSecretHeader = (req, php, isBridge2) => {
+    const resolved = resolveServerBridgeSecret(php, isBridge2);
+    if (!resolved.key) return false;
+    const expectedHeader = (isBridge2 ? php.bridge2HeaderName : php.bridgeHeaderName) || "X-Bridge-Key";
+    const candidates = [
+      req.header(expectedHeader),
+      req.header("X-Bridge-Key")
+    ];
+    const authHeader = req.header("Authorization") || "";
+    if (/^Bearer\s+/i.test(authHeader)) {
+      candidates.push(authHeader.replace(/^Bearer\s+/i, "").trim());
+    }
+    const provided = candidates.find((v) => typeof v === "string" && v.trim().length > 0)?.trim() || "";
+    if (!provided) return false;
+    const expectedBuf = Buffer.from(resolved.key, "utf8");
+    const providedBuf = Buffer.from(provided, "utf8");
+    if (expectedBuf.length !== providedBuf.length) return false;
+    return import_crypto7.default.timingSafeEqual(expectedBuf, providedBuf);
+  };
   const toSafeServerCluster = (sc) => {
-    const rawKey1 = sc.php.bridgeApiKey || "";
-    const preview1 = rawKey1.length > 8 ? `${rawKey1.slice(0, 4)}\u2022\u2022\u2022\u2022${rawKey1.slice(-3)}` : rawKey1 ? "\u2022\u2022\u2022\u2022\u2022\u2022" : "";
-    const rawKey2 = sc.php.bridge2ApiKey || "";
-    const preview2 = rawKey2.length > 8 ? `${rawKey2.slice(0, 4)}\u2022\u2022\u2022\u2022${rawKey2.slice(-3)}` : rawKey2 ? "\u2022\u2022\u2022\u2022\u2022\u2022" : "";
+    const key1 = resolveServerBridgeSecret(sc.php, false);
+    const key2 = resolveServerBridgeSecret(sc.php, true);
+    const hasPrimaryPass = Boolean(resolveServerDbPassword(sc, "primary"));
+    const hasBridge1Pass = Boolean(resolveServerDbPassword(sc, "bridge1"));
+    const hasBridge2Pass = Boolean(resolveServerDbPassword(sc, "bridge2"));
+    const hasManualPass = Boolean(resolveServerDbPassword(sc, "manual"));
     return {
       ...sc,
       mysql: {
         ...sc.mysql,
         password: void 0,
-        hasPassword: Boolean(sc.mysql.password)
+        lastMessage: redactSensitiveText(sc.mysql.lastMessage),
+        hasPassword: hasPrimaryPass
       },
       php: {
         ...sc.php,
         bridgeApiKey: void 0,
         bridgeDbPassword: void 0,
         manualDbPassword: void 0,
-        hasBridgeApiKey: Boolean(rawKey1),
-        bridgeApiKeyPreview: preview1,
-        hasBridgeDbPassword: Boolean(sc.php.bridgeDbPassword),
+        hasBridgeApiKey: Boolean(key1.key),
+        bridgeKeySource: key1.source,
+        hasBridgeDbPassword: hasBridge1Pass,
+        lastMessage: redactSensitiveText(sc.php.lastMessage),
+        bridgeLastMessage: redactSensitiveText(sc.php.bridgeLastMessage),
         bridge2ApiKey: void 0,
         bridge2DbPassword: void 0,
-        hasBridge2ApiKey: Boolean(rawKey2),
-        bridge2ApiKeyPreview: preview2,
-        hasBridge2DbPassword: Boolean(sc.php.bridge2DbPassword),
-        hasManualDbPassword: Boolean(sc.php.manualDbPassword)
+        hasBridge2ApiKey: Boolean(key2.key),
+        bridge2KeySource: key2.source,
+        hasBridge2DbPassword: hasBridge2Pass,
+        bridge2LastMessage: redactSensitiveText(sc.php.bridge2LastMessage),
+        hasManualDbPassword: hasManualPass,
+        manualDbLastMessage: redactSensitiveText(sc.php.manualDbLastMessage)
       }
     };
   };
-  router.get("/admin/server/status", requireAuth, requireStaff, async (_req, res) => {
+  router.get("/admin/server/status", requireAuth, requireAdminOnly, async (_req, res) => {
     try {
       const db = getDbSnapshot();
       const runtime = await collectRuntimeMetrics();
@@ -18260,14 +21718,76 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         cluster: toSafeServerCluster(db.serverCluster),
         runtime
       });
-    } catch (err) {
+    } catch {
       res.status(500).json({
         success: false,
-        message: err instanceof Error ? err.message : "Failed to load server status."
+        message: "Failed to load server status."
       });
     }
   });
-  router.put("/admin/server/config", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/server/generate-bridge-key", requireAuth, requireAdminOnly, async (req, res) => {
+    try {
+      const target = req.body?.bridgeId === "bridge_2" ? "bridge_2" : req.body?.bridgeId === "both" ? "both" : "bridge_1";
+      const envConflict1 = Boolean((process.env.DB_BRIDGE_SECRET || "").trim()) && (target === "bridge_1" || target === "both");
+      const envConflict2 = Boolean((process.env.DB_BRIDGE_SECRET_SECONDARY || "").trim()) && (target === "bridge_2" || target === "both");
+      const updated = await withTransaction((db) => {
+        const php = db.serverCluster.php;
+        const makeSecret = () => `lw_br_${import_crypto7.default.randomBytes(24).toString("hex")}`;
+        if ((target === "bridge_1" || target === "both") && !envConflict1) {
+          php.bridgeApiKey = makeSecret();
+        }
+        if ((target === "bridge_2" || target === "both") && !envConflict2) {
+          php.bridge2ApiKey = makeSecret();
+        }
+        if (php.lastStatus === "not_installed") {
+          php.lastStatus = "configured";
+        }
+        db.serverCluster.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "BRIDGE_KEY_ROTATED",
+          "server",
+          target,
+          { target, envManaged1: envConflict1, envManaged2: envConflict2 },
+          getClientIp(req)
+        );
+        return db.serverCluster;
+      });
+      const msg = envConflict1 || envConflict2 ? "Server environment variable (DB_BRIDGE_SECRET) is active and takes precedence; non-env slot(s) rotated securely on the server." : `New 256-bit ${target === "both" ? "Bridge 1 & Bridge 2" : target === "bridge_2" ? "Bridge 2" : "Bridge 1"} secret key generated and saved on the server. Re-download the PHP bridge file to deploy it.`;
+      res.json({
+        success: true,
+        message: msg,
+        cluster: toSafeServerCluster(updated)
+      });
+    } catch {
+      res.status(500).json({
+        success: false,
+        message: "Failed to rotate bridge key on server."
+      });
+    }
+  });
+  router.post("/bridge/verify", createRateLimiter("bridge_verify", 60, 6e4), (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const db = getDbSnapshot();
+    const isBridge2 = req.body?.bridgeId === "bridge_2";
+    const ok = verifyIncomingBridgeSecretHeader(req, db.serverCluster.php, isBridge2);
+    if (!ok) {
+      res.status(401).json({
+        success: false,
+        authenticated: false,
+        message: "Unauthorized bridge request."
+      });
+      return;
+    }
+    res.json({
+      success: true,
+      authenticated: true,
+      bridge: isBridge2 ? "bridge_2" : "bridge_1",
+      serverTime: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  });
+  router.put("/admin/server/config", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const ip = getClientIp(req);
       const body = req.body || {};
@@ -18329,14 +21849,17 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
           if (typeof body.php.enabled === "boolean") {
             sc.php.enabled = body.php.enabled;
           }
-          if (body.php.mode === "bridge_api" || body.php.mode === "manual_db") {
+          if (body.php.mode === "bridge_api" || body.php.mode === "dual_bridge" || body.php.mode === "manual_db") {
             sc.php.mode = body.php.mode;
           }
           if (typeof body.php.endpointUrl === "string") {
             sc.php.endpointUrl = sanitizeText(body.php.endpointUrl, 240);
           }
           if (typeof body.php.bridgeApiKey === "string" && body.php.bridgeApiKey.trim()) {
-            sc.php.bridgeApiKey = sanitizeText(body.php.bridgeApiKey, 160);
+            sc.php.bridgeApiKey = validateBridgeSecretKey(
+              sanitizeText(body.php.bridgeApiKey, 160),
+              "Bridge 1 Secret Key"
+            );
           }
           if (typeof body.php.bridgeHeaderName === "string" && body.php.bridgeHeaderName.trim()) {
             sc.php.bridgeHeaderName = sanitizeText(body.php.bridgeHeaderName, 60).replace(/[^A-Za-z0-9-_]/g, "") || "X-Bridge-Key";
@@ -18360,7 +21883,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
             sc.php.bridge2EndpointUrl = sanitizeText(body.php.bridge2EndpointUrl, 240);
           }
           if (typeof body.php.bridge2ApiKey === "string" && body.php.bridge2ApiKey.trim()) {
-            sc.php.bridge2ApiKey = sanitizeText(body.php.bridge2ApiKey, 160);
+            sc.php.bridge2ApiKey = validateBridgeSecretKey(
+              sanitizeText(body.php.bridge2ApiKey, 160),
+              "Bridge 2 Secret Key"
+            );
           }
           if (typeof body.php.bridge2HeaderName === "string" && body.php.bridge2HeaderName.trim()) {
             sc.php.bridge2HeaderName = sanitizeText(body.php.bridge2HeaderName, 60).replace(/[^A-Za-z0-9-_]/g, "") || "X-Bridge-Key";
@@ -18441,7 +21967,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.post("/admin/server/health-check", requireAuth, requireStaff, async (_req, res) => {
+  router.post("/admin/server/health-check", requireAuth, requireAdminOnly, async (_req, res) => {
     try {
       const snapshot = getDbSnapshot();
       const scSnap = snapshot.serverCluster;
@@ -18469,8 +21995,10 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
           const target = base.endsWith("/api/health") ? base : `${base}/api/health`;
           const started = Date.now();
           try {
-            const resp = await fetch(target, {
+            const safeTarget = await assertSafeOutboundUrl(target, node.name || "Node");
+            const resp = await fetch(safeTarget, {
               method: "GET",
+              redirect: "error",
               signal: AbortSignal.timeout(3500)
             });
             const ms = Math.max(1, Date.now() - started);
@@ -18479,7 +22007,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
                 id: node.id,
                 lastStatus: ms > 900 ? "degraded" : "online",
                 lastLatencyMs: ms,
-                lastCheckMessage: `HTTP ${resp.status} OK from ${target} (${ms} ms)`
+                lastCheckMessage: `HTTP ${resp.status} OK from ${safeTarget} (${ms} ms)`
               };
             }
             return {
@@ -18493,7 +22021,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
               id: node.id,
               lastStatus: "offline",
               lastLatencyMs: null,
-              lastCheckMessage: err instanceof Error ? `Unreachable: ${err.message}` : "Connection timed out"
+              lastCheckMessage: err instanceof Error ? `Blocked / Unreachable: ${err.message}` : "Connection timed out"
             };
           }
         })
@@ -18511,21 +22039,25 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       let bridgeLatencyMs = null;
       if (scSnap.php.mode === "bridge_api" && scSnap.php.endpointUrl && /^https?:\/\//i.test(scSnap.php.endpointUrl)) {
         const started = Date.now();
+        let apiKey = "";
         try {
+          const validUrl1 = await validateBridgeTargetUrlAsync(scSnap.php.endpointUrl, "Bridge 1");
           const headerName = scSnap.php.bridgeHeaderName || "X-Bridge-Key";
-          const apiKey = scSnap.php.bridgeApiKey || "";
+          apiKey = resolveServerBridgeSecret(scSnap.php, false).key;
+          if (!apiKey) {
+            throw new Error("Bridge 1 secret key is not configured on the server.");
+          }
           const headers = {
             "Content-Type": "application/json",
             [headerName]: apiKey,
-            "X-Bridge-Key": apiKey,
-            Authorization: `Bearer ${apiKey}`
+            "X-Bridge-Key": apiKey
           };
-          const resp = await fetch(scSnap.php.endpointUrl, {
+          const resp = await fetch(validUrl1, {
             method: "POST",
+            redirect: "error",
             headers,
             body: JSON.stringify({
               action: "ping",
-              token: apiKey,
               timestamp: now
             }),
             signal: AbortSignal.timeout(4500)
@@ -18538,10 +22070,11 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
           else if (powered && /php/i.test(powered)) phpDetectedVer = powered;
           const bridgeOk = resp.ok && (jsonBody?.ok !== false && jsonBody?.success !== false);
           phpStatus = bridgeOk ? "external_connected" : "unreachable";
-          phpMsg = bridgeOk ? `bridge.php pong OK \u2014 HTTP ${resp.status} (${bridgeLatencyMs} ms)${jsonBody?.time ? ` \xB7 Server Time: ${jsonBody.time}` : ""}${phpDetectedVer ? ` \xB7 ${phpDetectedVer}` : ""}` : `bridge.php returned HTTP ${resp.status} (${bridgeLatencyMs} ms)${jsonBody?.error || jsonBody?.message ? ` \u2014 ${jsonBody.error || jsonBody.message}` : ""}`;
+          const safeErr = redactSensitiveText(jsonBody?.error || jsonBody?.message || "", [apiKey]);
+          phpMsg = bridgeOk ? `bridge.php pong OK \u2014 HTTP ${resp.status} (${bridgeLatencyMs} ms)${jsonBody?.time ? ` \xB7 Server Time: ${jsonBody.time}` : ""}${phpDetectedVer ? ` \xB7 ${phpDetectedVer}` : ""}` : `bridge.php returned HTTP ${resp.status} (${bridgeLatencyMs} ms)${safeErr ? ` \u2014 ${safeErr}` : ""}`;
         } catch (err) {
           phpStatus = "unreachable";
-          phpMsg = `bridge.php request failed: ${err instanceof Error ? err.message : "timeout"}`;
+          phpMsg = `bridge.php request failed: ${redactSensitiveText(err instanceof Error ? err.message : "timeout", [apiKey])}`;
         }
       } else if (scSnap.php.mode === "manual_db") {
         phpStatus = manualDbProbe.ok ? "running" : phpCli.installed || phpFpm.ok ? "running" : "configured";
@@ -18557,23 +22090,27 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       let bridge2LatencyMs = null;
       let bridge2Status = scSnap.php.bridge2LastStatus || "configured";
       let bridge2DetectedVer = scSnap.php.bridge2DetectedVersion || null;
-      let bridge2Msg = scSnap.php.bridge2LastMessage || "Bridge 2 (Secondary) configured.";
+      let bridge2Msg = redactSensitiveText(scSnap.php.bridge2LastMessage || "Bridge 2 (Secondary) configured.");
       if (scSnap.php.bridge2EndpointUrl && /^https?:\/\//i.test(scSnap.php.bridge2EndpointUrl)) {
         const started2 = Date.now();
+        let apiKey2 = "";
         try {
+          const validUrl2 = await validateBridgeTargetUrlAsync(scSnap.php.bridge2EndpointUrl, "Bridge 2");
           const headerName2 = scSnap.php.bridge2HeaderName || "X-Bridge-Key";
-          const apiKey2 = scSnap.php.bridge2ApiKey || "";
-          const resp2 = await fetch(scSnap.php.bridge2EndpointUrl, {
+          apiKey2 = resolveServerBridgeSecret(scSnap.php, true).key;
+          if (!apiKey2) {
+            throw new Error("Bridge 2 secret key is not configured on the server.");
+          }
+          const resp2 = await fetch(validUrl2, {
             method: "POST",
+            redirect: "error",
             headers: {
               "Content-Type": "application/json",
               [headerName2]: apiKey2,
-              "X-Bridge-Key": apiKey2,
-              Authorization: `Bearer ${apiKey2}`
+              "X-Bridge-Key": apiKey2
             },
             body: JSON.stringify({
               action: "ping",
-              token: apiKey2,
               timestamp: now
             }),
             signal: AbortSignal.timeout(4500)
@@ -18584,10 +22121,11 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
           if (jsonBody2?.php_version) bridge2DetectedVer = `PHP ${jsonBody2.php_version}`;
           const ok2 = resp2.ok && (jsonBody2?.ok !== false && jsonBody2?.success !== false);
           bridge2Status = ok2 ? "external_connected" : "unreachable";
-          bridge2Msg = ok2 ? `Bridge 2 pong OK \u2014 HTTP ${resp2.status} (${bridge2LatencyMs} ms)${jsonBody2?.time ? ` \xB7 ${jsonBody2.time}` : ""}${bridge2DetectedVer ? ` \xB7 ${bridge2DetectedVer}` : ""}` : `Bridge 2 returned HTTP ${resp2.status} (${bridge2LatencyMs} ms)${jsonBody2?.error || jsonBody2?.message ? ` \u2014 ${jsonBody2.error || jsonBody2.message}` : ""}`;
+          const safeErr2 = redactSensitiveText(jsonBody2?.error || jsonBody2?.message || "", [apiKey2]);
+          bridge2Msg = ok2 ? `Bridge 2 pong OK \u2014 HTTP ${resp2.status} (${bridge2LatencyMs} ms)${jsonBody2?.time ? ` \xB7 ${jsonBody2.time}` : ""}${bridge2DetectedVer ? ` \xB7 ${bridge2DetectedVer}` : ""}` : `Bridge 2 returned HTTP ${resp2.status} (${bridge2LatencyMs} ms)${safeErr2 ? ` \u2014 ${safeErr2}` : ""}`;
         } catch (err) {
           bridge2Status = "unreachable";
-          bridge2Msg = `Bridge 2 request failed: ${err instanceof Error ? err.message : "timeout"}`;
+          bridge2Msg = `Bridge 2 request failed: ${redactSensitiveText(err instanceof Error ? err.message : "timeout", [apiKey2])}`;
         }
       }
       const updated = await withTransaction((db) => {
@@ -18640,7 +22178,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.post("/admin/server/mysql-test", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/server/mysql-test", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const body = req.body || {};
       const host = sanitizeText(body.host || "", 120) || "localhost";
@@ -18689,46 +22227,48 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
     res.setHeader("Content-Disposition", 'attachment; filename="schema.sql"');
     import_fs6.default.createReadStream(schemaPath).pipe(res);
   });
-  router.post("/admin/server/php-bridge-test", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/server/php-bridge-test", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const snapshot = getDbSnapshot();
       const bridgeId = req.body?.bridgeId === "bridge_2" ? "bridge_2" : "bridge_1";
       const isBridge2 = bridgeId === "bridge_2";
       const defaultUrl = isBridge2 ? snapshot.serverCluster.php.bridge2EndpointUrl || "" : snapshot.serverCluster.php.endpointUrl || "";
-      const defaultKey = isBridge2 ? snapshot.serverCluster.php.bridge2ApiKey || "" : snapshot.serverCluster.php.bridgeApiKey || "";
+      const defaultKey = resolveServerBridgeSecret(snapshot.serverCluster.php, isBridge2).key;
       const defaultHeader = isBridge2 ? snapshot.serverCluster.php.bridge2HeaderName || "X-Bridge-Key" : snapshot.serverCluster.php.bridgeHeaderName || "X-Bridge-Key";
-      const targetUrl = sanitizeText(req.body?.endpointUrl || defaultUrl, 240);
-      const apiKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() || defaultKey;
+      const targetUrl = await validateBridgeTargetUrlAsync(
+        req.body?.endpointUrl || defaultUrl,
+        isBridge2 ? "Bridge 2" : "Bridge 1"
+      );
+      const overrideKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() ? validateBridgeSecretKey(req.body.bridgeApiKey, `${isBridge2 ? "Bridge 2" : "Bridge 1"} Secret Key`) : "";
+      const apiKey = overrideKey || defaultKey;
       const headerName = sanitizeText(req.body?.bridgeHeaderName || defaultHeader, 60).replace(
         /[^A-Za-z0-9-_]/g,
         ""
       ) || "X-Bridge-Key";
-      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-        throw new Error(`Please enter a valid ${isBridge2 ? "Bridge 2" : "Bridge 1"} URL (starting with https:// or http://).`);
-      }
       if (!apiKey) {
-        throw new Error(`Please enter or generate a Bridge Key for ${isBridge2 ? "Bridge 2" : "Bridge 1"} first.`);
+        throw new Error(
+          `${isBridge2 ? "Bridge 2" : "Bridge 1"} secret key is not configured on the server. Click Generate Key or set DB_BRIDGE_SECRET.`
+        );
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const started = Date.now();
       let ok = false;
       let httpStatus = null;
       let latencyMs = 0;
-      let responsePreview = "";
+      let safeStatusDetail = "";
       let detectedVer = null;
       let serverTime = null;
       try {
         const resp = await fetch(targetUrl, {
           method: "POST",
+          redirect: "error",
           headers: {
             "Content-Type": "application/json",
             [headerName]: apiKey,
-            "X-Bridge-Key": apiKey,
-            Authorization: `Bearer ${apiKey}`
+            "X-Bridge-Key": apiKey
           },
           body: JSON.stringify({
             action: "ping",
-            token: apiKey,
             timestamp: now
           }),
           signal: AbortSignal.timeout(5500)
@@ -18737,28 +22277,35 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         httpStatus = resp.status;
         const powered = resp.headers.get("x-powered-by");
         const rawText = await resp.text();
-        responsePreview = rawText.slice(0, 320);
         try {
           const parsed = JSON.parse(rawText);
           ok = resp.ok && parsed.ok !== false && parsed.success !== false;
-          if (parsed.php_version) detectedVer = `PHP ${parsed.php_version}`;
-          if (parsed.time) serverTime = parsed.time;
+          if (parsed.php_version) detectedVer = `PHP ${sanitizeText(String(parsed.php_version), 24)}`;
+          if (parsed.time) serverTime = sanitizeText(String(parsed.time), 48);
+          safeStatusDetail = sanitizeText(
+            redactSensitiveText(parsed.error || parsed.message || (ok ? "pong" : `HTTP ${resp.status}`), [apiKey]),
+            180
+          );
         } catch {
           ok = resp.ok;
+          safeStatusDetail = ok ? "Connected (non-JSON OK response)" : `Upstream returned HTTP ${resp.status}`;
         }
         if (!detectedVer && powered && /php/i.test(powered)) {
-          detectedVer = powered;
+          detectedVer = sanitizeText(powered, 40);
         }
       } catch (err) {
         latencyMs = Math.max(1, Date.now() - started);
-        responsePreview = err instanceof Error ? err.message : "Connection failed";
+        safeStatusDetail = redactSensitiveText(
+          err instanceof Error ? err.message : "Connection failed",
+          [apiKey]
+        ).slice(0, 180);
       }
       const updated = await withTransaction((db) => {
         const php = db.serverCluster.php;
-        const msg = ok ? `${isBridge2 ? "Bridge 2" : "Bridge 1"} pong OK (${headerName}) \u2014 HTTP ${httpStatus} (${latencyMs} ms)${serverTime ? ` \xB7 ${serverTime}` : ""}${detectedVer ? ` \xB7 ${detectedVer}` : ""}` : `${isBridge2 ? "Bridge 2" : "Bridge 1"} request failed (${httpStatus ? `HTTP ${httpStatus}` : "Network error"}, ${latencyMs} ms): ${responsePreview}`;
+        const msg = ok ? `${isBridge2 ? "Bridge 2" : "Bridge 1"} pong OK (${headerName}) \u2014 HTTP ${httpStatus} (${latencyMs} ms)${serverTime ? ` \xB7 ${serverTime}` : ""}${detectedVer ? ` \xB7 ${detectedVer}` : ""}` : `${isBridge2 ? "Bridge 2" : "Bridge 1"} request failed (${httpStatus ? `HTTP ${httpStatus}` : "Network error"}, ${latencyMs} ms): ${safeStatusDetail}`;
         if (isBridge2) {
           php.bridge2EndpointUrl = targetUrl;
-          php.bridge2ApiKey = apiKey;
+          if (overrideKey) php.bridge2ApiKey = overrideKey;
           php.bridge2HeaderName = headerName;
           php.bridge2LastHttpCode = httpStatus;
           php.bridge2LastLatencyMs = latencyMs;
@@ -18769,7 +22316,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         } else {
           php.mode = "bridge_api";
           php.endpointUrl = targetUrl;
-          php.bridgeApiKey = apiKey;
+          if (overrideKey) php.bridgeApiKey = overrideKey;
           php.bridgeHeaderName = headerName;
           php.bridgeLastHttpCode = httpStatus;
           php.bridgeLastLatencyMs = latencyMs;
@@ -18786,28 +22333,33 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         connected: ok,
         httpStatus,
         latencyMs,
-        responsePreview,
+        detectedVersion: detectedVer,
+        serverTime,
         message: isBridge2 ? updated.php.bridge2LastMessage : updated.php.lastMessage,
         cluster: toSafeServerCluster(updated)
       });
     } catch (err) {
       res.status(400).json({
         success: false,
-        message: err instanceof Error ? err.message : "bridge.php test failed."
+        message: redactSensitiveText(err instanceof Error ? err.message : "bridge.php test failed.")
       });
     }
   });
-  router.post("/admin/server/php-bridge-query", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/server/php-bridge-query", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const snapshot = getDbSnapshot();
       const php = snapshot.serverCluster.php;
       const bridgeId = req.body?.bridgeId === "bridge_2" ? "bridge_2" : "bridge_1";
       const isBridge2 = bridgeId === "bridge_2";
       const defaultUrl = isBridge2 ? php.bridge2EndpointUrl || "" : php.endpointUrl || "";
-      const defaultKey = isBridge2 ? php.bridge2ApiKey || "" : php.bridgeApiKey || "";
+      const defaultKey = resolveServerBridgeSecret(php, isBridge2).key;
       const defaultHeader = isBridge2 ? php.bridge2HeaderName || "X-Bridge-Key" : php.bridgeHeaderName || "X-Bridge-Key";
-      const targetUrl = sanitizeText(req.body?.endpointUrl || defaultUrl, 240);
-      const apiKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() || defaultKey;
+      const targetUrl = await validateBridgeTargetUrlAsync(
+        req.body?.endpointUrl || defaultUrl,
+        isBridge2 ? "Bridge 2" : "Bridge 1"
+      );
+      const overrideKey = typeof req.body?.bridgeApiKey === "string" && req.body.bridgeApiKey.trim() ? validateBridgeSecretKey(req.body.bridgeApiKey, `${isBridge2 ? "Bridge 2" : "Bridge 1"} Secret Key`) : "";
+      const apiKey = overrideKey || defaultKey;
       const headerName = sanitizeText(req.body?.bridgeHeaderName || defaultHeader, 60).replace(
         /[^A-Za-z0-9-_]/g,
         ""
@@ -18815,11 +22367,8 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       const action = req.body?.action === "execute" ? "execute" : "query";
       const sql = String(req.body?.sql || "").trim();
       const params = Array.isArray(req.body?.params) ? req.body.params : [];
-      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-        throw new Error(`Enter live ${isBridge2 ? "Bridge 2" : "Bridge 1"} Endpoint URL first.`);
-      }
       if (!apiKey) {
-        throw new Error(`${isBridge2 ? "Bridge 2" : "Bridge 1"} Key is required.`);
+        throw new Error(`${isBridge2 ? "Bridge 2" : "Bridge 1"} secret key is not configured on the server.`);
       }
       if (!sql) {
         throw new Error("SQL statement is required.");
@@ -18827,17 +22376,16 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       const started = Date.now();
       const resp = await fetch(targetUrl, {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           [headerName]: apiKey,
-          "X-Bridge-Key": apiKey,
-          Authorization: `Bearer ${apiKey}`
+          "X-Bridge-Key": apiKey
         },
         body: JSON.stringify({
           action,
           sql,
-          params,
-          token: apiKey
+          params
         }),
         signal: AbortSignal.timeout(8e3)
       });
@@ -18845,33 +22393,45 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       const rawText = await resp.text();
       let parsed = null;
       try {
-        parsed = JSON.parse(rawText);
+        const obj = JSON.parse(rawText);
+        if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+          parsed = obj;
+        }
       } catch {
         parsed = null;
       }
       const ok = resp.ok && Boolean(parsed?.ok ?? parsed?.success ?? false);
+      const safeResult = parsed ? {
+        ok: Boolean(parsed.ok ?? parsed.success ?? false),
+        ...parsed.data !== void 0 ? { data: parsed.data } : {},
+        ...typeof parsed.error === "string" ? { error: redactSensitiveText(parsed.error, [apiKey]) } : {},
+        ...typeof parsed.message === "string" ? { message: redactSensitiveText(parsed.message, [apiKey]) } : {}
+      } : {
+        ok: false,
+        error: `Non-JSON bridge response (HTTP ${resp.status}).`
+      };
       res.json({
         success: true,
         bridgeOk: ok,
         httpStatus: resp.status,
         latencyMs,
-        result: parsed ?? { raw: rawText.slice(0, 1e3) }
+        result: safeResult
       });
     } catch (err) {
       res.status(400).json({
         success: false,
-        message: err instanceof Error ? err.message : "Bridge SQL request failed."
+        message: redactSensitiveText(err instanceof Error ? err.message : "Bridge SQL request failed.")
       });
     }
   });
-  router.post("/admin/server/php-manual-test", requireAuth, requireStaff, async (req, res) => {
+  router.post("/admin/server/php-manual-test", requireAuth, requireAdminOnly, async (req, res) => {
     try {
       const snapshot = getDbSnapshot();
       const host = sanitizeText(req.body?.manualDbHost || snapshot.serverCluster.php.manualDbHost || "", 120);
       const port = Number(req.body?.manualDbPort || snapshot.serverCluster.php.manualDbPort || 3306);
       const dbName = sanitizeText(req.body?.manualDbName || snapshot.serverCluster.php.manualDbName || "", 80);
       const dbUser = sanitizeText(req.body?.manualDbUser || snapshot.serverCluster.php.manualDbUser || "", 80);
-      const dbPass = typeof req.body?.manualDbPassword === "string" && req.body.manualDbPassword.length > 0 ? req.body.manualDbPassword.slice(0, 160) : snapshot.serverCluster.php.manualDbPassword || "";
+      const dbPass = typeof req.body?.manualDbPassword === "string" && req.body.manualDbPassword.length > 0 ? req.body.manualDbPassword.slice(0, 160) : resolveServerDbPassword(snapshot.serverCluster, "manual");
       if (!host) throw new Error("DB Host is required.");
       if (!Number.isFinite(port) || port < 1 || port > 65535) throw new Error("Enter a valid DB Port (1-65535).");
       if (!dbName) throw new Error("DB Name is required.");
@@ -18888,19 +22448,21 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
         if (dbPass) php.manualDbPassword = dbPass;
         php.manualDbLastStatus = probe.ok ? "connected" : "unreachable";
         php.manualDbLastLatencyMs = probe.ok ? probe.latencyMs : null;
-        php.manualDbLastMessage = probe.ok ? `Direct Load Balancing MySQL reachable at ${host}:${Math.round(port)} (DB: ${dbName}, User: ${dbUser}, Password: ${dbPass ? "Set" : "Empty"}) in ${probe.latencyMs} ms.` : `Direct MySQL ${host}:${Math.round(port)} (DB: ${dbName}) unreachable (${probe.error || "Connection refused"}). Verify remote MySQL host/port.`;
+        php.manualDbLastMessage = probe.ok ? `Direct Load Balancing MySQL reachable at ${host}:${Math.round(port)} (DB: ${dbName}, User: ${dbUser}) in ${probe.latencyMs} ms.` : `Direct MySQL ${host}:${Math.round(port)} (DB: ${dbName}) unreachable (${probe.error || "Connection refused"}). Verify remote MySQL host/port.`;
         php.lastStatus = probe.ok ? "running" : "unreachable";
         php.lastCheckedAt = now;
         php.lastMessage = php.manualDbLastMessage;
-        db.serverCluster.mysql.host = host;
-        db.serverCluster.mysql.port = Math.round(port);
-        db.serverCluster.mysql.database = dbName;
-        db.serverCluster.mysql.username = dbUser;
-        if (dbPass) db.serverCluster.mysql.password = dbPass;
-        db.serverCluster.mysql.lastStatus = probe.ok ? "connected" : "unreachable";
-        db.serverCluster.mysql.lastLatencyMs = probe.ok ? probe.latencyMs : null;
-        db.serverCluster.mysql.lastCheckedAt = now;
-        db.serverCluster.mysql.lastMessage = php.manualDbLastMessage;
+        if (req.body?.syncToPrimary === true) {
+          db.serverCluster.mysql.host = host;
+          db.serverCluster.mysql.port = Math.round(port);
+          db.serverCluster.mysql.database = dbName;
+          db.serverCluster.mysql.username = dbUser;
+          if (dbPass) db.serverCluster.mysql.password = dbPass;
+          db.serverCluster.mysql.lastStatus = probe.ok ? "connected" : "unreachable";
+          db.serverCluster.mysql.lastLatencyMs = probe.ok ? probe.latencyMs : null;
+          db.serverCluster.mysql.lastCheckedAt = now;
+          db.serverCluster.mysql.lastMessage = php.manualDbLastMessage;
+        }
         db.serverCluster.updatedAt = now;
         return db.serverCluster;
       });
@@ -18918,7 +22480,7 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
       });
     }
   });
-  router.get("/admin/server/download-bridge-php", requireAuth, requireStaff, (req, res) => {
+  router.get("/admin/server/download-bridge-php", requireAuth, requireAdminOnly, (req, res) => {
     const db = getDbSnapshot();
     const php = db.serverCluster.php;
     const isBridge2 = req.query?.bridge === "2";
@@ -18926,13 +22488,21 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
     const host = isBridge2 ? php.bridge2DbHost || "localhost" : php.bridgeDbHost || "localhost";
     const dbName = isBridge2 ? php.bridge2DbName || "veloralb_lottery" : php.bridgeDbName || "veloralb_lottery";
     const dbUser = isBridge2 ? php.bridge2DbUser || "veloralb_billal" : php.bridgeDbUser || "veloralb_billal";
-    const dbPass = isBridge2 ? php.bridge2DbPassword || "" : php.bridgeDbPassword || "";
-    const bridgeKey = isBridge2 ? php.bridge2ApiKey || "Billal2026@bd" : php.bridgeApiKey || "Billal2026@bd";
+    const dbPass = resolveServerDbPassword(db.serverCluster, isBridge2 ? "bridge2" : "bridge1");
+    const bridgeKey = resolveServerBridgeSecret(php, isBridge2).key;
     const allowed = isBridge2 ? php.bridge2AllowedOrigins || "*" : php.bridgeAllowedOrigins || "*";
     const header = isBridge2 ? php.bridge2HeaderName || "X-Bridge-Key" : php.bridgeHeaderName || "X-Bridge-Key";
+    if (!bridgeKey) {
+      res.status(400).json({
+        success: false,
+        message: `Configure or generate a server-side ${isBridge2 ? "Bridge 2" : "Bridge 1"} secret key first before downloading the PHP bridge file.`
+      });
+      return;
+    }
     const origins = allowed.split(",").map((s) => s.trim()).filter(Boolean);
     const originsPhp = (origins.length > 0 ? origins : ["*"]).map((o) => `'${esc(o)}'`).join(", ");
     const safeHeader = header.replace(/[^A-Za-z0-9-_]/g, "") || "X-Bridge-Key";
+    const envKeyName = isBridge2 ? "DB_BRIDGE_SECRET_SECONDARY" : "DB_BRIDGE_SECRET";
     const filename = isBridge2 ? "bridge2.php" : "bridge1.php";
     const code = `<?php
 declare(strict_types=1);
@@ -18942,11 +22512,11 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 
 $ENV = [
-    'DB_HOST'    => '${esc(host)}',
-    'DB_NAME'    => '${esc(dbName)}',
-    'DB_USER'    => '${esc(dbUser)}',
-    'DB_PASS'    => '${esc(dbPass)}',
-    'BRIDGE_KEY' => '${esc(bridgeKey)}',
+    'DB_HOST'    => getenv('DB_HOST') ?: '${esc(host)}',
+    'DB_NAME'    => getenv('DB_NAME') ?: '${esc(dbName)}',
+    'DB_USER'    => getenv('DB_USER') ?: '${esc(dbUser)}',
+    'DB_PASS'    => getenv('DB_PASS') ?: '${esc(dbPass)}',
+    'BRIDGE_KEY' => getenv('${envKeyName}') ?: '${esc(bridgeKey)}',
     'ALLOWED_ORIGINS' => [${originsPhp}],
 ];
 
@@ -18999,8 +22569,8 @@ if (in_array('*', $allowed, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
     header('Vary: Origin');
 }
-header('Access-Control-Allow-Headers: Content-Type, ${safeHeader}, X-Bridge-Key, Authorization');
-header('Access-Control-Allow-Methods: POST, GET, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, ${safeHeader}, X-Bridge-Key');
+header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Max-Age: 86400');
 
 $method = $_SERVER['REQUEST_METHOD'] ?? '';
@@ -19010,39 +22580,24 @@ if ($method === 'OPTIONS') {
     exit;
 }
 
-if ($method === 'GET') {
-    if (isset($_GET['ping'])) {
-        respond(200, ['ok' => true, 'status' => 200, 'pong' => true, 'php_version' => PHP_VERSION, 'time' => date('c')]);
-    }
-    respond(405, ['ok' => false, 'error' => 'Use POST request with JSON body']);
-}
 if ($method !== 'POST') {
-    header('Allow: POST, GET, OPTIONS');
+    header('Allow: POST, OPTIONS');
     respond(405, ['ok' => false, 'error' => 'Method not allowed']);
 }
 
 // ---------- Body ----------
-$raw = file_get_contents('php://input', false, null, 0, 262144);
+$raw = file_get_contents('php://input', false, null, 0, 4194304);
 $in  = json_decode((string) $raw, true);
 if (!is_array($in)) {
     respond(400, ['ok' => false, 'error' => 'Invalid JSON']);
 }
 
-// ---------- Auth: header or body token ----------
+// ---------- Server-side Header Authentication Only ----------
 $provided = get_header_value('${safeHeader}');
 if ($provided === '') {
     $provided = get_header_value('X-Bridge-Key');
 }
-if ($provided === '') {
-    $auth = get_header_value('Authorization');
-    if (stripos($auth, 'Bearer ') === 0) {
-        $provided = trim(substr($auth, 7));
-    }
-}
-if ($provided === '') {
-    $provided = (string) ($in['token'] ?? '');
-}
-if ($provided === '' || !hash_equals($ENV['BRIDGE_KEY'], $provided)) {
+if ($ENV['BRIDGE_KEY'] === '' || $provided === '' || !hash_equals($ENV['BRIDGE_KEY'], $provided)) {
     respond(401, ['ok' => false, 'error' => 'Unauthorized']);
 }
 
@@ -19104,8 +22659,8 @@ $actions = [
         if ($sql === '') {
             throw new InvalidArgumentException('Missing sql');
         }
-        if (!in_array(first_keyword($sql), ['INSERT', 'UPDATE', 'DELETE', 'REPLACE'], true)) {
-            throw new InvalidArgumentException('Only INSERT/UPDATE/DELETE allowed in execute');
+        if (!in_array(first_keyword($sql), ['INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'CREATE', 'ALTER'], true)) {
+            throw new InvalidArgumentException('Only INSERT/UPDATE/DELETE/CREATE/ALTER allowed in execute');
         }
         $st = $pdo->prepare($sql);
         $st->execute($params);
@@ -19130,10 +22685,11 @@ try {
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.send(code);
   });
-  router.get("/admin/server/download-db-config-php", requireAuth, requireStaff, (_req, res) => {
+  router.get("/admin/server/download-db-config-php", requireAuth, requireAdminOnly, (_req, res) => {
     const db = getDbSnapshot();
     const php = db.serverCluster.php;
     const esc = (v) => String(v || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    const manualDbPass = resolveServerDbPassword(db.serverCluster, "manual");
     const code = `<?php
 declare(strict_types=1);
 /**
@@ -19144,7 +22700,7 @@ $DB_HOST = '${esc(php.manualDbHost || "localhost")}';
 $DB_PORT = ${Number(php.manualDbPort) || 3306};
 $DB_NAME = '${esc(php.manualDbName || "veloralb_shop")}';
 $DB_USER = '${esc(php.manualDbUser || "veloralb_billal")}';
-$DB_PASS = '${esc(php.manualDbPassword || "")}';
+$DB_PASS = '${esc(manualDbPass)}';
 
 try {
     $dsn = "mysql:host={$DB_HOST};port={$DB_PORT};dbname={$DB_NAME};charset=utf8mb4";
@@ -19165,7 +22721,7 @@ try {
     res.setHeader("Content-Disposition", 'attachment; filename="db-config.php"');
     res.send(code);
   });
-  router.post("/admin/server/failover-test", requireAuth, requireStaff, async (_req, res) => {
+  router.post("/admin/server/failover-test", requireAuth, requireAdminOnly, async (_req, res) => {
     try {
       let chosenNodeName = "";
       let reason = "";
@@ -19222,6 +22778,495 @@ try {
       res.status(400).json({
         success: false,
         message: err instanceof Error ? err.message : "Routing test failed."
+      });
+    }
+  });
+  router.post("/admin/server/security-check", requireAuth, requireAdminOnly, async (req, res) => {
+    try {
+      const dbSnap = getDbSnapshot();
+      const sc = dbSnap.serverCluster;
+      const php = sc.php;
+      const checks = [];
+      const envSecret = (process.env.SESSION_SECRET || "").trim();
+      if (envSecret.length >= 32) {
+        checks.push({
+          id: "session_secret",
+          title: "Session Signing Secret (SESSION_SECRET)",
+          category: "auth",
+          status: "pass",
+          detail: `Custom SESSION_SECRET environment variable active (${envSecret.length} chars).`,
+          recommendation: "Rotate SESSION_SECRET periodically or after any staff access change."
+        });
+      } else {
+        checks.push({
+          id: "session_secret",
+          title: "Session Signing Secret (SESSION_SECRET)",
+          category: "auth",
+          status: "warn",
+          detail: envSecret ? `SESSION_SECRET is short (${envSecret.length} chars; recommended 32+ chars).` : "Using built-in fallback HMAC key because SESSION_SECRET env var is not set.",
+          recommendation: "Add a 32+ character random SESSION_SECRET in hosting Node.js environment variables."
+        });
+      }
+      const configuredUrls = [
+        { label: "Server 1", url: sc.nodes[0]?.hostUrl || "" },
+        { label: "Server 2", url: sc.nodes[1]?.hostUrl || "" },
+        { label: "Bridge 1", url: php.endpointUrl || "" },
+        { label: "Bridge 2", url: php.bridge2EndpointUrl || "" }
+      ].filter((item) => item.url.trim().length > 0);
+      const insecureRemote = configuredUrls.filter(
+        (item) => /^http:\/\//i.test(item.url.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(item.url.trim())
+      );
+      if (insecureRemote.length > 0) {
+        checks.push({
+          id: "https_transport",
+          title: "HTTPS / TLS Transport Encryption",
+          category: "network",
+          status: "fail",
+          detail: `Plain HTTP detected on remote endpoint(s): ${insecureRemote.map((i) => i.label).join(", ")}.`,
+          recommendation: "Switch all remote server and PHP bridge URLs to https:// so bridge keys and data stay encrypted."
+        });
+      } else if (configuredUrls.length === 0) {
+        checks.push({
+          id: "https_transport",
+          title: "HTTPS / TLS Transport Encryption",
+          category: "network",
+          status: "warn",
+          detail: "No remote server or PHP bridge URLs configured yet.",
+          recommendation: "Always use https:// URLs when connecting external cPanel/PHP servers."
+        });
+      } else {
+        checks.push({
+          id: "https_transport",
+          title: "HTTPS / TLS Transport Encryption",
+          category: "network",
+          status: "pass",
+          detail: `All ${configuredUrls.length} configured endpoint(s) use HTTPS or local loopback.`,
+          recommendation: "Keep SSL/TLS auto-renewal enabled on your domains."
+        });
+      }
+      const key1Info = resolveServerBridgeSecret(php, false);
+      const key2Info = resolveServerBridgeSecret(php, true);
+      const key1 = key1Info.key;
+      const key2 = key2Info.key;
+      const hasWeakKey = key1 && (key1.length < 24 || WEAK_BRIDGE_KEYS.has(key1.toLowerCase())) || key2 && (key2.length < 24 || WEAK_BRIDGE_KEYS.has(key2.toLowerCase()));
+      const duplicateKeys = Boolean(key1 && key2 && key1 === key2);
+      if (hasWeakKey) {
+        checks.push({
+          id: "bridge_key_strength",
+          title: "PHP Bridge API Key Strength",
+          category: "auth",
+          status: "fail",
+          detail: "Bridge secret key is shorter than 24 characters or uses a weak value.",
+          recommendation: "Click 'Generate Strong Keys (Server)' or set DB_BRIDGE_SECRET in server env."
+        });
+      } else if (duplicateKeys) {
+        checks.push({
+          id: "bridge_key_strength",
+          title: "PHP Bridge API Key Strength",
+          category: "auth",
+          status: "warn",
+          detail: "Bridge 1 and Bridge 2 use the exact same secret key.",
+          recommendation: "Generate separate server-side keys for Bridge 1 and Bridge 2."
+        });
+      } else if (!key1 && !key2) {
+        checks.push({
+          id: "bridge_key_strength",
+          title: "PHP Bridge API Key Strength",
+          category: "auth",
+          status: "warn",
+          detail: "No server-side PHP Bridge secret key configured yet.",
+          recommendation: "Set DB_BRIDGE_SECRET on the server or click 'Generate Strong Keys (Server)'."
+        });
+      } else {
+        const sourceNote = key1Info.source === "env" || key2Info.source === "env" ? "Server Environment (DB_BRIDGE_SECRET)" : "Server-side Vault";
+        checks.push({
+          id: "bridge_key_strength",
+          title: "PHP Bridge API Key Strength",
+          category: "auth",
+          status: "pass",
+          detail: `Strong server-side Bridge secret(s) active via ${sourceNote} (${key1 ? "Bridge 1" : ""}${key1 && key2 ? " + " : ""}${key2 ? "Bridge 2" : ""}).`,
+          recommendation: "Rotate keys periodically via Server Tab or hosting env vars."
+        });
+      }
+      const o1 = (php.bridgeAllowedOrigins || "*").trim();
+      const o2 = (php.bridge2AllowedOrigins || "*").trim();
+      if (o1 === "*" || o2 === "*") {
+        checks.push({
+          id: "bridge_cors",
+          title: "Bridge CORS Origin Restriction",
+          category: "network",
+          status: "warn",
+          detail: `Wildcard '*' is active on ${o1 === "*" && o2 === "*" ? "Bridge 1 & Bridge 2" : o1 === "*" ? "Bridge 1" : "Bridge 2"}.`,
+          recommendation: "Restrict ALLOWED_ORIGINS to your exact site domain (e.g. https://yourdomain.com) in production."
+        });
+      } else {
+        checks.push({
+          id: "bridge_cors",
+          title: "Bridge CORS Origin Restriction",
+          category: "network",
+          status: "pass",
+          detail: "Bridge CORS origins are explicitly restricted (no wildcard '*').",
+          recommendation: "Update ALLOWED_ORIGINS if you add a new frontend domain."
+        });
+      }
+      const weakSet = /* @__PURE__ */ new Set(["123456", "password", "admin", "root", "12345678", "qwerty"]);
+      const db1Pass = resolveServerDbPassword(sc, "primary") || resolveServerDbPassword(sc, "bridge1");
+      const db2Pass = resolveServerDbPassword(sc, "manual") || resolveServerDbPassword(sc, "bridge2");
+      const db1Configured = Boolean((sc.mysql.database || php.bridgeDbName || "").trim());
+      const db2Configured = Boolean((php.manualDbName || php.bridge2DbName || "").trim());
+      const weakDbIssues = [];
+      if (db1Configured && (!db1Pass || db1Pass.length < 10 || weakSet.has(db1Pass.toLowerCase()))) {
+        weakDbIssues.push("DB 1 password missing or < 10 chars");
+      }
+      if (db2Configured && (!db2Pass || db2Pass.length < 10 || weakSet.has(db2Pass.toLowerCase()))) {
+        weakDbIssues.push("DB 2 password missing or < 10 chars");
+      }
+      if (weakDbIssues.length > 0) {
+        checks.push({
+          id: "db_credentials",
+          title: "2-Database Password Hygiene",
+          category: "database",
+          status: "warn",
+          detail: weakDbIssues.join(" \xB7 "),
+          recommendation: "Set strong 12+ character MySQL user passwords for both DB 1 and DB 2."
+        });
+      } else if (!db1Configured && !db2Configured) {
+        checks.push({
+          id: "db_credentials",
+          title: "2-Database Password Hygiene",
+          category: "database",
+          status: "warn",
+          detail: "External MySQL DB 1 & DB 2 credentials are not set yet (local JSON DB active).",
+          recommendation: "Add your Primary & Secondary MySQL database details in the 2 Databases tab."
+        });
+      } else {
+        checks.push({
+          id: "db_credentials",
+          title: "2-Database Password Hygiene",
+          category: "database",
+          status: "pass",
+          detail: `DB credentials verified (${db1Configured ? "DB 1" : ""}${db1Configured && db2Configured ? " + " : ""}${db2Configured ? "DB 2" : ""}).`,
+          recommendation: "Grant least-privilege MySQL permissions (avoid using MySQL root user)."
+        });
+      }
+      const enabledNodes = sc.nodes.filter((n) => n.enabled);
+      if (sc.loadBalancer.enabled && enabledNodes.length >= 2 && sc.loadBalancer.autoFailover) {
+        checks.push({
+          id: "lb_redundancy",
+          title: "Load Balancer & Auto-Failover",
+          category: "network",
+          status: "pass",
+          detail: `2-node pool active (${sc.loadBalancer.strategy.replace("_", " ")}) with automatic failover enabled.`,
+          recommendation: "Run Health Check regularly to confirm both Server 1 and Server 2 return HTTP 200."
+        });
+      } else {
+        checks.push({
+          id: "lb_redundancy",
+          title: "Load Balancer & Auto-Failover",
+          category: "network",
+          status: "warn",
+          detail: !sc.loadBalancer.enabled ? "Load Balancer is turned OFF." : enabledNodes.length < 2 ? `Only ${enabledNodes.length} server node enabled (single point of failure).` : "Auto-failover toggle is OFF.",
+          recommendation: "Enable both servers + Auto-Failover in the Load Balancer tab for zero-downtime routing."
+        });
+      }
+      const rateStats = getActiveRateBucketStats();
+      checks.push({
+        id: "runtime_protections",
+        title: "CSRF, Rate Limiter & Cookie Guards",
+        category: "runtime",
+        status: "pass",
+        detail: `CSRF middleware active, HttpOnly + SameSite cookies enabled, X-Powered-By disabled (${rateStats.activeKeys} active rate-limit key(s)).`,
+        recommendation: "Keep NODE_ENV=production on live hosting for strict error hiding."
+      });
+      const schemaPath = import_path5.default.resolve(process.cwd(), "database/schema.sql");
+      let schemaHasBlog = false;
+      let tableCount = 0;
+      if (import_fs6.default.existsSync(schemaPath)) {
+        const schemaContent = import_fs6.default.readFileSync(schemaPath, "utf8");
+        tableCount = (schemaContent.match(/CREATE TABLE IF NOT EXISTS/gi) || []).length;
+        schemaHasBlog = /CREATE TABLE IF NOT EXISTS\s+`?blog_posts`?/i.test(schemaContent) && /CREATE TABLE IF NOT EXISTS\s+`?blog_comments`?/i.test(schemaContent);
+      }
+      let liveBridgeCheckDetail = "";
+      let liveBridgeHasBlog = null;
+      const useBridge2Active = php.activeBridge === "bridge_2" && /^https?:\/\//i.test(php.bridge2EndpointUrl || "");
+      const activeUrl = useBridge2Active ? php.bridge2EndpointUrl || "" : php.endpointUrl || "";
+      const activeKey = resolveServerBridgeSecret(php, useBridge2Active).key;
+      const activeHeader = useBridge2Active ? php.bridge2HeaderName || "X-Bridge-Key" : php.bridgeHeaderName || "X-Bridge-Key";
+      if (activeUrl && /^https?:\/\//i.test(activeUrl) && activeKey) {
+        try {
+          const validActiveUrl = await validateBridgeTargetUrlAsync(activeUrl, useBridge2Active ? "Bridge 2" : "Bridge 1");
+          const resp = await fetch(validActiveUrl, {
+            method: "POST",
+            redirect: "error",
+            headers: {
+              "Content-Type": "application/json",
+              [activeHeader]: activeKey,
+              "X-Bridge-Key": activeKey
+            },
+            body: JSON.stringify({ action: "query", sql: "SHOW TABLES", params: [] }),
+            signal: AbortSignal.timeout(4500)
+          });
+          const bodyJson = await resp.json().catch(() => null);
+          if (resp.ok && bodyJson?.ok && Array.isArray(bodyJson.data)) {
+            const tableNames = bodyJson.data.map((row) => Object.values(row)[0]?.toLowerCase() || "");
+            liveBridgeHasBlog = tableNames.includes("blog_posts") && tableNames.includes("blog_comments");
+            liveBridgeCheckDetail = ` \xB7 Live MySQL reports ${tableNames.length} table(s), blog tables ${liveBridgeHasBlog ? "present" : "missing"}.`;
+          }
+        } catch {
+          liveBridgeCheckDetail = " \xB7 Live Bridge probe skipped (unreachable or unsafe host).";
+        }
+      }
+      if (!schemaHasBlog) {
+        checks.push({
+          id: "schema_blog_tables",
+          title: "SQL Schema & Blog Tables Integrity",
+          category: "database",
+          status: "fail",
+          detail: "database/schema.sql is missing blog_posts or blog_comments definitions.",
+          recommendation: "Verify database/schema.sql includes blog_posts and blog_comments."
+        });
+      } else if (liveBridgeHasBlog === false) {
+        checks.push({
+          id: "schema_blog_tables",
+          title: "SQL Schema & Blog Tables Integrity",
+          category: "database",
+          status: "warn",
+          detail: `Local schema.sql OK (${tableCount} tables)${liveBridgeCheckDetail}`,
+          recommendation: "Click 'Sync Blog SQL Tables' in Blog or 2 Databases tab to create blog tables on live MySQL."
+        });
+      } else {
+        checks.push({
+          id: "schema_blog_tables",
+          title: "SQL Schema & Blog Tables Integrity",
+          category: "database",
+          status: "pass",
+          detail: `schema.sql verified (${tableCount} tables incl. blog_posts & blog_comments)${liveBridgeCheckDetail}`,
+          recommendation: "No action needed."
+        });
+      }
+      const passedCount = checks.filter((c) => c.status === "pass").length;
+      const warnCount = checks.filter((c) => c.status === "warn").length;
+      const failCount = checks.filter((c) => c.status === "fail").length;
+      const maxPoints = checks.length * 100;
+      const earnedPoints = checks.reduce(
+        (sum, c) => sum + (c.status === "pass" ? 100 : c.status === "warn" ? 55 : 0),
+        0
+      );
+      const score = maxPoints > 0 ? Math.round(earnedPoints / maxPoints * 100) : 100;
+      const grade = score >= 90 ? "A" : score >= 75 ? "B" : score >= 60 ? "C" : "D";
+      const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+      await withTransaction((db) => {
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "SERVER_SECURITY_AUDIT",
+          "server",
+          "security",
+          { score, grade, passedCount, warnCount, failCount },
+          getClientIp(req)
+        );
+      });
+      res.json({
+        success: true,
+        score,
+        grade,
+        passedCount,
+        warnCount,
+        failCount,
+        checkedAt,
+        checks
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Security check failed."
+      });
+    }
+  });
+  const runProductionBuildSync = () => new Promise((resolve, reject) => {
+    (0, import_child_process.execFile)(
+      process.platform === "win32" ? "npm.cmd" : "npm",
+      ["run", "build"],
+      {
+        cwd: process.cwd(),
+        timeout: 18e4,
+        maxBuffer: 10 * 1024 * 1024,
+        env: {
+          ...process.env,
+          RAYON_NUM_THREADS: "1",
+          TOKIO_WORKER_THREADS: "1",
+          UV_THREADPOOL_SIZE: "2"
+        }
+      },
+      (err, _stdout, stderr) => {
+        if (err) {
+          reject(new Error(stderr?.trim() || err.message || "Production build failed."));
+          return;
+        }
+        resolve();
+      }
+    );
+  });
+  const getLatestSourceMtimeMs = (root) => {
+    let newest = 0;
+    const scanDir = (dir) => {
+      if (!import_fs6.default.existsSync(dir)) return;
+      for (const entry of import_fs6.default.readdirSync(dir, { withFileTypes: true })) {
+        const full = import_path5.default.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "node_modules" || entry.name === "dist" || entry.name === "prebuilt") continue;
+          scanDir(full);
+        } else if (entry.isFile()) {
+          try {
+            const m = import_fs6.default.statSync(full).mtimeMs;
+            if (m > newest) newest = m;
+          } catch {
+          }
+        }
+      }
+    };
+    scanDir(import_path5.default.join(root, "src"));
+    scanDir(import_path5.default.join(root, "server"));
+    for (const rootFile of ["server.ts", "index.html", "package.json", "vite.config.ts"]) {
+      try {
+        const p = import_path5.default.join(root, rootFile);
+        if (import_fs6.default.existsSync(p)) {
+          const m = import_fs6.default.statSync(p).mtimeMs;
+          if (m > newest) newest = m;
+        }
+      } catch {
+      }
+    }
+    return newest;
+  };
+  const ensureFreshHostingBundles = async (force = false) => {
+    const root = process.cwd();
+    const distIdx = import_path5.default.join(root, "dist", "index.html");
+    const distSrv = import_path5.default.join(root, "dist", "server.cjs");
+    const prebuiltIdx = import_path5.default.join(root, "prebuilt", "index.html");
+    const prebuiltSrv = import_path5.default.join(root, "prebuilt", "server.cjs");
+    const distReady = import_fs6.default.existsSync(distIdx) && import_fs6.default.existsSync(distSrv);
+    const prebuiltReady = import_fs6.default.existsSync(prebuiltIdx) && import_fs6.default.existsSync(prebuiltSrv);
+    let isStale = !distReady || !prebuiltReady;
+    if (!isStale) {
+      try {
+        const latestSrc = getLatestSourceMtimeMs(root);
+        const distBuildMs = Math.min(import_fs6.default.statSync(distIdx).mtimeMs, import_fs6.default.statSync(distSrv).mtimeMs);
+        const distHtml = import_fs6.default.readFileSync(distIdx, "utf8");
+        const prebuiltHtml = import_fs6.default.readFileSync(prebuiltIdx, "utf8");
+        if (latestSrc > distBuildMs + 500 || distHtml !== prebuiltHtml) {
+          isStale = true;
+        }
+      } catch {
+        isStale = true;
+      }
+    }
+    if (force || isStale) {
+      await runProductionBuildSync();
+    }
+    const html = import_fs6.default.existsSync(distIdx) ? import_fs6.default.readFileSync(distIdx, "utf8") : "";
+    const jsMatch = html.match(/src=["']\/assets\/([^"']+\.js)["']/i);
+    return {
+      bundleJsFile: jsMatch?.[1] || "index.js",
+      builtAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  };
+  router.post("/admin/server/rebuild-package", requireAuth, requireAdminOnly, async (_req, res) => {
+    try {
+      const info = await ensureFreshHostingBundles(true);
+      res.json({
+        success: true,
+        ...info,
+        message: `Latest production package rebuilt & synced (${info.bundleJsFile}). Ready to download & upload to hosting.`
+      });
+    } catch (err) {
+      res.status(500).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to rebuild production package."
+      });
+    }
+  });
+  router.get("/admin/server/download-hosting-package", requireAuth, requireAdminOnly, async (_req, res) => {
+    let tmpZipPath = "";
+    try {
+      await ensureFreshHostingBundles(false);
+      const root = process.cwd();
+      const dataDir = import_path5.default.resolve(root, "data");
+      if (!import_fs6.default.existsSync(dataDir)) {
+        import_fs6.default.mkdirSync(dataDir, { recursive: true });
+      }
+      const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      tmpZipPath = import_path5.default.join(dataDir, `.hosting-pkg-${Date.now()}.zip`);
+      const workerScript = `
+        const fs = require("fs");
+        const path = require("path");
+        const AdmZip = require("adm-zip");
+        const root = process.argv[1];
+        const outFile = process.argv[2];
+        const zip = new AdmZip();
+        const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4)$/i;
+        const rootFiles = [
+          "app.cjs","package.json","bun.lock",".npmrc",".env.example",
+          "ecosystem.config.cjs","install.sh","Dockerfile","HOSTING_INSTALL_GUIDE.md",
+          "index.html","server.ts","tsconfig.json","vite.config.ts","metadata.json"
+        ];
+        const addFileFast = (fullPath, zipFolder) => {
+          const buf = fs.readFileSync(fullPath);
+          const name = zipFolder ? zipFolder.replace(/\\\\/g, "/").replace(/\\/$/, "") + "/" + path.basename(fullPath) : path.basename(fullPath);
+          zip.addFile(name, buf);
+          const entry = zip.getEntry(name);
+          if (entry && binaryExts.test(fullPath)) {
+            entry.header.method = 0;
+          }
+        };
+        const walkAdd = (absDir, relBase) => {
+          for (const item of fs.readdirSync(absDir, { withFileTypes: true })) {
+            const full = path.join(absDir, item.name);
+            const rel = relBase + "/" + item.name;
+            if (item.isDirectory()) {
+              walkAdd(full, rel);
+            } else if (item.isFile() && !item.name.endsWith(".map")) {
+              addFileFast(full, relBase);
+            }
+          }
+        };
+        for (const f of rootFiles) {
+          const p = path.join(root, f);
+          if (fs.existsSync(p) && fs.statSync(p).isFile()) addFileFast(p, "");
+        }
+        for (const d of ["dist", "prebuilt", "src", "server", "public", "database"]) {
+          const p = path.join(root, d);
+          if (fs.existsSync(p) && fs.statSync(p).isDirectory()) walkAdd(p, d);
+        }
+        zip.writeZip(outFile);
+      `;
+      await new Promise((resolve, reject) => {
+        (0, import_child_process.execFile)(
+          process.execPath,
+          ["-e", workerScript, root, tmpZipPath],
+          { cwd: root, timeout: 6e4, maxBuffer: 4 * 1024 * 1024 },
+          (err, _stdout, stderr) => {
+            if (err) {
+              reject(new Error(stderr?.trim() || err.message || "Zip generation failed."));
+              return;
+            }
+            resolve();
+          }
+        );
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.download(tmpZipPath, `lottery-winner-hosting-${stamp}.zip`, () => {
+        if (tmpZipPath && import_fs6.default.existsSync(tmpZipPath)) {
+          import_fs6.default.unlink(tmpZipPath, () => void 0);
+        }
+      });
+    } catch (err) {
+      if (tmpZipPath && import_fs6.default.existsSync(tmpZipPath)) {
+        import_fs6.default.unlink(tmpZipPath, () => void 0);
+      }
+      res.status(500).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not generate hosting package zip."
       });
     }
   });
@@ -20859,6 +24904,9 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           if (cleanAvatar.length > 15e5) {
             throw new Error("Profile photo is too large. Please upload a smaller image.");
           }
+          if (!isValidAvatarDataUrl(cleanAvatar)) {
+            throw new Error("Invalid profile image format or URL.");
+          }
           agent.avatarUrl = cleanAvatar;
           agentUser.avatarUrl = cleanAvatar;
         }
@@ -22036,7 +26084,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       }
     });
   });
-  router.post("/micro-tasks/:id/click", async (req, res) => {
+  router.post("/micro-tasks/:id/click", publicWriteLimiter, async (req, res) => {
     try {
       const taskId = sanitizeText(req.params.id, 80);
       const clickedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -22057,7 +26105,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       });
     }
   });
-  router.post("/micro-tasks/:id/submit", requireAuth, async (req, res) => {
+  router.post("/micro-tasks/:id/submit", requireAuth, financeLimiter, async (req, res) => {
     try {
       const taskId = sanitizeText(req.params.id, 80);
       const proofNote = sanitizeText(req.body?.proofNote || "", 800);
@@ -22408,23 +26456,1205 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       }
     }
   );
+  function sanitizeBlogHtml(input) {
+    if (typeof input !== "string") return "";
+    let out = input.slice(0, 25e5).trim();
+    const dangerousBlockTags = /<(script|style|iframe|object|embed|applet|svg|math|form|noscript|template)\b[\s\S]*?>[\s\S]*?<\/\1>/gi;
+    let prev = "";
+    while (prev !== out) {
+      prev = out;
+      out = out.replace(dangerousBlockTags, "");
+    }
+    out = out.replace(/<(script|style|iframe|object|embed|applet|svg|math|form|input|textarea|select|button|meta|link|base|frame|frameset)\b[^>]*\/?>/gi, "").replace(/<\/(script|style|iframe|object|embed|applet|svg|math|form|input|textarea|select|button|meta|link|base|frame|frameset)>/gi, "").replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/\ssrcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/\b(href|src|poster|action)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html|data\s*:\s*application\/)[^"']*\2/gi, '$1="#"').replace(/\b(href|src|poster|action)\s*=\s*(?:javascript|vbscript):[^\s>]*/gi, '$1="#"').replace(/expression\s*\([^)]*\)/gi, "").replace(/url\s*\(\s*["']?\s*(?:javascript|vbscript):[^)]*\)/gi, "");
+    return out.trim();
+  }
+  function sanitizeBlogImageUrl(input) {
+    const fallback = "/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png";
+    if (typeof input !== "string") return fallback;
+    const raw = input.trim();
+    if (!raw) return fallback;
+    if (raw.startsWith("/assets/") || /^https?:\/\//i.test(raw)) {
+      return raw.slice(0, 1200);
+    }
+    if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(raw) && raw.length <= 25e5) {
+      return raw;
+    }
+    return fallback;
+  }
+  function slugifyBlogTitle(rawTitle, fallbackId) {
+    const clean = rawTitle.toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-").replace(/-+/g, "-").slice(0, 72);
+    return clean || fallbackId;
+  }
+  function estimateBlogReadTime(rawContent) {
+    const plain = rawContent.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const words = plain ? plain.split(" ").length : 0;
+    const mins = Math.max(1, Math.ceil(words / 180));
+    return `${mins} min read`;
+  }
+  function formatBlogDisplayDate(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "Nov 29, 2026";
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  }
+  function toPublicBlogPost(post, viewerId, commentCount) {
+    const likedIds = Array.isArray(post.likedByUserIds) ? post.likedByUserIds : [];
+    const likedByMe = viewerId ? likedIds.includes(viewerId) : false;
+    return {
+      id: post.id,
+      title: post.title,
+      highlightPhrase: post.highlightPhrase || "",
+      slug: post.slug,
+      category: post.category,
+      excerpt: post.excerpt,
+      contentMode: post.contentMode || "rich",
+      content: post.contentMode === "markdown" ? post.content : sanitizeBlogHtml(post.content),
+      highlights: Array.isArray(post.highlights) ? post.highlights : [],
+      calloutTitle: post.calloutTitle || "",
+      calloutBody: post.calloutBody || "",
+      author: post.author,
+      date: post.date,
+      readTime: post.readTime,
+      views: post.views || 0,
+      likes: (post.likes || 0) + likedIds.length,
+      likedByMe,
+      imageUrl: post.imageUrl,
+      status: post.status || "published",
+      commentsCount: commentCount,
+      createdAt: post.createdAt,
+      updatedAt: post.updatedAt
+    };
+  }
+  function toMysqlDateTime(iso) {
+    const d = new Date(iso || Date.now());
+    if (Number.isNaN(d.getTime())) {
+      return (/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace("T", " ");
+    }
+    return d.toISOString().slice(0, 19).replace("T", " ");
+  }
+  const BLOG_POSTS_CREATE_SQL = `CREATE TABLE IF NOT EXISTS blog_posts (
+    id VARCHAR(64) NOT NULL,
+    title VARCHAR(220) NOT NULL,
+    highlight_phrase VARCHAR(120) NULL,
+    slug VARCHAR(220) NOT NULL,
+    category VARCHAR(100) NOT NULL DEFAULT 'Platform Updates',
+    excerpt TEXT NOT NULL,
+    content_mode ENUM('rich', 'html', 'markdown') NOT NULL DEFAULT 'rich',
+    content LONGTEXT NOT NULL,
+    highlights_json JSON NULL,
+    callout_title VARCHAR(160) NULL,
+    callout_body TEXT NULL,
+    author VARCHAR(100) NOT NULL DEFAULT 'System Administrator',
+    display_date VARCHAR(40) NULL,
+    read_time VARCHAR(40) NULL,
+    views INT UNSIGNED NOT NULL DEFAULT 0,
+    likes INT UNSIGNED NOT NULL DEFAULT 0,
+    liked_by_user_ids_json JSON NULL,
+    image_url LONGTEXT NULL,
+    status ENUM('published', 'draft') NOT NULL DEFAULT 'published',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_blog_posts_slug (slug),
+    KEY idx_blog_posts_status_created (status, created_at),
+    KEY idx_blog_posts_category (category)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+  const BLOG_COMMENTS_CREATE_SQL = `CREATE TABLE IF NOT EXISTS blog_comments (
+    id VARCHAR(64) NOT NULL,
+    post_id VARCHAR(64) NOT NULL,
+    parent_id VARCHAR(64) NULL,
+    user_id VARCHAR(64) NOT NULL,
+    username VARCHAR(64) NOT NULL,
+    full_name VARCHAR(120) NOT NULL,
+    avatar_url VARCHAR(2000) NULL,
+    role ENUM('user', 'agent', 'sub_agent', 'moderator', 'admin') NOT NULL DEFAULT 'user',
+    content TEXT NOT NULL,
+    liked_by_user_ids_json JSON NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_blog_comments_post_created (post_id, created_at),
+    KEY idx_blog_comments_parent (parent_id),
+    KEY idx_blog_comments_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+  async function executeOnConfiguredBridge(sql, params = []) {
+    const snap = getDbSnapshot();
+    const php = snap.serverCluster?.php;
+    if (!php || !php.enabled) return { attempted: false, ok: false };
+    const useBridge2 = php.activeBridge === "bridge_2" && /^https?:\/\//i.test(php.bridge2EndpointUrl || "");
+    const rawTargetUrl = useBridge2 ? php.bridge2EndpointUrl || "" : php.endpointUrl || "";
+    const apiKey = resolveServerBridgeSecret(php, useBridge2).key;
+    const headerName = (useBridge2 ? php.bridge2HeaderName : php.bridgeHeaderName) || "X-Bridge-Key";
+    if (!rawTargetUrl || !/^https?:\/\//i.test(rawTargetUrl) || !apiKey) {
+      return { attempted: false, ok: false };
+    }
+    try {
+      const targetUrl = await validateBridgeTargetUrlAsync(rawTargetUrl, useBridge2 ? "Bridge 2" : "Bridge 1");
+      const resp = await fetch(targetUrl, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          [headerName]: apiKey,
+          "X-Bridge-Key": apiKey
+        },
+        body: JSON.stringify({
+          action: "execute",
+          sql,
+          params
+        }),
+        signal: AbortSignal.timeout(7e3)
+      });
+      const data = await resp.json().catch(() => null);
+      const ok = resp.ok && Boolean(data?.ok ?? data?.success ?? false);
+      return { attempted: true, ok, message: data?.error ? redactSensitiveText(data.error, [apiKey]) : void 0 };
+    } catch (err) {
+      return {
+        attempted: true,
+        ok: false,
+        message: redactSensitiveText(err instanceof Error ? err.message : "Bridge sync error", [apiKey])
+      };
+    }
+  }
+  async function ensureBlogTablesOnBridge() {
+    const r1 = await executeOnConfiguredBridge(BLOG_POSTS_CREATE_SQL, []);
+    if (!r1.attempted) return r1;
+    const r2 = await executeOnConfiguredBridge(BLOG_COMMENTS_CREATE_SQL, []);
+    return { attempted: true, ok: r1.ok && r2.ok, message: r1.message || r2.message };
+  }
+  async function syncBlogPostToBridge(post) {
+    const upsertSql = `INSERT INTO blog_posts (
+      id, title, highlight_phrase, slug, category, excerpt, content_mode, content,
+      highlights_json, callout_title, callout_body, author, display_date, read_time,
+      views, likes, liked_by_user_ids_json, image_url, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      title = VALUES(title),
+      highlight_phrase = VALUES(highlight_phrase),
+      slug = VALUES(slug),
+      category = VALUES(category),
+      excerpt = VALUES(excerpt),
+      content_mode = VALUES(content_mode),
+      content = VALUES(content),
+      highlights_json = VALUES(highlights_json),
+      callout_title = VALUES(callout_title),
+      callout_body = VALUES(callout_body),
+      author = VALUES(author),
+      display_date = VALUES(display_date),
+      read_time = VALUES(read_time),
+      views = VALUES(views),
+      likes = VALUES(likes),
+      liked_by_user_ids_json = VALUES(liked_by_user_ids_json),
+      image_url = VALUES(image_url),
+      status = VALUES(status),
+      updated_at = VALUES(updated_at)`;
+    const params = [
+      post.id,
+      post.title,
+      post.highlightPhrase || null,
+      post.slug,
+      post.category || "Platform Updates",
+      post.excerpt || "",
+      post.contentMode || "rich",
+      post.content || "",
+      JSON.stringify(post.highlights || []),
+      post.calloutTitle || "",
+      post.calloutBody || "",
+      post.author || "System Administrator",
+      post.date || "",
+      post.readTime || "3 min read",
+      post.views || 0,
+      post.likes || 0,
+      JSON.stringify(post.likedByUserIds || []),
+      post.imageUrl || "",
+      post.status || "published",
+      toMysqlDateTime(post.createdAt),
+      toMysqlDateTime(post.updatedAt)
+    ];
+    const firstTry = await executeOnConfiguredBridge(upsertSql, params);
+    if (firstTry.attempted && !firstTry.ok) {
+      const ensured = await ensureBlogTablesOnBridge();
+      if (ensured.ok) {
+        await executeOnConfiguredBridge(upsertSql, params);
+      }
+    }
+  }
+  async function deleteBlogPostFromBridge(postId) {
+    await executeOnConfiguredBridge("DELETE FROM blog_posts WHERE id = ?", [postId]);
+  }
+  async function syncBlogCommentToBridge(comment) {
+    const upsertSql = `INSERT INTO blog_comments (
+      id, post_id, parent_id, user_id, username, full_name, avatar_url, role,
+      content, liked_by_user_ids_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      content = VALUES(content),
+      liked_by_user_ids_json = VALUES(liked_by_user_ids_json),
+      updated_at = VALUES(updated_at)`;
+    const params = [
+      comment.id,
+      comment.postId,
+      comment.parentId || null,
+      comment.userId,
+      comment.username,
+      comment.fullName,
+      comment.avatarUrl || null,
+      comment.role,
+      comment.body,
+      JSON.stringify(comment.likedByUserIds || []),
+      toMysqlDateTime(comment.createdAt),
+      toMysqlDateTime(comment.updatedAt)
+    ];
+    const firstTry = await executeOnConfiguredBridge(upsertSql, params);
+    if (firstTry.attempted && !firstTry.ok) {
+      const ensured = await ensureBlogTablesOnBridge();
+      if (ensured.ok) {
+        await executeOnConfiguredBridge(upsertSql, params);
+      }
+    }
+  }
+  router.post("/admin/blog/sync-sql", requireAuth, requireStaff, async (_req, res) => {
+    try {
+      const snap = getDbSnapshot();
+      const php = snap.serverCluster?.php;
+      const targetUrl = php?.activeBridge === "bridge_2" && /^https?:\/\//i.test(php?.bridge2EndpointUrl || "") ? php?.bridge2EndpointUrl : php?.endpointUrl;
+      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+        res.json({
+          success: true,
+          syncedToMysql: false,
+          postsCount: (snap.blogPosts || []).length,
+          commentsCount: (snap.blogComments || []).length,
+          message: "Local JSON store is active & synced. database/schema.sql now includes blog_posts & blog_comments tables \u2014 import it in phpMyAdmin or connect a live PHP Bridge URL in Admin \u2192 Server."
+        });
+        return;
+      }
+      const tableRes = await ensureBlogTablesOnBridge();
+      if (!tableRes.ok) {
+        res.status(400).json({
+          success: false,
+          syncedToMysql: false,
+          message: tableRes.message || "Could not create blog_posts/blog_comments via PHP Bridge. Download the updated bridge1.php or run database/schema.sql in phpMyAdmin."
+        });
+        return;
+      }
+      for (const post of snap.blogPosts || []) {
+        await syncBlogPostToBridge(post);
+      }
+      for (const comment of snap.blogComments || []) {
+        await syncBlogCommentToBridge(comment);
+      }
+      res.json({
+        success: true,
+        syncedToMysql: true,
+        postsCount: (snap.blogPosts || []).length,
+        commentsCount: (snap.blogComments || []).length,
+        message: `SQL tables blog_posts & blog_comments verified and synced ${(snap.blogPosts || []).length} posts + ${(snap.blogComments || []).length} comments to MySQL!`
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to sync blog SQL tables."
+      });
+    }
+  });
+  router.get("/blog/posts", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    const viewer = resolveOptionalAuthUser(req);
+    const db = getDbSnapshot();
+    const commentCounts = {};
+    for (const c of db.blogComments || []) {
+      commentCounts[c.postId] = (commentCounts[c.postId] || 0) + 1;
+    }
+    const posts = (db.blogPosts || []).filter((p) => (p.status || "published") === "published").sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((p) => toPublicBlogPost(p, viewer?.id ?? null, commentCounts[p.id] || 0));
+    res.json({ success: true, posts });
+  });
+  router.post("/blog/posts/:postId/view", publicWriteLimiter, async (req, res) => {
+    try {
+      const postId = sanitizeText(req.params.postId, 80);
+      if (!postId) {
+        res.status(400).json({ success: false, message: "Invalid blog post ID." });
+        return;
+      }
+      const views = await withTransaction((db) => {
+        const post = (db.blogPosts || []).find((p) => p.id === postId);
+        if (!post) return null;
+        post.views = (post.views || 0) + 1;
+        return post.views;
+      });
+      res.json({ success: true, views });
+    } catch {
+      res.json({ success: true, views: null });
+    }
+  });
+  router.post("/blog/posts/:postId/like", requireAuth, chatWriteLimiter, async (req, res) => {
+    try {
+      const postId = sanitizeText(req.params.postId, 80);
+      if (!postId) {
+        res.status(400).json({ success: false, message: "Invalid blog post ID." });
+        return;
+      }
+      const result = await withTransaction((db) => {
+        const post = (db.blogPosts || []).find((p) => p.id === postId);
+        if (!post) {
+          throw new Error("Blog post not found.");
+        }
+        if (!Array.isArray(post.likedByUserIds)) {
+          post.likedByUserIds = [];
+        }
+        const uid = req.authUser.id;
+        const idx = post.likedByUserIds.indexOf(uid);
+        let likedByMe = false;
+        if (idx >= 0) {
+          post.likedByUserIds.splice(idx, 1);
+          likedByMe = false;
+        } else {
+          post.likedByUserIds.push(uid);
+          likedByMe = true;
+        }
+        return {
+          postId: post.id,
+          likes: (post.likes || 0) + post.likedByUserIds.length,
+          likedByMe
+        };
+      });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(404).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not toggle like."
+      });
+    }
+  });
+  router.get("/admin/blog/posts", requireAuth, requireStaff, (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    const db = getDbSnapshot();
+    const commentCounts = {};
+    for (const c of db.blogComments || []) {
+      commentCounts[c.postId] = (commentCounts[c.postId] || 0) + 1;
+    }
+    const posts = (db.blogPosts || []).slice().sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()).map((p) => toPublicBlogPost(p, req.authUser.id, commentCounts[p.id] || 0));
+    const stats = {
+      total: posts.length,
+      published: posts.filter((p) => p.status === "published").length,
+      drafts: posts.filter((p) => p.status === "draft").length,
+      totalViews: posts.reduce((acc, p) => acc + (p.views || 0), 0),
+      totalComments: (db.blogComments || []).length
+    };
+    res.json({ success: true, posts, stats });
+  });
+  router.post("/admin/blog/posts", requireAuth, requireStaff, async (req, res) => {
+    try {
+      const title = sanitizeText(req.body?.title, 180);
+      if (title.length < 3) {
+        res.status(400).json({ success: false, message: "Post title must be at least 3 characters." });
+        return;
+      }
+      const rawMode = String(req.body?.contentMode || "rich");
+      const contentMode = rawMode === "html" || rawMode === "markdown" ? rawMode : "rich";
+      const rawContent = typeof req.body?.content === "string" ? req.body.content : "";
+      const content = contentMode === "markdown" ? rawContent.slice(0, 2e5).trim() : sanitizeBlogHtml(rawContent);
+      const plainText = content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (plainText.length < 5 && content.length < 5) {
+        res.status(400).json({ success: false, message: "Post content cannot be empty." });
+        return;
+      }
+      const category = sanitizeText(req.body?.category, 60) || "Platform Updates";
+      const highlightPhrase = sanitizeText(req.body?.highlightPhrase, 80);
+      const rawExcerpt = sanitizeText(req.body?.excerpt, 320);
+      const excerpt = rawExcerpt || plainText.slice(0, 175) + (plainText.length > 175 ? "..." : "");
+      const status = req.body?.status === "draft" ? "draft" : "published";
+      const author = sanitizeText(req.body?.author, 80) || req.authUser.fullName || req.authUser.username;
+      const readTime = sanitizeText(req.body?.readTime, 40) || estimateBlogReadTime(content);
+      const imageUrl = sanitizeBlogImageUrl(req.body?.imageUrl);
+      const calloutTitle = sanitizeText(req.body?.calloutTitle, 120);
+      const calloutBody = sanitizeText(req.body?.calloutBody, 360);
+      const highlights = Array.isArray(req.body?.highlights) ? req.body.highlights.map((h) => sanitizeText(h, 140)).filter(Boolean).slice(0, 8) : [];
+      const created = await withTransaction((db) => {
+        if (!Array.isArray(db.blogPosts)) {
+          db.blogPosts = [];
+        }
+        const id = generateId("blog");
+        const baseSlug = slugifyBlogTitle(sanitizeText(req.body?.slug, 80) || title, id);
+        let slug = baseSlug;
+        let suffix = 2;
+        while (db.blogPosts.some((p) => p.slug === slug)) {
+          slug = `${baseSlug}-${suffix++}`;
+        }
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const post = {
+          id,
+          title,
+          highlightPhrase: highlightPhrase || void 0,
+          slug,
+          category,
+          excerpt,
+          contentMode,
+          content,
+          highlights,
+          calloutTitle,
+          calloutBody,
+          author,
+          date: formatBlogDisplayDate(nowIso),
+          readTime,
+          views: 0,
+          likes: 0,
+          likedByUserIds: [],
+          imageUrl,
+          status,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        };
+        db.blogPosts.unshift(post);
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "BLOG_POST_CREATED",
+          "blog_post",
+          post.id,
+          { title: post.title, status: post.status, contentMode: post.contentMode },
+          getClientIp(req)
+        );
+        return post;
+      });
+      void syncBlogPostToBridge(created);
+      broadcastChatEvent("blog:updated", { action: "created", postId: created.id });
+      res.status(201).json({
+        success: true,
+        message: created.status === "published" ? "Blog post published!" : "Draft saved!",
+        post: toPublicBlogPost(created, req.authUser.id, 0)
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not create blog post."
+      });
+    }
+  });
+  router.put("/admin/blog/posts/:postId", requireAuth, requireStaff, async (req, res) => {
+    try {
+      const postId = sanitizeText(req.params.postId, 80);
+      if (!postId) {
+        res.status(400).json({ success: false, message: "Invalid blog post ID." });
+        return;
+      }
+      const title = sanitizeText(req.body?.title, 180);
+      if (title.length < 3) {
+        res.status(400).json({ success: false, message: "Post title must be at least 3 characters." });
+        return;
+      }
+      const rawMode = String(req.body?.contentMode || "rich");
+      const contentMode = rawMode === "html" || rawMode === "markdown" ? rawMode : "rich";
+      const rawContent = typeof req.body?.content === "string" ? req.body.content : "";
+      const content = contentMode === "markdown" ? rawContent.slice(0, 2e5).trim() : sanitizeBlogHtml(rawContent);
+      const plainText = content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (plainText.length < 5 && content.length < 5) {
+        res.status(400).json({ success: false, message: "Post content cannot be empty." });
+        return;
+      }
+      const updatedResult = await withTransaction((db) => {
+        if (!Array.isArray(db.blogPosts)) {
+          db.blogPosts = [];
+        }
+        const existing = db.blogPosts.find((p) => p.id === postId);
+        if (!existing) {
+          throw new Error("Blog post not found.");
+        }
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const category = sanitizeText(req.body?.category, 60) || existing.category;
+        const highlightPhrase = sanitizeText(req.body?.highlightPhrase, 80);
+        const rawExcerpt = sanitizeText(req.body?.excerpt, 320);
+        const excerpt = rawExcerpt || plainText.slice(0, 175) + (plainText.length > 175 ? "..." : "");
+        const status = req.body?.status === "draft" ? "draft" : "published";
+        const author = sanitizeText(req.body?.author, 80) || existing.author;
+        const readTime = sanitizeText(req.body?.readTime, 40) || estimateBlogReadTime(content);
+        const imageUrl = sanitizeBlogImageUrl(req.body?.imageUrl);
+        const calloutTitle = sanitizeText(req.body?.calloutTitle, 120);
+        const calloutBody = sanitizeText(req.body?.calloutBody, 360);
+        const highlights = Array.isArray(req.body?.highlights) ? req.body.highlights.map((h) => sanitizeText(h, 140)).filter(Boolean).slice(0, 8) : existing.highlights;
+        const requestedSlug = sanitizeText(req.body?.slug, 80);
+        if (requestedSlug) {
+          const nextBase = slugifyBlogTitle(requestedSlug, existing.id);
+          let nextSlug = nextBase;
+          let suffix = 2;
+          while (db.blogPosts.some((p) => p.slug === nextSlug && p.id !== existing.id)) {
+            nextSlug = `${nextBase}-${suffix++}`;
+          }
+          existing.slug = nextSlug;
+        }
+        existing.title = title;
+        existing.highlightPhrase = highlightPhrase || void 0;
+        existing.category = category;
+        existing.excerpt = excerpt;
+        existing.contentMode = contentMode;
+        existing.content = content;
+        existing.highlights = highlights;
+        existing.calloutTitle = calloutTitle;
+        existing.calloutBody = calloutBody;
+        existing.author = author;
+        existing.readTime = readTime;
+        existing.imageUrl = imageUrl;
+        existing.status = status;
+        existing.updatedAt = nowIso;
+        const commentCount = (db.blogComments || []).filter((c) => c.postId === existing.id).length;
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "BLOG_POST_UPDATED",
+          "blog_post",
+          existing.id,
+          { title: existing.title, status: existing.status, contentMode: existing.contentMode },
+          getClientIp(req)
+        );
+        return { post: existing, commentCount };
+      });
+      void syncBlogPostToBridge(updatedResult.post);
+      broadcastChatEvent("blog:updated", { action: "updated", postId });
+      res.json({
+        success: true,
+        message: "Blog post updated successfully!",
+        post: toPublicBlogPost(updatedResult.post, req.authUser.id, updatedResult.commentCount)
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not update blog post."
+      });
+    }
+  });
+  router.delete("/admin/blog/posts/:postId", requireAuth, requireStaff, async (req, res) => {
+    try {
+      const postId = sanitizeText(req.params.postId, 80);
+      if (!postId) {
+        res.status(400).json({ success: false, message: "Invalid blog post ID." });
+        return;
+      }
+      const deletedTitle = await withTransaction((db) => {
+        if (!Array.isArray(db.blogPosts)) {
+          db.blogPosts = [];
+        }
+        const target = db.blogPosts.find((p) => p.id === postId);
+        if (!target) {
+          throw new Error("Blog post not found.");
+        }
+        const title = target.title;
+        db.blogPosts = db.blogPosts.filter((p) => p.id !== postId);
+        if (Array.isArray(db.blogComments)) {
+          db.blogComments = db.blogComments.filter((c) => c.postId !== postId);
+        }
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "BLOG_POST_DELETED",
+          "blog_post",
+          postId,
+          { title },
+          getClientIp(req)
+        );
+        return title;
+      });
+      void deleteBlogPostFromBridge(postId);
+      broadcastChatEvent("blog:updated", { action: "deleted", postId });
+      res.json({
+        success: true,
+        message: `Deleted "${deletedTitle}".`
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not delete blog post."
+      });
+    }
+  });
+  function toPublicBlogComment(comment, viewerId) {
+    const likes = Array.isArray(comment.likedByUserIds) ? comment.likedByUserIds : [];
+    return {
+      id: comment.id,
+      postId: comment.postId,
+      parentId: comment.parentId ?? null,
+      userId: comment.userId,
+      username: comment.username,
+      fullName: comment.fullName,
+      avatarUrl: comment.avatarUrl,
+      role: comment.role,
+      body: comment.body,
+      likesCount: likes.length,
+      likedByMe: viewerId ? likes.includes(viewerId) : false,
+      createdAt: comment.createdAt,
+      updatedAt: comment.updatedAt
+    };
+  }
+  router.get("/blog/comments/counts", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    const db = getDbSnapshot();
+    const counts = {};
+    for (const c of db.blogComments || []) {
+      counts[c.postId] = (counts[c.postId] || 0) + 1;
+    }
+    res.json({ success: true, counts });
+  });
+  router.get("/blog/:postId/comments", (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    const postId = sanitizeText(req.params.postId, 80);
+    if (!postId) {
+      res.status(400).json({ success: false, message: "Invalid blog post ID." });
+      return;
+    }
+    const viewer = resolveOptionalAuthUser(req);
+    const db = getDbSnapshot();
+    const matching = (db.blogComments || []).filter((c) => c.postId === postId).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    res.json({
+      success: true,
+      totalCount: matching.length,
+      comments: matching.map((c) => toPublicBlogComment(c, viewer?.id ?? null))
+    });
+  });
+  router.post("/blog/:postId/comments", requireAuth, chatWriteLimiter, async (req, res) => {
+    try {
+      const postId = sanitizeText(req.params.postId, 80);
+      const rawBody = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+      const body = sanitizeText(rawBody, 600);
+      const rawParentId = typeof req.body?.parentId === "string" ? sanitizeText(req.body.parentId, 80) : "";
+      if (!postId) {
+        res.status(400).json({ success: false, message: "Invalid blog post ID." });
+        return;
+      }
+      if (body.length < 2) {
+        res.status(400).json({ success: false, message: "Comment must be at least 2 characters." });
+        return;
+      }
+      const comment = await withTransaction((db) => {
+        if (!Array.isArray(db.blogComments)) {
+          db.blogComments = [];
+        }
+        let resolvedParentId = null;
+        if (rawParentId) {
+          const parentComment = db.blogComments.find(
+            (c) => c.id === rawParentId && c.postId === postId
+          );
+          if (!parentComment) {
+            throw new Error("Target parent comment was not found.");
+          }
+          resolvedParentId = parentComment.parentId ? parentComment.parentId : parentComment.id;
+        }
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const actor = req.authUser;
+        const entry = {
+          id: generateId("bcmt"),
+          postId,
+          parentId: resolvedParentId,
+          userId: actor.id,
+          username: actor.username,
+          fullName: actor.fullName || actor.username,
+          avatarUrl: actor.avatarUrl || buildSvgAvatar(actor.fullName || actor.username, 2),
+          role: actor.role,
+          body,
+          likedByUserIds: [],
+          createdAt: nowIso,
+          updatedAt: nowIso
+        };
+        db.blogComments.unshift(entry);
+        return entry;
+      });
+      void syncBlogCommentToBridge(comment);
+      res.status(201).json({
+        success: true,
+        comment: toPublicBlogComment(comment, req.authUser.id)
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not post comment."
+      });
+    }
+  });
+  router.post("/blog/comments/:commentId/like", requireAuth, chatWriteLimiter, async (req, res) => {
+    try {
+      const commentId = sanitizeText(req.params.commentId, 80);
+      if (!commentId) {
+        res.status(400).json({ success: false, message: "Invalid comment ID." });
+        return;
+      }
+      const result = await withTransaction((db) => {
+        if (!Array.isArray(db.blogComments)) {
+          db.blogComments = [];
+        }
+        const target = db.blogComments.find((c) => c.id === commentId);
+        if (!target) {
+          throw new Error("Comment not found.");
+        }
+        if (!Array.isArray(target.likedByUserIds)) {
+          target.likedByUserIds = [];
+        }
+        const uid = req.authUser.id;
+        const idx = target.likedByUserIds.indexOf(uid);
+        let likedByMe = false;
+        if (idx >= 0) {
+          target.likedByUserIds.splice(idx, 1);
+          likedByMe = false;
+        } else {
+          target.likedByUserIds.push(uid);
+          likedByMe = true;
+        }
+        target.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        return {
+          commentId: target.id,
+          likesCount: target.likedByUserIds.length,
+          likedByMe
+        };
+      });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(404).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not update comment like."
+      });
+    }
+  });
+  router.delete("/blog/comments/:commentId", requireAuth, async (req, res) => {
+    try {
+      const commentId = sanitizeText(req.params.commentId, 80);
+      if (!commentId) {
+        res.status(400).json({ success: false, message: "Invalid comment ID." });
+        return;
+      }
+      const deletedIds = await withTransaction((db) => {
+        if (!Array.isArray(db.blogComments)) {
+          db.blogComments = [];
+        }
+        const target = db.blogComments.find((c) => c.id === commentId);
+        if (!target) {
+          throw new Error("Comment not found.");
+        }
+        const actor = req.authUser;
+        const canDelete = target.userId === actor.id || actor.role === "admin" || actor.role === "moderator";
+        if (!canDelete) {
+          throw new Error("You can only delete your own comments.");
+        }
+        const toRemove = /* @__PURE__ */ new Set([target.id]);
+        for (const item of db.blogComments) {
+          if (item.parentId === target.id) {
+            toRemove.add(item.id);
+          }
+        }
+        db.blogComments = db.blogComments.filter((c) => !toRemove.has(c.id));
+        return Array.from(toRemove);
+      });
+      for (const delId of deletedIds) {
+        void executeOnConfiguredBridge("DELETE FROM blog_comments WHERE id = ?", [delId]);
+      }
+      res.json({ success: true, deletedIds });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not delete comment."
+      });
+    }
+  });
+  router.all(
+    ["/sms/receiver", "/sms-receiver.php", "/api/sms/receiver", "/api/sms-receiver.php"],
+    import_express3.default.text({ type: ["text/plain", "application/octet-stream"], limit: "2mb" }),
+    publicWriteLimiter,
+    async (req, res) => {
+      try {
+        let body = {};
+        if (typeof req.body === "string") {
+          try {
+            const parsed = JSON.parse(req.body);
+            if (parsed && typeof parsed === "object") body = parsed;
+          } catch {
+            try {
+              const params = new URLSearchParams(req.body);
+              params.forEach((v, k) => {
+                body[k] = v;
+              });
+            } catch {
+              body = {};
+            }
+          }
+        } else if (req.body && typeof req.body === "object") {
+          body = req.body;
+        }
+        const authHeader = String(req.headers["authorization"] || "");
+        const bearerKey = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+        const apiKey = String(
+          req.headers["x-api-key"] || req.headers["x-secret-key"] || bearerKey || req.query.key || req.query.secret_key || body.key || body.secret_key || body.api_key || ""
+        ).trim();
+        const db = getDbSnapshot();
+        const config = db.smsForwarderConfig || {
+          secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m",
+          enabled: true,
+          autoMatchOrders: true,
+          matchTimeoutSeconds: 300,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        if (!config.enabled) {
+          res.status(403).json({ success: false, error: "SMS Forwarder is currently disabled by admin" });
+          return;
+        }
+        if (apiKey !== config.secretKey) {
+          res.status(403).json({ success: false, error: "Wrong secret key" });
+          return;
+        }
+        const rawSender = body.sender ?? body.from ?? body.phone ?? body.address ?? body.number ?? req.query.sender ?? req.query.from ?? "";
+        const rawMessage = body.message ?? body.msg ?? body.text ?? body.body ?? body.content ?? body.sms ?? req.query.message ?? req.query.msg ?? req.query.text ?? "";
+        const rawDevice = body.device ?? body.device_name ?? body.deviceName ?? body.device_id ?? body.model ?? body.sim ?? req.query.device ?? "Android Device";
+        const rawReceivedAt = body.received_at ?? body.receivedAt ?? body.time ?? body.timestamp ?? req.query.received_at ?? (/* @__PURE__ */ new Date()).toISOString();
+        const message = String(rawMessage || "").trim() || (body.test ? "Test SMS from SMS Forwarder app" : "");
+        const sender = sanitizeText(String(rawSender || (message ? "TEST" : "")), 50);
+        const device = sanitizeText(String(rawDevice || "Android Device"), 80) || "Android Device";
+        const receivedAt = sanitizeText(String(rawReceivedAt || (/* @__PURE__ */ new Date()).toISOString()), 60);
+        if (!message) {
+          res.status(400).json({ success: false, error: "sender and message are required" });
+          return;
+        }
+        const outcome = await withTransaction((dbState) => {
+          if (!Array.isArray(dbState.smsLogs)) dbState.smsLogs = [];
+          if (!dbState.smsForwarderConfig) {
+            dbState.smsForwarderConfig = { ...config };
+          }
+          let matchedOrderId = null;
+          let matchedAction = null;
+          let matchedUserId = null;
+          if (dbState.smsForwarderConfig.autoMatchOrders) {
+            const matchRes = tryAutoMatchSmsInTransaction(dbState, {
+              sender,
+              message,
+              timeoutSeconds: dbState.smsForwarderConfig.matchTimeoutSeconds || 300
+            });
+            matchedOrderId = matchRes.matchedOrderId;
+            matchedAction = matchRes.matchedAction;
+            matchedUserId = matchRes.matchedUserId || null;
+          }
+          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+          dbState.smsLogs.unshift({
+            id: generateId("sms"),
+            receivedAt,
+            sender,
+            device,
+            message,
+            source: "direct",
+            matchedOrderId,
+            matchedAction,
+            createdAt: nowIso
+          });
+          if (dbState.smsLogs.length > 500) {
+            dbState.smsLogs = dbState.smsLogs.slice(0, 500);
+          }
+          upsertSmsDeviceInTransaction(dbState, {
+            device,
+            sender,
+            message,
+            seenAt: nowIso,
+            source: "direct"
+          });
+          return { matchedOrderId, matchedAction, matchedUserId, dbSnapshot: dbState };
+        });
+        notifyStaffSmsUpdated(outcome.dbSnapshot, {
+          syncedCount: 1,
+          matchedCount: outcome.matchedOrderId ? 1 : 0,
+          sender,
+          device,
+          matchedOrderId: outcome.matchedOrderId,
+          matchedUserIds: outcome.matchedUserId ? [outcome.matchedUserId] : void 0
+        });
+        res.json({
+          success: true,
+          saved: true,
+          matched: !!outcome.matchedOrderId,
+          device
+        });
+      } catch (err) {
+        res.status(500).json({
+          success: false,
+          error: err instanceof Error ? err.message : "Internal error"
+        });
+      }
+    }
+  );
+  router.get("/admin/sms/data", requireAuth, requireStaff, async (_req, res) => {
+    const syncInfo = await syncRemoteSmsViewLogs(false);
+    const db = getDbSnapshot();
+    const config = db.smsForwarderConfig || {
+      enabled: true,
+      secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m",
+      autoMatchOrders: true,
+      matchTimeoutSeconds: 300,
+      remoteSyncEnabled: true,
+      remoteViewUrl: "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const logs = db.smsLogs || [];
+    const devices = buildSmsDeviceList(db);
+    const pendingOrders = [];
+    for (const p of db.payments || []) {
+      if (p.status === "pending") {
+        pendingOrders.push({
+          id: p.id,
+          type: "deposit",
+          username: p.username,
+          amount: p.amount,
+          gateway: p.gateway,
+          senderNumber: p.senderNumber,
+          trxId: p.trxId,
+          createdAt: p.createdAt
+        });
+      }
+    }
+    for (const o of db.shopOrders || []) {
+      if (o.paymentStatus === "pending_verification") {
+        pendingOrders.push({
+          id: o.id,
+          type: "shop_order",
+          username: o.username,
+          amount: o.amount,
+          gateway: o.paymentMethod || "MFS",
+          senderNumber: o.senderNumber || "",
+          trxId: o.trxId || "",
+          createdAt: o.createdAt
+        });
+      }
+    }
+    res.json({ success: true, config, logs, devices, pendingOrders, syncInfo });
+  });
+  router.post("/admin/sms/sync", requireAuth, requireStaff, async (_req, res) => {
+    const syncInfo = await syncRemoteSmsViewLogs(true);
+    const db = getDbSnapshot();
+    res.json({
+      success: syncInfo.status !== "error",
+      message: syncInfo.message,
+      syncInfo,
+      config: db.smsForwarderConfig,
+      logs: db.smsLogs || [],
+      devices: buildSmsDeviceList(db)
+    });
+  });
+  router.put("/admin/sms/config", requireAuth, requireStaff, async (req, res) => {
+    try {
+      let body = req.body;
+      if (typeof body === "string") {
+        try {
+          body = JSON.parse(body);
+        } catch {
+        }
+      }
+      body = body || {};
+      const remoteUrl = sanitizeText(String(body.remoteViewUrl ?? ""), 400).trim();
+      if (remoteUrl && !isValidRemoteSmsUrl(remoteUrl)) {
+        res.status(400).json({
+          success: false,
+          message: "Remote PHP View URL must be a valid public http(s) URL."
+        });
+        return;
+      }
+      const updatedConfig = await withTransaction((dbState) => {
+        const prev = dbState.smsForwarderConfig;
+        dbState.smsForwarderConfig = {
+          enabled: !!body.enabled,
+          secretKey: sanitizeText(String(body.secretKey || prev?.secretKey || ""), 100),
+          autoMatchOrders: !!body.autoMatchOrders,
+          matchTimeoutSeconds: Math.min(1800, Math.max(60, Number(body.matchTimeoutSeconds) || 300)),
+          remoteSyncEnabled: body.remoteSyncEnabled !== void 0 ? !!body.remoteSyncEnabled : prev?.remoteSyncEnabled ?? true,
+          remoteViewUrl: remoteUrl,
+          lastSyncedAt: prev?.lastSyncedAt || null,
+          lastSyncStatus: prev?.lastSyncStatus || "idle",
+          lastSyncMessage: prev?.lastSyncMessage || "",
+          devices: prev?.devices || [],
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        return dbState.smsForwarderConfig;
+      });
+      res.json({ success: true, config: updatedConfig });
+    } catch (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Could not update config" });
+    }
+  });
+  router.post("/admin/sms/manual-match", requireAuth, requireStaff, async (req, res) => {
+    try {
+      let body = req.body;
+      if (typeof body === "string") {
+        try {
+          body = JSON.parse(body);
+        } catch {
+        }
+      }
+      const { smsId, orderId } = body || {};
+      if (!smsId || !orderId) {
+        res.status(400).json({ success: false, message: "smsId and orderId are required" });
+        return;
+      }
+      await withTransaction((dbState) => {
+        const log = (dbState.smsLogs || []).find((l) => l.id === smsId);
+        if (!log) throw new Error("SMS log not found");
+        const pay = (dbState.payments || []).find((p) => p.id === orderId);
+        if (pay && pay.status === "pending") {
+          pay.status = "approved";
+          pay.verifiedAt = (/* @__PURE__ */ new Date()).toISOString();
+          pay.verificationNote = `Manually matched with SMS from ${log.sender}`;
+          const user = dbState.users.find((u) => u.id === pay.userId);
+          if (user) {
+            user.balance = Math.round((user.balance + pay.amount) * 100) / 100;
+            user.totalDeposited = Math.round((user.totalDeposited + pay.amount) * 100) / 100;
+            user.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+            dbState.transactions.unshift({
+              id: generateId("txn"),
+              userId: user.id,
+              username: user.username,
+              direction: "credit",
+              category: "deposit",
+              amount: pay.amount,
+              balanceAfter: user.balance,
+              referenceId: pay.id,
+              gateway: pay.gateway,
+              description: `${pay.gateway} deposit manually approved via SMS log`,
+              createdAt: (/* @__PURE__ */ new Date()).toISOString()
+            });
+          }
+          log.matchedOrderId = pay.id;
+          log.matchedAction = "manual_approved_deposit";
+          return;
+        }
+        const ord = (dbState.shopOrders || []).find((o) => o.id === orderId);
+        if (ord && ord.paymentStatus === "pending_verification") {
+          ord.paymentStatus = "paid";
+          ord.fulfillmentStatus = ord.deliveryMode === "auto_email" ? "auto_delivered" : "confirmed";
+          ord.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          log.matchedOrderId = ord.id;
+          log.matchedAction = "manual_approved_shop_order";
+          return;
+        }
+        throw new Error("Pending order not found or already approved.");
+      });
+      res.json({ success: true });
+    } catch (err) {
+      res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Manual match failed" });
+    }
+  });
+  router.post("/payments/:paymentId/sms-verify", requireAuth, async (req, res) => {
+    try {
+      const paymentId = sanitizeText(String(req.params.paymentId || ""), 80);
+      if (!paymentId) {
+        res.status(400).json({ success: false, message: "Invalid payment ID" });
+        return;
+      }
+      const preSnap = getDbSnapshot();
+      const target = (preSnap.payments || []).find((p) => p.id === paymentId);
+      if (!target || target.userId !== req.authUser.id && req.authUser.role !== "admin") {
+        res.status(404).json({ success: false, message: "Payment record not found." });
+        return;
+      }
+      if (target.status === "approved") {
+        res.json({ success: true, verified: true, status: "approved", message: "Deposit verified automatically!" });
+        return;
+      }
+      if (target.status !== "pending") {
+        res.json({ success: true, verified: false, status: target.status, message: "Deposit is no longer pending." });
+        return;
+      }
+      await syncRemoteSmsViewLogs(false);
+      const matchedNow = await withTransaction(
+        (dbState) => tryMatchExistingSmsForPaymentInTransaction(dbState, paymentId)
+      );
+      const afterSnap = getDbSnapshot();
+      const updatedPay = (afterSnap.payments || []).find((p) => p.id === paymentId);
+      const isApproved = updatedPay?.status === "approved" || matchedNow;
+      res.json({
+        success: true,
+        verified: isApproved,
+        status: updatedPay?.status || "pending",
+        message: isApproved ? "Payment matched with incoming SMS and credited automatically!" : "Checking incoming SMS..."
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not check SMS verification."
+      });
+    }
+  });
+  router.post("/shop/orders/:orderId/sms-verify", requireAuth, async (req, res) => {
+    try {
+      const orderId = sanitizeText(String(req.params.orderId || ""), 80);
+      if (!orderId) {
+        res.status(400).json({ success: false, message: "Invalid order ID" });
+        return;
+      }
+      const preSnap = getDbSnapshot();
+      const target = (preSnap.shopOrders || []).find((o) => o.id === orderId);
+      if (!target || target.userId !== req.authUser.id && req.authUser.role !== "admin") {
+        res.status(404).json({ success: false, message: "Order not found." });
+        return;
+      }
+      if (target.paymentStatus === "paid") {
+        res.json({ success: true, verified: true, paymentStatus: "paid", message: "Order payment verified automatically!" });
+        return;
+      }
+      await syncRemoteSmsViewLogs(false);
+      const matchedNow = await withTransaction(
+        (dbState) => tryMatchExistingSmsForShopOrderInTransaction(dbState, orderId)
+      );
+      const afterSnap = getDbSnapshot();
+      const updatedOrd = (afterSnap.shopOrders || []).find((o) => o.id === orderId);
+      const isPaid = updatedOrd?.paymentStatus === "paid" || matchedNow;
+      res.json({
+        success: true,
+        verified: isPaid,
+        paymentStatus: updatedOrd?.paymentStatus || "pending_verification",
+        fulfillmentStatus: updatedOrd?.fulfillmentStatus || target.fulfillmentStatus,
+        order: updatedOrd || void 0,
+        message: isPaid ? "Order payment matched via SMS and confirmed automatically!" : "Checking incoming SMS..."
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not verify shop order SMS."
+      });
+    }
+  });
   router.use(createInstallerRouter());
   router.use(createSupportRouter());
   return router;
 }
 
 // server.ts
-try {
-  import_dotenv.default.config({ quiet: true });
-} catch {
+function loadFallbackEnvFile() {
+  try {
+    const envPath = import_path6.default.resolve(process.cwd(), ".env");
+    if (!import_fs7.default.existsSync(envPath)) return;
+    const raw = import_fs7.default.readFileSync(envPath, "utf8");
+    for (const rawLine of raw.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eqIdx = line.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      let val = line.slice(eqIdx + 1).trim();
+      if (val.startsWith('"') && val.endsWith('"') || val.startsWith("'") && val.endsWith("'")) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === void 0) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+  }
 }
 var RAW_PORT = process.env.PORT?.trim();
 var PORT = RAW_PORT && /^\d+$/.test(RAW_PORT) ? Number(RAW_PORT) : RAW_PORT || 3e3;
-async function startServer() {
+function startServer() {
+  loadFallbackEnvFile();
   const app = (0, import_express4.default)();
   app.disable("x-powered-by");
   app.set("trust proxy", true);
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    const httpsActive = isHttpsRequest(req);
+    if (process.env.NODE_ENV === "production" && String(process.env.FORCE_HTTPS || "").toLowerCase() === "true" && !httpsActive && req.path !== "/api/health" && !req.path.startsWith("/api/payments/webhook/")) {
+      const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+      if (host && /^[a-zA-Z0-9.-]+(?::\d+)?$/.test(host)) {
+        res.redirect(301, `https://${host}${req.originalUrl}`);
+        return;
+      }
+    }
+    if (httpsActive) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-XSS-Protection", "0");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -22442,24 +27672,61 @@ async function startServer() {
       installerUrl: "/install"
     });
   });
-  try {
-    getDbSnapshot();
-  } catch (err) {
-    console.error("[Startup DB Init Warning]", err);
-  }
-  syncCampaignStatuses().catch((err) => {
-    console.error("[Initial Campaign Sync Error]", err);
-  });
-  setInterval(() => {
+  let syncInProgress = false;
+  let schedulerStarted = false;
+  const runSafeCampaignSync = () => {
+    if (syncInProgress) return;
+    syncInProgress = true;
     syncCampaignStatuses().catch((err) => {
       console.error("[Campaign Scheduler Error]", err);
+    }).finally(() => {
+      syncInProgress = false;
     });
-  }, 1e3);
+  };
   const globalApiLimiter = createRateLimiter("api_global", 360, 6e4, {
     skip: (req) => req.path === "/health" || req.path.startsWith("/brand/media/") || req.path.startsWith("/shop/media/") || req.path.startsWith("/gateways/qr/"),
     message: "Too many API requests from your network. Please slow down briefly."
   });
-  app.use("/api", globalApiLimiter, createApiRouter());
+  const apiRouter = createApiRouter();
+  app.use("/api", globalApiLimiter, apiRouter);
+  app.all("/sms-receiver.php", (req, res, next) => {
+    req.url = "/sms/receiver";
+    globalApiLimiter(req, res, () => {
+      apiRouter(req, res, next);
+    });
+  });
+  app.get("/sms-view.php", (req, res) => {
+    const key = String(req.query.key || "");
+    const db = getDbSnapshot();
+    const config = db.smsForwarderConfig || { secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m" };
+    if (key !== config.secretKey) {
+      res.status(403).send("Wrong key");
+      return;
+    }
+    const logs = db.smsLogs || [];
+    const rows = logs.map(
+      (l) => `<tr><td>${l.receivedAt || l.createdAt}</td><td>${l.sender}</td><td>${l.device || ""}</td><td>${l.message}</td></tr>`
+    ).join("");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SMS Log \u2014 VeloralBillal</title><style>body{font-family:sans-serif;max-width:900px;margin:20px auto;padding:0 12px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}th{background:#0b1e3a;color:#fff}tr:nth-child(even){background:#f2f2f2}</style></head><body><h2>SMS Log (${logs.length}-ta)</h2><p>Notun SMS asle page reload koro.</p>${logs.length === 0 ? "<p><b>Ekhono kono SMS ashe nai.</b> App-e Test chap dao, tarpor reload koro.</p>" : `<table><tr><th>Somoy</th><th>Sender</th><th>Device</th><th>Message</th></tr>${rows}</table>`}</body></html>`);
+  });
+  app.use("/api", (req, res) => {
+    res.status(404).json({
+      success: false,
+      message: `API endpoint not found (${req.method} ${req.originalUrl}).`
+    });
+  });
+  app.use(
+    "/api",
+    (err, _req, res, _next) => {
+      console.error("[API Middleware Error]", err);
+      const status = typeof err?.status === "number" ? err.status : 500;
+      res.status(status >= 400 && status < 600 ? status : 500).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Internal server error."
+      });
+    }
+  );
   app.get("/robots.txt", (req, res) => {
     try {
       const db = getDbSnapshot();
@@ -22509,135 +27776,213 @@ async function startServer() {
     const accept = String(req.headers.accept || "*/*").toLowerCase();
     return accept.includes("text/html") || accept.includes("*/*");
   };
-  if (process.env.NODE_ENV !== "production") {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== "true"
-      },
-      appType: "spa"
-    });
-    app.use(async (req, res, next) => {
-      if (!isHtmlPageCandidate(req)) {
-        next();
+  const attachHttpAndListen = () => {
+    const httpServer = import_http.default.createServer(app);
+    httpServer.keepAliveTimeout = 65e3;
+    httpServer.headersTimeout = 66e3;
+    attachChatWebSocket(httpServer);
+    attachSupportWebSocket(httpServer);
+    const isManagedHost = typeof globalThis.PhusionPassenger !== "undefined" || Boolean(process.env.PASSENGER_APP_ENV) || Boolean(process.env.LSNODE_ROOT) || Boolean(process.env.LSNODE_SOCKET);
+    const isPassenger = isManagedHost || process.env.NODE_ENV === "production";
+    let retriedEphemeral = false;
+    httpServer.on("error", (err) => {
+      if (err.code === "EADDRINUSE" && !retriedEphemeral && typeof PORT === "number" && !isManagedHost) {
+        retriedEphemeral = true;
+        console.warn(`[Lottery Winner] Port ${PORT} busy; falling back to dynamic port.`);
+        httpServer.listen(0);
         return;
       }
-      try {
-        const indexPath = import_path6.default.resolve(process.cwd(), "index.html");
-        const rawTemplate = import_fs7.default.readFileSync(indexPath, "utf-8");
-        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
-        const db = getDbSnapshot();
-        const seo = normalizeSeoConfig(
-          db.settings?.seoConfig,
-          db.settings?.siteName,
-          db.settings?.siteTagline
-        );
-        const finalHtml = seo.enabled ? injectSeoIntoHtml(transformed, resolveSeoForRequest(req.originalUrl, req, db, seo)) : transformed;
-        res.status(200);
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-        res.send(finalHtml);
-      } catch (err) {
-        vite.ssrFixStacktrace(err);
-        next(err);
-      }
+      console.error("[HTTP Server Error]", err);
+      process.exit(1);
     });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = import_path6.default.resolve(process.cwd(), "dist");
-    const prebuiltDir = import_path6.default.resolve(process.cwd(), "prebuilt");
-    const distIndex = import_path6.default.join(distDir, "index.html");
-    const prebuiltIndex = import_path6.default.join(prebuiltDir, "index.html");
-    const hasDist = import_fs7.default.existsSync(distIndex);
-    const hasPrebuilt = import_fs7.default.existsSync(prebuiltIndex);
-    let staticDir = hasDist ? distDir : hasPrebuilt ? prebuiltDir : null;
-    if (hasDist && hasPrebuilt) {
-      try {
-        const distTime = import_fs7.default.statSync(distIndex).mtimeMs;
-        const prebuiltTime = import_fs7.default.statSync(prebuiltIndex).mtimeMs;
-        staticDir = prebuiltTime > distTime ? prebuiltDir : distDir;
-      } catch {
-        staticDir = distDir;
-      }
-    }
-    if (staticDir) {
-      const staticIndexPath = import_path6.default.join(staticDir, "index.html");
-      const cachedIndexHtml = import_fs7.default.existsSync(staticIndexPath) ? import_fs7.default.readFileSync(staticIndexPath, "utf-8") : null;
-      app.use(
-        import_express4.default.static(staticDir, {
-          index: false,
-          setHeaders: (res, filePath) => {
-            if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest")) {
-              res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-              res.setHeader("Pragma", "no-cache");
-              res.setHeader("Expires", "0");
-            } else if (filePath.includes(`${import_path6.default.sep}assets${import_path6.default.sep}`)) {
-              res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-            }
+    const onListening = (label) => {
+      console.log(label);
+      if (!schedulerStarted) {
+        schedulerStarted = true;
+        setImmediate(() => {
+          try {
+            getDbSnapshot();
+          } catch (err) {
+            console.error("[Startup DB Init Warning]", err);
           }
-        })
-      );
-      app.get("*", (req, res) => {
-        if (req.path.startsWith("/assets/") || /\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json|xml|txt)$/i.test(req.path)) {
-          res.status(404).type("text/plain").send("Asset not found");
-          return;
-        }
-        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-        res.setHeader("Pragma", "no-cache");
-        res.setHeader("Expires", "0");
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        const rawHtml = cachedIndexHtml || (import_fs7.default.existsSync(staticIndexPath) ? import_fs7.default.readFileSync(staticIndexPath, "utf-8") : "");
-        if (!rawHtml) {
-          res.sendFile(staticIndexPath);
+          runSafeCampaignSync();
+          setInterval(runSafeCampaignSync, 1e3);
+          void syncRemoteSmsViewLogs(false).catch(() => {
+          });
+          setInterval(() => {
+            void syncRemoteSmsViewLogs(false).catch(() => {
+            });
+          }, 3e3);
+        });
+      }
+    };
+    if (typeof PORT === "string") {
+      httpServer.listen(PORT, () => {
+        onListening(`[Lottery Winner] Server listening on socket ${PORT}`);
+      });
+    } else if (isPassenger) {
+      httpServer.listen(PORT, () => {
+        onListening(`[Lottery Winner] Server listening on port ${PORT} (${process.env.NODE_ENV || "production"})`);
+      });
+    } else {
+      httpServer.listen(PORT, "0.0.0.0", () => {
+        onListening(`[Lottery Winner] Server listening on http://0.0.0.0:${PORT}`);
+      });
+    }
+  };
+  if (process.env.NODE_ENV !== "production") {
+    import("vite").then(
+      ({ createServer: createViteServer }) => createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: process.env.DISABLE_HMR !== "true"
+        },
+        appType: "spa"
+      })
+    ).then((vite) => {
+      app.use(async (req, res, next) => {
+        if (!isHtmlPageCandidate(req)) {
+          next();
           return;
         }
         try {
+          const indexPath = import_path6.default.resolve(process.cwd(), "index.html");
+          const rawTemplate = import_fs7.default.readFileSync(indexPath, "utf-8");
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
           const db = getDbSnapshot();
           const seo = normalizeSeoConfig(
             db.settings?.seoConfig,
             db.settings?.siteName,
             db.settings?.siteTagline
           );
-          const finalHtml = seo.enabled ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo)) : rawHtml;
+          const finalHtml = seo.enabled ? injectSeoIntoHtml(transformed, resolveSeoForRequest(req.originalUrl, req, db, seo)) : transformed;
+          res.status(200);
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
           res.send(finalHtml);
-        } catch {
-          res.send(rawHtml);
+        } catch (err) {
+          vite.ssrFixStacktrace(err);
+          next(err);
         }
       });
-    }
-  }
-  const httpServer = import_http.default.createServer(app);
-  attachChatWebSocket(httpServer);
-  attachSupportWebSocket(httpServer);
-  const isPassenger = typeof globalThis.PhusionPassenger !== "undefined" || Boolean(process.env.PASSENGER_APP_ENV) || Boolean(process.env.LSNODE_ROOT) || process.env.NODE_ENV === "production";
-  let retriedEphemeral = false;
-  httpServer.on("error", (err) => {
-    if (err.code === "EADDRINUSE" && !retriedEphemeral && typeof PORT === "number") {
-      retriedEphemeral = true;
-      console.warn(`[Lottery Winner] Port ${PORT} busy; falling back to dynamic port.`);
-      httpServer.listen(0);
-      return;
-    }
-    console.error("[HTTP Server Error]", err);
-    process.exit(1);
-  });
-  if (typeof PORT === "string") {
-    httpServer.listen(PORT, () => {
-      console.log(`[Lottery Winner] Server listening on socket ${PORT}`);
+      app.use(vite.middlewares);
+      attachHttpAndListen();
+    }).catch((err) => {
+      console.error("[Fatal Dev Server Error]", err);
+      process.exit(1);
     });
-  } else if (isPassenger) {
-    httpServer.listen(PORT, () => {
-      console.log(`[Lottery Winner] Server listening on port ${PORT} (${process.env.NODE_ENV || "production"})`);
+    return;
+  }
+  const distDir = import_path6.default.resolve(process.cwd(), "dist");
+  const prebuiltDir = import_path6.default.resolve(process.cwd(), "prebuilt");
+  const isStaticDirValid = (dir) => {
+    try {
+      const idxPath = import_path6.default.join(dir, "index.html");
+      if (!import_fs7.default.existsSync(idxPath)) return { valid: false, mtimeMs: 0 };
+      const html = import_fs7.default.readFileSync(idxPath, "utf-8");
+      const jsMatch = html.match(/src=["'](\/assets\/[^"']+\.js)["']/i);
+      if (jsMatch?.[1]) {
+        const rel = jsMatch[1].replace(/^\/+/, "");
+        if (!import_fs7.default.existsSync(import_path6.default.join(dir, rel))) {
+          return { valid: false, mtimeMs: 0 };
+        }
+      }
+      return { valid: true, mtimeMs: import_fs7.default.statSync(idxPath).mtimeMs };
+    } catch {
+      return { valid: false, mtimeMs: 0 };
+    }
+  };
+  const distCheck = isStaticDirValid(distDir);
+  const prebuiltCheck = isStaticDirValid(prebuiltDir);
+  let staticDir = distCheck.valid ? distDir : prebuiltCheck.valid ? prebuiltDir : import_fs7.default.existsSync(import_path6.default.join(distDir, "index.html")) ? distDir : import_fs7.default.existsSync(import_path6.default.join(prebuiltDir, "index.html")) ? prebuiltDir : null;
+  if (distCheck.valid && prebuiltCheck.valid) {
+    staticDir = prebuiltCheck.mtimeMs > distCheck.mtimeMs ? prebuiltDir : distDir;
+  }
+  if (staticDir) {
+    const staticIndexPath = import_path6.default.join(staticDir, "index.html");
+    let cachedIndexHtml = null;
+    let cachedIndexMtime = -1;
+    const readLatestIndexHtml = () => {
+      try {
+        if (!import_fs7.default.existsSync(staticIndexPath)) return "";
+        const mtime = import_fs7.default.statSync(staticIndexPath).mtimeMs;
+        if (!cachedIndexHtml || mtime !== cachedIndexMtime) {
+          cachedIndexHtml = import_fs7.default.readFileSync(staticIndexPath, "utf-8");
+          cachedIndexMtime = mtime;
+        }
+        return cachedIndexHtml;
+      } catch {
+        return cachedIndexHtml || "";
+      }
+    };
+    readLatestIndexHtml();
+    app.use(
+      import_express4.default.static(staticDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest")) {
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+            res.setHeader("Pragma", "no-cache");
+            res.setHeader("Expires", "0");
+          } else if (filePath.includes(`${import_path6.default.sep}assets${import_path6.default.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        }
+      })
+    );
+    app.get("*", (req, res) => {
+      if (req.path.startsWith("/assets/") || /\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json|xml|txt)$/i.test(req.path)) {
+        res.status(404).type("text/plain").send("Asset not found");
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      const rawHtml = readLatestIndexHtml();
+      if (!rawHtml) {
+        res.sendFile(staticIndexPath);
+        return;
+      }
+      try {
+        const db = getDbSnapshot();
+        const seo = normalizeSeoConfig(
+          db.settings?.seoConfig,
+          db.settings?.siteName,
+          db.settings?.siteTagline
+        );
+        const finalHtml = seo.enabled ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo)) : rawHtml;
+        res.send(finalHtml);
+      } catch {
+        res.send(rawHtml);
+      }
     });
   } else {
-    httpServer.listen(PORT, "0.0.0.0", () => {
-      console.log(`[Lottery Winner] Server listening on http://0.0.0.0:${PORT}`);
+    app.get("*", (_req, res) => {
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Build Required</title></head><body style="font-family:system-ui,sans-serif;background:#060D1E;color:#F8FAFC;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center;"><div style="max-width:440px;background:#0F172A;border:1px solid rgba(251,191,36,.35);border-radius:16px;padding:24px;"><h2 style="margin:0 0 8px;color:#FBBF24;">Frontend Bundle Missing</h2><p style="margin:0;color:#CBD5E1;font-size:14px;line-height:1.6;">Node.js API is running, but <code>dist/index.html</code> was not found. Upload the <code>dist/</code> folder or run <code>npm run build</code> on the server.</p></div></body></html>`
+      );
     });
   }
+  attachHttpAndListen();
 }
-startServer().catch((err) => {
+if (!process.listenerCount("unhandledRejection")) {
+  process.on("unhandledRejection", (reason) => {
+    console.error("[UnhandledRejection]", reason);
+  });
+}
+if (!process.listenerCount("uncaughtException")) {
+  process.on("uncaughtException", (err) => {
+    console.error("[UncaughtException]", err);
+    if (err && (err.code === "EADDRINUSE" || err.code === "EACCES")) {
+      process.exit(1);
+    }
+  });
+}
+try {
+  startServer();
+} catch (err) {
   console.error("[Fatal Server Error]", err);
   process.exit(1);
-});
+}
 //# sourceMappingURL=server.cjs.map

@@ -1,9 +1,11 @@
 import crypto from "crypto";
 import type { NextFunction, Request, Response } from "express";
 
+import type { IncomingMessage } from "http";
+
 const SESSION_SECRET =
-  process.env.SESSION_SECRET ||
-  crypto.createHash("sha256").update("lottery_winner_prod_secret_key_v1").digest("hex");
+  (process.env.SESSION_SECRET || "").trim() ||
+  crypto.randomBytes(32).toString("hex");
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -56,6 +58,61 @@ export function verifySessionToken(token: string): SessionPayload | null {
     return parsed;
   } catch {
     return null;
+  }
+}
+
+export function isHttpsRequest(req: Pick<IncomingMessage, "headers"> & { secure?: boolean }): boolean {
+  if (req.secure) return true;
+  const proto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return proto === "https";
+}
+
+export function setHttpOnlyCookie(
+  req: Request,
+  res: Response,
+  name: string,
+  value: string,
+  maxAgeSeconds = 7 * 24 * 60 * 60
+): void {
+  const isSecure = isHttpsRequest(req);
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "HttpOnly",
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax",
+  ];
+  res.append("Set-Cookie", parts.join("; "));
+}
+
+export function clearHttpOnlyCookie(req: Request, res: Response, name: string): void {
+  const isSecure = isHttpsRequest(req);
+  const parts = [
+    `${name}=`,
+    "Path=/",
+    "HttpOnly",
+    "Max-Age=0",
+    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax",
+  ];
+  res.append("Set-Cookie", parts.join("; "));
+}
+
+export function isSameOriginRequest(req: IncomingMessage): boolean {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  if (!origin || origin === "null") return true;
+  const rawHost =
+    (typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : "") ||
+    (typeof req.headers.host === "string" ? req.headers.host : "");
+  const expectedHost = rawHost.split(",")[0].trim().toLowerCase();
+  if (!expectedHost) return true;
+  try {
+    const parsedOrigin = new URL(origin);
+    return parsedOrigin.host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
   }
 }
 
@@ -182,20 +239,8 @@ export function normalizeIpAddress(rawIp: string | undefined | null): string {
 }
 
 export function getClientIp(req: Request): string {
-  const pickHeader = (name: string): string => {
-    const val = req.headers[name];
-    if (Array.isArray(val)) return val.join(",");
-    return typeof val === "string" ? val : "";
-  };
-  const headerRaw =
-    pickHeader("cf-connecting-ip") ||
-    pickHeader("true-client-ip") ||
-    pickHeader("x-real-ip") ||
-    pickHeader("x-client-ip") ||
-    pickHeader("x-forwarded-for");
-  if (headerRaw.trim().length > 0) {
-    return normalizeIpAddress(headerRaw);
-  }
+  // Rely on Express's trust-proxy-computed req.ip / socket address first to avoid
+  // trusting arbitrary client-supplied X-Real-IP / X-Client-IP spoofed headers.
   return normalizeIpAddress(req.ip || req.socket.remoteAddress || "127.0.0.1");
 }
 
@@ -315,6 +360,13 @@ export function issueCsrfToken(): string {
 export function verifyCsrfMiddleware(req: Request, res: Response, next: NextFunction) {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
     next();
+    return;
+  }
+  if (!isSameOriginRequest(req)) {
+    res.status(403).json({
+      success: false,
+      message: "Cross-origin state-changing request rejected.",
+    });
     return;
   }
   const token = req.headers["x-csrf-token"];

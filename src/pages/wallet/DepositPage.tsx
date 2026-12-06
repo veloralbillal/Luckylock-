@@ -235,6 +235,15 @@ export function DepositPage({
   const [depSubmitting, setDepSubmitting] = useState(false);
   const [useManualForAuto, setUseManualForAuto] = useState(false);
   const [checkoutResult, setCheckoutResult] = useState<CheckoutResult | null>(null);
+  const [smsAutoFetchState, setSmsAutoFetchState] = useState<{
+    paymentId: string;
+    gateway: string;
+    trxId: string;
+    status: "checking" | "verified" | "manual";
+    secondsLeft: number;
+    message: string;
+  } | null>(null);
+  const smsPollRunRef = useRef(0);
 
   const [agents, setAgents] = useState<DistrictAgent[]>([]);
   const [districts, setDistricts] = useState<string[]>([]);
@@ -323,10 +332,57 @@ export function DepositPage({
     }
   }, [showToast]);
 
+  const verifiedReturnRef = useRef<string | null>(null);
+
   useEffect(() => {
     loadDeposits();
     loadAgents();
+    return () => {
+      smsPollRunRef.current += 1;
+    };
   }, [loadDeposits, loadAgents]);
+
+  // Verify returning hosted-gateway ?ref= strictly server-to-server via provider API
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search || "");
+    const refParam = (params.get("ref") || "").trim().toUpperCase();
+    if (!refParam || verifiedReturnRef.current === refParam) return;
+    verifiedReturnRef.current = refParam;
+    const providerInvoiceId = (params.get("invoice_id") || "").trim();
+
+    apiRequest<{
+      verified?: boolean;
+      user?: PublicUser;
+      message?: string;
+    }>("/api/payments/gateway-verify", {
+      method: "POST",
+      body: {
+        invoiceRef: refParam,
+        ...(providerInvoiceId ? { providerInvoiceId } : {}),
+      },
+    })
+      .then((res) => {
+        if (res.user) {
+          onUserUpdatedRef.current(res.user);
+        }
+        if (res.verified) {
+          showToast(res.message || "Payment verified by gateway and credited.", "success");
+          void loadDeposits();
+        } else if (res.message) {
+          showToast(res.message, "info");
+        }
+      })
+      .catch(() => {
+        // Silent fallback if ref is unrelated or still awaiting webhook confirmation
+      })
+      .finally(() => {
+        params.delete("ref");
+        params.delete("invoice_id");
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
+        window.history.replaceState(window.history.state, "", nextUrl);
+      });
+  }, [loadDeposits, showToast]);
 
   const handleSelectGroup = (group: DepositGroup) => {
     setSelectedGroup(group);
@@ -431,7 +487,10 @@ export function DepositPage({
       selectedGroup === "agent" ? "Agent" : activeGatewayObj?.code || depGateway;
     setDepSubmitting(true);
     try {
-      const res = await apiRequest<{ message: string }>("/api/payments/deposit", {
+      const res = await apiRequest<{
+        message: string;
+        payment?: { id: string; gateway: string; trxId: string; status: string };
+      }>("/api/payments/deposit", {
         method: "POST",
         body: {
           gateway: gwCode,
@@ -446,9 +505,99 @@ export function DepositPage({
             : {}),
         },
       });
-      showToast(res.message, "success");
       setDepTrxId("");
       await Promise.all([loadDeposits(), loadAgents()]);
+
+      const submittedPay = res.payment;
+      if (submittedPay?.id && selectedGroup !== "agent") {
+        const runId = ++smsPollRunRef.current;
+        setSmsAutoFetchState({
+          paymentId: submittedPay.id,
+          gateway: submittedPay.gateway,
+          trxId: submittedPay.trxId,
+          status: "checking",
+          secondsLeft: 5,
+          message: "Auto-fetching incoming SMS to verify TrxID...",
+        });
+
+        const startedAt = Date.now();
+        const countdownTimer = window.setInterval(() => {
+          if (smsPollRunRef.current !== runId) {
+            window.clearInterval(countdownTimer);
+            return;
+          }
+          const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+          const remaining = Math.max(0, 5 - elapsedSec);
+          setSmsAutoFetchState((prev) =>
+            prev && prev.paymentId === submittedPay.id && prev.status === "checking"
+              ? { ...prev, secondsLeft: remaining }
+              : prev
+          );
+          if (remaining <= 0) window.clearInterval(countdownTimer);
+        }, 250);
+
+        void (async () => {
+          try {
+            let verified = false;
+            let finalMessage = "";
+            for (let attempt = 0; attempt < 4; attempt++) {
+              if (smsPollRunRef.current !== runId) return;
+              try {
+                const checkRes = await apiRequest<{
+                  success: boolean;
+                  verified: boolean;
+                  message?: string;
+                }>(`/api/payments/${encodeURIComponent(submittedPay.id)}/sms-verify`, {
+                  method: "POST",
+                });
+                if (checkRes.verified) {
+                  verified = true;
+                  finalMessage =
+                    checkRes.message ||
+                    "Payment matched with incoming SMS and credited automatically!";
+                  break;
+                }
+              } catch {
+                // Retry within the 5-second window
+              }
+              if (attempt < 3 && Date.now() - startedAt < 4700) {
+                await new Promise((r) => window.setTimeout(r, 1250));
+              }
+            }
+
+            window.clearInterval(countdownTimer);
+            if (smsPollRunRef.current !== runId) return;
+
+            if (verified) {
+              setSmsAutoFetchState({
+                paymentId: submittedPay.id,
+                gateway: submittedPay.gateway,
+                trxId: submittedPay.trxId,
+                status: "verified",
+                secondsLeft: 0,
+                message: finalMessage,
+              });
+              showToast(finalMessage, "success");
+              await loadDeposits();
+            } else {
+              setSmsAutoFetchState({
+                paymentId: submittedPay.id,
+                gateway: submittedPay.gateway,
+                trxId: submittedPay.trxId,
+                status: "manual",
+                secondsLeft: 0,
+                message:
+                  "No matching SMS received within 5 seconds. Your deposit has been sent to the manual verification queue.",
+              });
+              showToast(res.message, "info");
+            }
+          } catch {
+            window.clearInterval(countdownTimer);
+          }
+        })();
+      } else {
+        showToast(res.message, "success");
+      }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Deposit failed.", "error");
     } finally {
@@ -1174,6 +1323,36 @@ export function DepositPage({
                         <Copy className="w-3.5 h-3.5" />
                         Copy Reference
                       </button>
+                    </div>
+                  </div>
+                )}
+
+                {smsAutoFetchState && (
+                  <div
+                    className={`rounded-xl border p-3.5 flex items-start gap-3 text-xs ${
+                      smsAutoFetchState.status === "verified"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                        : smsAutoFetchState.status === "checking"
+                        ? "border-indigo-300 bg-indigo-50 text-indigo-950"
+                        : "border-amber-300 bg-amber-50 text-amber-950"
+                    }`}
+                  >
+                    {smsAutoFetchState.status === "verified" ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : smsAutoFetchState.status === "checking" ? (
+                      <RefreshCw className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5 animate-spin" />
+                    ) : (
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold">
+                        {smsAutoFetchState.status === "checking"
+                          ? `Auto-verifying ${smsAutoFetchState.gateway} TrxID ${smsAutoFetchState.trxId} (${smsAutoFetchState.secondsLeft}s)...`
+                          : smsAutoFetchState.status === "verified"
+                          ? `Verified Automatically · ${smsAutoFetchState.trxId}`
+                          : `Queued for Manual Review · ${smsAutoFetchState.trxId}`}
+                      </p>
+                      <p className="mt-0.5 opacity-90">{smsAutoFetchState.message}</p>
                     </div>
                   </div>
                 )}

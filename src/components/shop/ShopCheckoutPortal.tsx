@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Download,
   Headphones,
@@ -10,6 +11,7 @@ import {
   Minus,
   Plus,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
@@ -123,6 +125,11 @@ interface ShopCheckoutPortalProps {
   couponBusy?: boolean;
   onApplyCoupon?: (code: string) => Promise<void>;
   onRemoveCoupon?: () => void;
+  smsVerifyState?: {
+    status: "checking" | "verified" | "manual";
+    secondsLeft: number;
+    message: string;
+  } | null;
 }
 
 type WalletTabId = "agent" | "mobile" | "bank" | "crypto" | "auto";
@@ -584,6 +591,7 @@ export function ShopCheckoutPortal({
   couponBusy = false,
   onApplyCoupon,
   onRemoveCoupon,
+  smsVerifyState = null,
 }: ShopCheckoutPortalProps) {
   const [step, setStep] = useState<"select" | "pay">(initialStep);
   const [activeTab, setActiveTab] = useState<WalletTabId>("mobile");
@@ -927,6 +935,35 @@ export function ShopCheckoutPortal({
             </div>
 
             <div className="p-6 space-y-4">
+              {smsVerifyState && (
+                <div
+                  className={`rounded-2xl border p-3.5 flex items-start gap-3 text-xs ${
+                    smsVerifyState.status === "verified"
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                      : smsVerifyState.status === "checking"
+                      ? "border-blue-300 bg-blue-50 text-blue-950"
+                      : "border-amber-300 bg-amber-50 text-amber-950"
+                  }`}
+                >
+                  {smsVerifyState.status === "verified" ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  ) : smsVerifyState.status === "checking" ? (
+                    <RefreshCw className="w-4 h-4 text-blue-600 shrink-0 mt-0.5 animate-spin" />
+                  ) : (
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold">
+                      {smsVerifyState.status === "checking"
+                        ? `Auto-fetching incoming SMS (${smsVerifyState.secondsLeft}s)...`
+                        : smsVerifyState.status === "verified"
+                        ? "SMS Payment Verified Automatically!"
+                        : "Sent to Manual Verification"}
+                    </p>
+                    <p className="mt-0.5 opacity-90">{smsVerifyState.message}</p>
+                  </div>
+                </div>
+              )}
               <div className="space-y-3">
                 {orderReceipt.orders.map((ord) => (
                   <div

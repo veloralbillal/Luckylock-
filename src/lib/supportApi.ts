@@ -2,9 +2,16 @@ import { getStoredToken } from "./api";
 
 const CUSTOMER_TOKENS_STORAGE_KEY = "lw_support_customer_tokens_v1";
 
-// Representative auth token stays strictly in JS memory; HttpOnly cookie persists across reloads.
+// Tokens stay strictly in JS memory; HttpOnly cookies persist sessions safely across reloads.
 let inMemoryRepToken: string | null = null;
+let inMemoryCustomerTokens: Record<string, string> = {};
 let supportCsrfToken: string | null = null;
+
+try {
+  window.sessionStorage.removeItem(CUSTOMER_TOKENS_STORAGE_KEY);
+} catch {
+  // Ignore storage unavailability
+}
 
 export function setInMemoryRepToken(token: string | null) {
   inMemoryRepToken = token;
@@ -15,47 +22,26 @@ export function getInMemoryRepToken(): string | null {
 }
 
 export function getStoredCustomerChatTokens(): Record<string, string> {
-  try {
-    const raw = window.sessionStorage.getItem(CUSTOMER_TOKENS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object") return {};
-    const map: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === "string" && v.trim()) {
-        map[k] = v.trim();
-      }
-    }
-    return map;
-  } catch {
-    return {};
-  }
+  return { ...inMemoryCustomerTokens };
 }
 
 export function saveCustomerChatToken(chatId: string, token: string) {
-  try {
-    const existing = getStoredCustomerChatTokens();
-    existing[chatId] = token;
-    const keys = Object.keys(existing);
-    if (keys.length > 20) {
-      for (const oldKey of keys.slice(0, keys.length - 20)) {
-        delete existing[oldKey];
-      }
+  inMemoryCustomerTokens[chatId] = token;
+  const keys = Object.keys(inMemoryCustomerTokens);
+  if (keys.length > 20) {
+    for (const oldKey of keys.slice(0, keys.length - 20)) {
+      delete inMemoryCustomerTokens[oldKey];
     }
-    window.sessionStorage.setItem(CUSTOMER_TOKENS_STORAGE_KEY, JSON.stringify(existing));
-  } catch {
-    // Ignore storage unavailability
   }
 }
 
 export function getAllCustomerChatTokensList(): string[] {
-  return Object.values(getStoredCustomerChatTokens());
+  return Object.values(inMemoryCustomerTokens);
 }
 
 export function getCustomerTokenForChat(chatId: string | null | undefined): string | null {
   if (!chatId) return null;
-  const map = getStoredCustomerChatTokens();
-  return map[chatId] || null;
+  return inMemoryCustomerTokens[chatId] || null;
 }
 
 async function ensureSupportCsrfToken(): Promise<string> {
@@ -141,18 +127,9 @@ export async function supportRequest<T>(
 
 export function buildSupportAttachmentUrl(
   baseUrl: string,
-  options: { mode: "customer" | "representative" | "admin"; chatId?: string | null }
+  _options: { mode: "customer" | "representative" | "admin"; chatId?: string | null }
 ): string {
-  const params = new URLSearchParams();
-  if (options.mode === "customer") {
-    const token = getCustomerTokenForChat(options.chatId);
-    if (token) params.set("customerToken", token);
-  } else if (options.mode === "representative" && inMemoryRepToken) {
-    params.set("repToken", inMemoryRepToken);
-  }
-  const qs = params.toString();
-  if (!qs) return baseUrl;
-  return baseUrl.includes("?") ? `${baseUrl}&${qs}` : `${baseUrl}?${qs}`;
+  return baseUrl;
 }
 
 export function readFileAsDataUrl(file: File): Promise<string> {
@@ -215,20 +192,7 @@ export function connectSupportSocket(options: {
     if (!active) return;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const params = new URLSearchParams({ mode: options.mode });
-
-    if (options.mode === "customer") {
-      if (options.customerToken) {
-        params.set("customerToken", options.customerToken);
-      }
-      const mainToken = getStoredToken();
-      if (mainToken) params.set("token", mainToken);
-    } else if (options.mode === "representative") {
-      if (inMemoryRepToken) params.set("repToken", inMemoryRepToken);
-    } else if (options.mode === "admin") {
-      const mainToken = getStoredToken();
-      if (mainToken) params.set("token", mainToken);
-    }
-
+    // Session authentication relies on HttpOnly cookies sent during same-origin WebSocket upgrade.
     const wsUrl = `${protocol}//${window.location.host}/ws/support?${params.toString()}`;
     try {
       socket = new WebSocket(wsUrl);

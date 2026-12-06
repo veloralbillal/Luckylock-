@@ -1,23 +1,31 @@
 import {
   ArrowDownLeft,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   BarChart2,
   Bell,
+  BookOpen,
   Calendar,
   Camera,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Download,
   Eye,
   EyeOff,
   FileText,
   Gift,
+  Heart,
   History,
   KeyRound,
   Layers,
   LayoutDashboard,
+  Lightbulb,
+  Loader2,
   Lock,
   LogOut,
   MessageSquare,
@@ -37,6 +45,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTaka } from "../components/LotteryVisuals";
+import { SafeBlogHtmlView } from "../components/SafeBlogHtmlView";
 import { useToast } from "../components/ToastProvider";
 import { UserAvatar } from "../components/UserAvatar";
 import {
@@ -47,7 +56,10 @@ import {
 import { UserReferralTab } from "../components/user/UserReferralTab";
 import { WalletWorkspace } from "../components/WalletWorkspace";
 import { apiRequest } from "../lib/api";
+import { markdownToBlogHtml } from "../lib/blogHtml";
+import { useRealtimeEvents } from "../lib/realtime";
 import type {
+  BlogPostRecord,
   ChatSocialResponse,
   LotteryCampaign,
   LotteryResultRecord,
@@ -66,7 +78,8 @@ export type UserTab =
   | "transactions"
   | "results"
   | "notifications"
-  | "profile";
+  | "profile"
+  | "blog";
 
 interface UserDashboardProps {
   user: PublicUser;
@@ -84,6 +97,7 @@ interface UserDashboardProps {
   onOpenChat?: () => void;
   onOpenOtp?: () => void;
   onOpenVideoPromo?: () => void;
+  onOpenBlog?: (postId?: string) => void;
   onLogout?: () => void;
   newlyGeneratedTickets?: TicketRecord[];
   onClearNewlyGeneratedTickets?: () => void;
@@ -166,6 +180,7 @@ export function UserDashboard({
   onOpenChat,
   onOpenOtp,
   onOpenVideoPromo,
+  onOpenBlog,
   onLogout,
   newlyGeneratedTickets,
   onClearNewlyGeneratedTickets,
@@ -176,6 +191,11 @@ export function UserDashboard({
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<UserDashboardResponse | null>(null);
   const [social, setSocial] = useState<ChatSocialResponse | null>(null);
+  const [blogPosts, setBlogPosts] = useState<BlogPostRecord[]>([]);
+  const [blogLoading, setBlogLoading] = useState(true);
+  const [blogSearch, setBlogSearch] = useState("");
+  const [blogCategory, setBlogCategory] = useState("All");
+  const [activeBlogPost, setActiveBlogPost] = useState<BlogPostRecord | null>(null);
 
   // Privacy Balance Mask
   const [hideBalance, setHideBalance] = useState<boolean>(() => {
@@ -232,6 +252,9 @@ export function UserDashboard({
   const selectTab = (next: UserTab) => {
     setTab(next);
     onTabChange?.(next);
+    if (next === "blog" || next === "overview") {
+      void loadBlogPosts(true);
+    }
   };
 
   const toggleBalanceVisibility = () => {
@@ -270,9 +293,31 @@ export function UserDashboard({
     }
   }, [showToast]);
 
+  const loadBlogPosts = useCallback(async (silent = false) => {
+    if (!silent) setBlogLoading(true);
+    try {
+      const res = await apiRequest<{ posts: BlogPostRecord[] }>("/api/blog/posts");
+      if (Array.isArray(res.posts)) {
+        setBlogPosts(res.posts);
+        setActiveBlogPost((curr) =>
+          curr ? res.posts.find((p) => p.id === curr.id) || curr : null
+        );
+      }
+    } catch {
+      // Keep existing list on transient error
+    } finally {
+      if (!silent) setBlogLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadDashboard();
-  }, [loadDashboard, refreshKey]);
+    void loadBlogPosts(false);
+  }, [loadDashboard, loadBlogPosts, refreshKey]);
+
+  useRealtimeEvents(["blog:updated"], () => {
+    void loadBlogPosts(true);
+  });
 
   // Quick avatar upload directly from the Profile Hero banner
   const handleQuickPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -534,6 +579,28 @@ export function UserDashboard({
     [lotteries]
   );
 
+  const blogCategories = useMemo(() => {
+    const set = new Set<string>(["Draws & Fairness", "Shop & Digital", "Agent Tips", "Platform Updates"]);
+    for (const p of blogPosts) {
+      if (p.category) set.add(p.category);
+    }
+    return ["All", ...Array.from(set)];
+  }, [blogPosts]);
+
+  const filteredBlogPosts = useMemo(() => {
+    const q = blogSearch.trim().toLowerCase();
+    return blogPosts.filter((p) => {
+      if (blogCategory !== "All" && p.category !== blogCategory) return false;
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.excerpt.toLowerCase().includes(q) ||
+        p.author.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [blogPosts, blogCategory, blogSearch]);
+
   const primaryPillTabs: Array<{
     id: UserTab;
     label: string;
@@ -543,6 +610,7 @@ export function UserDashboard({
     { id: "draws", label: "Draws", icon: Layers },
     { id: "results", label: "Wins", icon: Trophy },
     { id: "transactions", label: "History", icon: History },
+    { id: "blog", label: "Blog", icon: BookOpen },
   ];
 
   const firstActiveLottery = useMemo(
@@ -869,12 +937,61 @@ export function UserDashboard({
               <ChevronRight className="w-4 h-4" />
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveBlogPost(null);
+              selectTab("blog");
+            }}
+            className={`group rounded-2xl bg-gradient-to-br from-[#2B175E]/95 via-[#181242] to-[#0A102E] border p-3.5 sm:p-4 text-left flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_18px_rgba(0,0,0,0.3)] cursor-pointer active:scale-[0.98] transition-all ${
+              tab === "blog"
+                ? "border-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.25)]"
+                : "border-purple-400/45 hover:border-amber-400/75"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <BookOpen className="w-6 h-6 sm:w-7 sm:h-7 text-amber-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm sm:text-base font-bold text-white truncate">Blog &amp; News</p>
+                <p className="text-[11px] sm:text-xs text-purple-200 font-mono tabular-nums truncate">
+                  {blogPosts.length} articles
+                </p>
+              </div>
+            </div>
+            <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/10 group-hover:bg-amber-400 group-hover:text-[#071128] text-slate-200 flex items-center justify-center shrink-0 transition-colors">
+              <ChevronRight className="w-4 h-4" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTab("results")}
+            className={`group rounded-2xl bg-gradient-to-br from-[#142552]/95 via-[#0B1738] to-[#08122C] border p-3.5 sm:p-4 text-left flex items-center justify-between gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_6px_18px_rgba(0,0,0,0.3)] cursor-pointer active:scale-[0.98] transition-all ${
+              tab === "results"
+                ? "border-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.2)]"
+                : "border-amber-400/35 hover:border-amber-400/70"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <Trophy className="w-6 h-6 sm:w-7 sm:h-7 text-amber-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm sm:text-base font-bold text-white truncate">My Winnings</p>
+                <p className="text-[11px] sm:text-xs text-emerald-300 font-mono tabular-nums truncate">
+                  {wonTicketsCount} wins
+                </p>
+              </div>
+            </div>
+            <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/10 group-hover:bg-amber-400 group-hover:text-[#071128] text-slate-200 flex items-center justify-center shrink-0 transition-colors">
+              <ChevronRight className="w-4 h-4" />
+            </span>
+          </button>
         </section>
 
-        {/* 5. GOLD SEGMENTED TAB BAR (Overview | Draws | Wins | History) */}
+        {/* 5. GOLD SEGMENTED TAB BAR (Overview | Draws | Wins | History | Blog) */}
         <nav
           aria-label="Profile sections"
-          className="rounded-full bg-[#0C193B]/95 border border-blue-400/25 p-1 flex items-center shadow-lg overflow-x-auto"
+          className="rounded-full bg-[#0C193B]/95 border border-blue-400/25 p-1 flex items-center shadow-lg"
         >
           {primaryPillTabs.map((item, idx) => {
             const Icon = item.icon;
@@ -888,13 +1005,13 @@ export function UserDashboard({
                 <button
                   type="button"
                   onClick={() => selectTab(item.id)}
-                  className={`flex-1 min-h-[40px] px-3 py-2 rounded-full text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
+                  className={`flex-1 min-h-[38px] sm:min-h-[40px] px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
                     active
                       ? "bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-400 text-[#071128] shadow-[0_4px_16px_rgba(251,191,36,0.38)]"
                       : "text-slate-200 hover:text-white"
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>{item.label}</span>
                 </button>
               </React.Fragment>
@@ -1250,6 +1367,90 @@ export function UserDashboard({
                         />
                       ))}
                     </div>
+                  </section>
+
+                  {/* LATEST BLOG & GUIDES SECTION IN USER PANEL OVERVIEW */}
+                  <section className="rounded-2xl bg-gradient-to-br from-[#111E46]/95 via-[#0B1738] to-[#08112B] border border-purple-400/35 p-4 sm:p-5 shadow-lg space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                          <BookOpen className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
+                            Blog &amp; Guides
+                          </h3>
+                          <p className="text-[11px] text-slate-300/80 truncate">
+                            Latest updates, winning tips &amp; announcements
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveBlogPost(null);
+                          selectTab("blog");
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <span>View All ({blogPosts.length})</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {blogLoading && blogPosts.length === 0 ? (
+                      <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-300">
+                        <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                        <span>Loading latest posts...</span>
+                      </div>
+                    ) : blogPosts.length === 0 ? (
+                      <p className="py-5 text-center text-xs text-slate-300/80">
+                        No blog posts published yet.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {blogPosts.slice(0, 3).map((post) => (
+                          <button
+                            key={post.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveBlogPost(post);
+                              selectTab("blog");
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                            className="group text-left rounded-xl border border-white/10 hover:border-amber-400/60 bg-[#08122E]/90 p-3 flex flex-col justify-between gap-2.5 transition-all cursor-pointer"
+                          >
+                            <div className="space-y-2">
+                              <div className="h-24 rounded-lg overflow-hidden border border-white/10 bg-slate-900">
+                                <img
+                                  src={post.imageUrl}
+                                  alt={post.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-1.5 text-[10px] text-slate-300">
+                                <span className="font-bold text-purple-300 truncate">{post.category}</span>
+                                <span className="text-slate-400 shrink-0">{post.date}</span>
+                              </div>
+                              <h4 className="text-xs sm:text-sm font-bold text-white group-hover:text-amber-300 line-clamp-2 leading-snug">
+                                {post.title}
+                              </h4>
+                            </div>
+
+                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/10">
+                              <span className="text-slate-400 font-mono tabular-nums">
+                                {post.readTime}
+                              </span>
+                              <span className="font-bold text-amber-300 inline-flex items-center gap-1">
+                                Read <ArrowRight className="w-3 h-3" />
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </section>
                 </div>
               )}
@@ -2214,6 +2415,251 @@ export function UserDashboard({
 
               {tab === "referrals" && (
                 <UserReferralTab currencySymbol={sym} siteName={settings.siteName} />
+              )}
+
+              {/* TAB 8: USER PANEL BLOG & GUIDES SECTION */}
+              {tab === "blog" && (
+                <div className="space-y-4">
+                  {activeBlogPost ? (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-5 shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setActiveBlogPost(null)}
+                          className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                          <span>All Posts</span>
+                        </button>
+
+                        {onOpenBlog && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenBlog(activeBlogPost.id)}
+                            className="min-h-[40px] px-4 rounded-xl bg-[#0D1A36] hover:bg-slate-900 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                            <span>Full Page &amp; Comments ({activeBlogPost.commentsCount ?? 0})</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="px-2.5 py-0.5 rounded-md bg-purple-50 text-purple-700 font-bold">
+                            {activeBlogPost.category}
+                          </span>
+                          <span>·</span>
+                          <span>{activeBlogPost.date}</span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 text-amber-700 font-semibold">
+                            <Clock className="w-3.5 h-3.5" />
+                            {activeBlogPost.readTime}
+                          </span>
+                        </div>
+
+                        <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
+                          {activeBlogPost.title}
+                        </h2>
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                          <span>By {activeBlogPost.author}</span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Eye className="w-3.5 h-3.5" />
+                            {activeBlogPost.views.toLocaleString()} views
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 text-rose-600 font-semibold tabular-nums">
+                            <Heart className="w-3.5 h-3.5 fill-current" />
+                            {activeBlogPost.likes}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="h-44 sm:h-60 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+                        <img
+                          src={activeBlogPost.imageUrl}
+                          alt={activeBlogPost.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="pt-1">
+                        <SafeBlogHtmlView
+                          html={
+                            activeBlogPost.contentMode === "markdown"
+                              ? markdownToBlogHtml(activeBlogPost.content)
+                              : activeBlogPost.content
+                          }
+                          theme="light"
+                        />
+                      </div>
+
+                      {activeBlogPost.highlights.length > 0 && (
+                        <ul className="space-y-2 pt-3 border-t border-slate-100">
+                          {activeBlogPost.highlights.map((item, idx) => (
+                            <li
+                              key={idx}
+                              className="flex items-center gap-2 text-sm font-semibold text-slate-800"
+                            >
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {(activeBlogPost.calloutTitle || activeBlogPost.calloutBody) && (
+                        <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-4 flex items-start gap-3">
+                          <Lightbulb className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            {activeBlogPost.calloutTitle && (
+                              <p className="text-sm font-bold text-slate-900">
+                                {activeBlogPost.calloutTitle}
+                              </p>
+                            )}
+                            {activeBlogPost.calloutBody && (
+                              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                                {activeBlogPost.calloutBody}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-sm">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <h2 className="text-lg font-bold text-slate-900">Blog &amp; Guides</h2>
+                          <p className="text-xs text-slate-500">
+                            Official platform articles, winner strategies &amp; updates
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void loadBlogPosts(false)}
+                            className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${blogLoading ? "animate-spin" : ""}`} />
+                            <span>Refresh</span>
+                          </button>
+                          {onOpenBlog && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenBlog()}
+                              className="min-h-[40px] px-3.5 rounded-xl bg-[#0D1A36] hover:bg-slate-900 text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            >
+                              <BookOpen className="w-3.5 h-3.5" />
+                              <span>Full Blog Page</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                          {blogCategories.map((cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setBlogCategory(cat)}
+                              className={`min-h-[36px] px-3 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                blogCategory === cat
+                                  ? "bg-[#0D1A36] text-amber-300"
+                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="relative w-full sm:w-64">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="search"
+                            value={blogSearch}
+                            onChange={(e) => setBlogSearch(e.target.value)}
+                            placeholder="Search blog posts..."
+                            className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-slate-50 pl-9 pr-3 py-1.5 text-xs sm:text-sm focus:bg-white focus:border-amber-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {blogLoading && blogPosts.length === 0 ? (
+                        <div className="py-12 flex items-center justify-center gap-2 text-sm text-slate-500">
+                          <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+                          <span>Loading blog posts...</span>
+                        </div>
+                      ) : filteredBlogPosts.length === 0 ? (
+                        <div className="py-12 text-center space-y-2 border border-dashed border-slate-200 rounded-xl">
+                          <BookOpen className="w-7 h-7 text-slate-400 mx-auto" />
+                          <p className="text-sm font-bold text-slate-700">No published blog posts found</p>
+                          <p className="text-xs text-slate-500">
+                            Published posts from the Admin Panel will appear here automatically.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {filteredBlogPosts.map((post) => (
+                            <div
+                              key={post.id}
+                              onClick={() => {
+                                setActiveBlogPost(post);
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                              className="group rounded-2xl border border-slate-200 hover:border-amber-400 bg-white hover:shadow-md p-3.5 flex flex-col justify-between gap-3 cursor-pointer transition-all"
+                            >
+                              <div className="space-y-2.5">
+                                <div className="h-36 rounded-xl overflow-hidden border border-slate-100 bg-slate-100">
+                                  <img
+                                    src={post.imageUrl}
+                                    alt={post.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  />
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                                  <span className="font-bold text-purple-700 truncate">
+                                    {post.category}
+                                  </span>
+                                  <span className="shrink-0">{post.date}</span>
+                                </div>
+                                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-amber-700 line-clamp-2 leading-snug">
+                                  {post.title}
+                                </h3>
+                                <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                                  {post.excerpt}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                                <div className="flex items-center gap-3 text-slate-500 font-semibold tabular-nums">
+                                  <span className="inline-flex items-center gap-1 text-rose-600">
+                                    <Heart className="w-3.5 h-3.5 fill-current" />
+                                    {post.likes}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
+                                    {post.commentsCount ?? 0}
+                                  </span>
+                                </div>
+                                <span className="inline-flex items-center gap-1 font-bold text-[#0D1A36] group-hover:text-amber-700">
+                                  Read Article <ArrowRight className="w-3.5 h-3.5" />
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
                 </div>
               )}

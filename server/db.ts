@@ -20,6 +20,8 @@ import type {
   ServerClusterConfig,
   ShopItem,
   SiteSettings,
+  SmsForwarderConfig,
+  TelegramBotConfig,
   User,
 } from "./types";
 
@@ -64,6 +66,11 @@ function createSeedDatabase(): LotteryDatabase {
   const player2Id = "u_player_nusrat";
   const player3Id = "u_player_tanvir";
 
+  const adminSeedPass = (process.env.ADMIN_SEED_PASSWORD || "").trim() || "Admin123";
+  const adminSeedPin = (process.env.ADMIN_SEED_PIN || "").trim() || "1234";
+  const modSeedPass = (process.env.MOD_SEED_PASSWORD || "").trim() || "Mod123";
+  const playerSeedPass = (process.env.PLAYER_SEED_PASSWORD || "").trim() || "Player123";
+
   const users: User[] = [
     {
       id: adminId,
@@ -72,7 +79,7 @@ function createSeedDatabase(): LotteryDatabase {
       email: "admin@lotterywinner.app",
       phone: "01700000001",
       avatarUrl: buildSvgAvatar("System Administrator", 0),
-      passwordHash: hashPassword("Admin123"),
+      passwordHash: hashPassword(adminSeedPass),
       role: "admin",
       status: "active",
       balance: 55000,
@@ -80,7 +87,7 @@ function createSeedDatabase(): LotteryDatabase {
       totalDeposited: 55000,
       totalWithdrawn: 0,
       winsCount: 0,
-      securityPinHash: hashPassword("1234"),
+      securityPinHash: hashPassword(adminSeedPin),
       pinLockEnabled: false,
       createdAt: pastHours(240),
       updatedAt: isoNow,
@@ -92,7 +99,7 @@ function createSeedDatabase(): LotteryDatabase {
       email: "mod@lotterywinner.app",
       phone: "01700000002",
       avatarUrl: buildSvgAvatar("Operations Moderator", 1),
-      passwordHash: hashPassword("Mod123"),
+      passwordHash: hashPassword(modSeedPass),
       role: "moderator",
       status: "active",
       balance: 5000,
@@ -112,7 +119,7 @@ function createSeedDatabase(): LotteryDatabase {
       email: "player@lotterywinner.app",
       phone: "01711223344",
       avatarUrl: buildSvgAvatar("Arif Rahman", 2),
-      passwordHash: hashPassword("Player123"),
+      passwordHash: hashPassword(playerSeedPass),
       role: "user",
       status: "active",
       balance: 1850,
@@ -132,7 +139,7 @@ function createSeedDatabase(): LotteryDatabase {
       email: "nusrat@lotterywinner.app",
       phone: "01822334455",
       avatarUrl: buildSvgAvatar("Nusrat Karim", 4),
-      passwordHash: hashPassword("Player123"),
+      passwordHash: hashPassword(playerSeedPass),
       role: "user",
       status: "active",
       balance: 920,
@@ -152,7 +159,7 @@ function createSeedDatabase(): LotteryDatabase {
       email: "tanvir@lotterywinner.app",
       phone: "01933445566",
       avatarUrl: buildSvgAvatar("Tanvir Bashar", 5),
-      passwordHash: hashPassword("Player123"),
+      passwordHash: hashPassword(playerSeedPass),
       role: "user",
       status: "active",
       balance: 650,
@@ -1255,6 +1262,10 @@ function createSeedDatabase(): LotteryDatabase {
     security: createDefaultSecurityRoom(),
     referrals: createDefaultReferralState(),
     liveSupport: createDefaultLiveSupportState(),
+    telegramBotConfig: createDefaultTelegramBotConfig(),
+    telegramBotLogs: [],
+    smsForwarderConfig: createDefaultSmsForwarderConfig(),
+    smsLogs: [],
     blogPosts: createSeedBlogPosts(),
     blogComments: createSeedBlogComments(),
   };
@@ -2444,24 +2455,24 @@ export function createDefaultServerCluster(): ServerClusterConfig {
       port: 3306,
       database: "veloralb_shop",
       username: "veloralb_billal",
-      password: "Z3[9T*x39URzna",
+      password: (process.env.DB_PRIMARY_PASSWORD || "").trim(),
       sslEnabled: false,
       poolMax: 20,
       lastStatus: "not_configured",
       lastLatencyMs: null,
       lastCheckedAt: null,
-      lastMessage: "Direct Load Balancing MySQL configured (veloralb_shop @ localhost:3306). Click Run Live Health Check to verify TCP.",
+      lastMessage: "Primary MySQL configured (click Test DB 1 after entering credentials or setting DB_PRIMARY_PASSWORD).",
     },
     php: {
       enabled: true,
       mode: "bridge_api",
       endpointUrl: "",
-      bridgeApiKey: "Billal2026@bd",
+      bridgeApiKey: (process.env.DB_BRIDGE_SECRET || "").trim(),
       bridgeHeaderName: "X-Bridge-Key",
       bridgeDbHost: "localhost",
       bridgeDbName: "veloralb_lottery",
       bridgeDbUser: "veloralb_billal",
-      bridgeDbPassword: "Z3[9T*x39URzna",
+      bridgeDbPassword: (process.env.DB_PRIMARY_PASSWORD || "").trim(),
       bridgeAllowedOrigins: "*",
       bridgeLastHttpCode: null,
       bridgeLastLatencyMs: null,
@@ -2469,17 +2480,54 @@ export function createDefaultServerCluster(): ServerClusterConfig {
       manualDbPort: 3306,
       manualDbName: "veloralb_shop",
       manualDbUser: "veloralb_billal",
-      manualDbPassword: "Z3[9T*x39URzna",
+      manualDbPassword: (process.env.DB_SECONDARY_PASSWORD || "").trim(),
       manualDbLastStatus: "not_configured",
       manualDbLastLatencyMs: null,
-      manualDbLastMessage: "Direct Load Balancing MySQL ready: veloralb_shop @ localhost:3306 (User: veloralb_billal). Click Test Manual DB Connection.",
+      manualDbLastMessage: "Secondary Load Balancing MySQL ready. Configure DB 2 password or DB_SECONDARY_PASSWORD on server.",
       targetVersion: "8.3",
       fpmPort: 9000,
       lastStatus: "configured",
       detectedVersion: null,
       lastCheckedAt: null,
-      lastMessage: "Configured & Ready — Option 1 (bridge.php · X-Bridge-Key · veloralb_lottery) & Option 2 (Direct Load Balance DB · veloralb_shop). Paste your cPanel bridge.php URL and click Send Test Request.",
+      lastMessage: "PHP Bridge configured. Set DB_BRIDGE_SECRET on the server or generate a strong key in Admin -> Server.",
     },
+    updatedAt: now,
+  };
+}
+
+export function createDefaultTelegramBotConfig(): TelegramBotConfig {
+  const now = new Date().toISOString();
+  return {
+    enabled: false,
+    botToken: (process.env.TELEGRAM_BOT_TOKEN || "").trim(),
+    botUsername: null,
+    adminChatId: (process.env.TELEGRAM_ADMIN_CHAT_ID || "").trim(),
+    webhookSecret: generateOtpSecret().replace(/[^A-Za-z0-9]/g, "").slice(0, 32) || generateId("tgsec"),
+    connectionMode: "polling",
+    lastUpdateOffset: 0,
+    notifyDigitalOrders: true,
+    notifyAllShopOrders: false,
+    allowRemoteBotControl: true,
+    lastHealthStatus: "not_configured",
+    lastHealthMessage: "Enter your BotFather token & Admin Chat ID to enable live order control.",
+    lastCheckedAt: null,
+    updatedAt: now,
+  };
+}
+
+export function createDefaultSmsForwarderConfig(): SmsForwarderConfig {
+  const now = new Date().toISOString();
+  return {
+    enabled: true,
+    secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m",
+    autoMatchOrders: true,
+    matchTimeoutSeconds: 300,
+    remoteSyncEnabled: true,
+    remoteViewUrl: "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
+    lastSyncedAt: null,
+    lastSyncStatus: "idle",
+    lastSyncMessage: "Ready to fetch SMS logs from PHP endpoint.",
+    devices: [],
     updatedAt: now,
   };
 }
@@ -2506,7 +2554,13 @@ function loadDbFromDisk(): LotteryDatabase {
       raw = fs.readFileSync(DB_BACKUP_FILE, "utf8");
     }
     const parsed = JSON.parse(raw) as LotteryDatabase;
-    const seeded = createSeedDatabase();
+    let cachedSeeded: LotteryDatabase | null = null;
+    const getSeeded = (): LotteryDatabase => {
+      if (!cachedSeeded) {
+        cachedSeeded = createSeedDatabase();
+      }
+      return cachedSeeded;
+    };
     if (!Array.isArray(parsed.chatMessages)) {
       parsed.chatMessages = [];
     }
@@ -2526,34 +2580,40 @@ function loadDbFromDisk(): LotteryDatabase {
       parsed.banners = [];
     }
     if (!parsed.banners.some((b) => b.placement === "hero")) {
-      const defaults = seeded.banners.filter((b) => b.placement === "hero");
+      const defaults = getSeeded().banners.filter((b) => b.placement === "hero");
       parsed.banners = [...defaults, ...parsed.banners];
     }
     if (!Array.isArray(parsed.shopItems) || parsed.shopItems.length === 0) {
-      parsed.shopItems = seeded.shopItems;
+      parsed.shopItems = getSeeded().shopItems;
     } else {
-      const existingIds = new Set(parsed.shopItems.map((i) => i.id));
-      // Upgrade legacy shopItems with category/deliveryMode/imageKey metadata
-      const seedById = new Map(seeded.shopItems.map((s) => [s.id, s]));
-      parsed.shopItems = parsed.shopItems.map((item) => {
-        const seedMatch = seedById.get(item.id);
-        return {
-          ...seedMatch,
-          ...item,
-          category: item.category || seedMatch?.category || "digital",
-          deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
-          imageKey: item.imageKey || seedMatch?.imageKey,
-          isActive: item.isActive ?? true,
-        };
-      });
-      // Additively append newly seeded e-commerce catalog items if missing (only once when legacy 4-item list detected)
+      const needsShopMetaUpgrade = parsed.shopItems.some(
+        (item) => !item.category || !item.deliveryMode || item.isActive === undefined
+      );
       const hasEcommerceCats = parsed.shopItems.some(
         (i) => i.category === "cyber_pack" || i.category === "physical" || i.category === "smm"
       );
-      if (!hasEcommerceCats) {
-        for (const seedItem of seeded.shopItems) {
-          if (!existingIds.has(seedItem.id)) {
-            parsed.shopItems.push(seedItem);
+      if (needsShopMetaUpgrade || !hasEcommerceCats) {
+        const seedItems = getSeeded().shopItems;
+        const existingIds = new Set(parsed.shopItems.map((i) => i.id));
+        if (needsShopMetaUpgrade) {
+          const seedById = new Map(seedItems.map((s) => [s.id, s]));
+          parsed.shopItems = parsed.shopItems.map((item) => {
+            const seedMatch = seedById.get(item.id);
+            return {
+              ...seedMatch,
+              ...item,
+              category: item.category || seedMatch?.category || "digital",
+              deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
+              imageKey: item.imageKey || seedMatch?.imageKey,
+              isActive: item.isActive ?? true,
+            };
+          });
+        }
+        if (!hasEcommerceCats) {
+          for (const seedItem of seedItems) {
+            if (!existingIds.has(seedItem.id)) {
+              parsed.shopItems.push(seedItem);
+            }
           }
         }
       }
@@ -2582,31 +2642,67 @@ function loadDbFromDisk(): LotteryDatabase {
     if (!Array.isArray(parsed.blogComments)) {
       parsed.blogComments = createSeedBlogComments();
     }
+    if (!parsed.telegramBotConfig || typeof parsed.telegramBotConfig !== "object") {
+      parsed.telegramBotConfig = createDefaultTelegramBotConfig();
+    } else {
+      const defTg = createDefaultTelegramBotConfig();
+      parsed.telegramBotConfig = {
+        ...defTg,
+        ...parsed.telegramBotConfig,
+        botToken: (process.env.TELEGRAM_BOT_TOKEN || "").trim() || parsed.telegramBotConfig.botToken || "",
+        adminChatId:
+          (process.env.TELEGRAM_ADMIN_CHAT_ID || "").trim() || parsed.telegramBotConfig.adminChatId || "",
+        webhookSecret: parsed.telegramBotConfig.webhookSecret || defTg.webhookSecret,
+      };
+    }
+    if (!Array.isArray(parsed.telegramBotLogs)) {
+      parsed.telegramBotLogs = [];
+    }
+    if (!parsed.smsForwarderConfig || typeof parsed.smsForwarderConfig !== "object") {
+      parsed.smsForwarderConfig = createDefaultSmsForwarderConfig();
+    } else {
+      const defSms = createDefaultSmsForwarderConfig();
+      parsed.smsForwarderConfig = {
+        ...defSms,
+        ...parsed.smsForwarderConfig,
+      };
+    }
+    if (!Array.isArray(parsed.smsLogs)) {
+      parsed.smsLogs = [];
+    }
     if (!parsed.liveSupport || typeof parsed.liveSupport !== "object") {
       parsed.liveSupport = createDefaultLiveSupportState();
     } else {
-      const def = createDefaultLiveSupportState();
+      let cachedLiveDef: LiveSupportState | null = null;
+      const getLiveDef = (): LiveSupportState => {
+        if (!cachedLiveDef) {
+          cachedLiveDef = createDefaultLiveSupportState();
+        }
+        return cachedLiveDef;
+      };
       if (!Array.isArray(parsed.liveSupport.departments) || parsed.liveSupport.departments.length === 0) {
-        parsed.liveSupport.departments = def.departments;
+        parsed.liveSupport.departments = getLiveDef().departments;
       }
       if (!Array.isArray(parsed.liveSupport.representatives)) {
-        parsed.liveSupport.representatives = def.representatives;
+        parsed.liveSupport.representatives = getLiveDef().representatives;
       }
       if (!Array.isArray(parsed.liveSupport.chats)) parsed.liveSupport.chats = [];
       if (!Array.isArray(parsed.liveSupport.messages)) parsed.liveSupport.messages = [];
       if (!Array.isArray(parsed.liveSupport.attachments)) parsed.liveSupport.attachments = [];
       if (!Array.isArray(parsed.liveSupport.assignments)) parsed.liveSupport.assignments = [];
       if (!Array.isArray(parsed.liveSupport.ratings)) parsed.liveSupport.ratings = [];
-      if (!Array.isArray(parsed.liveSupport.presence)) parsed.liveSupport.presence = def.presence;
+      if (!Array.isArray(parsed.liveSupport.presence)) {
+        parsed.liveSupport.presence = getLiveDef().presence;
+      }
       if (!parsed.liveSupport.settings) {
-        parsed.liveSupport.settings = def.settings;
+        parsed.liveSupport.settings = getLiveDef().settings;
       }
     }
     if (!Array.isArray(parsed.agents) || parsed.agents.length < 64) {
       const existingByDistrict = new Map(
         (Array.isArray(parsed.agents) ? parsed.agents : []).map((a) => [a.district.toLowerCase(), a])
       );
-      parsed.agents = seeded.agents.map((seedAgent) => {
+      parsed.agents = getSeeded().agents.map((seedAgent) => {
         const prev = existingByDistrict.get(seedAgent.district.toLowerCase());
         return prev ? { ...seedAgent, ...prev } : seedAgent;
       });
@@ -2705,24 +2801,24 @@ function loadDbFromDisk(): LotteryDatabase {
       parsed.serverCluster.mysql = {
         ...defCluster.mysql,
         ...(parsed.serverCluster.mysql || {}),
-        password: parsed.serverCluster.mysql?.password ?? defCluster.mysql.password,
+        password: (process.env.DB_PRIMARY_PASSWORD || "").trim() || parsed.serverCluster.mysql?.password || "",
       };
       parsed.serverCluster.php = {
         ...defPhp,
         ...(parsed.serverCluster.php || {}),
         mode: parsed.serverCluster.php?.mode || "bridge_api",
-        bridgeApiKey: parsed.serverCluster.php?.bridgeApiKey || defPhp.bridgeApiKey,
+        bridgeApiKey: (process.env.DB_BRIDGE_SECRET || "").trim() || parsed.serverCluster.php?.bridgeApiKey || "",
         bridgeHeaderName: parsed.serverCluster.php?.bridgeHeaderName || "X-Bridge-Key",
         bridgeDbHost: parsed.serverCluster.php?.bridgeDbHost || defPhp.bridgeDbHost,
         bridgeDbName: parsed.serverCluster.php?.bridgeDbName || defPhp.bridgeDbName,
         bridgeDbUser: parsed.serverCluster.php?.bridgeDbUser || defPhp.bridgeDbUser,
-        bridgeDbPassword: parsed.serverCluster.php?.bridgeDbPassword || defPhp.bridgeDbPassword,
+        bridgeDbPassword: (process.env.DB_PRIMARY_PASSWORD || "").trim() || parsed.serverCluster.php?.bridgeDbPassword || "",
         bridgeAllowedOrigins: parsed.serverCluster.php?.bridgeAllowedOrigins || defPhp.bridgeAllowedOrigins,
         manualDbHost: parsed.serverCluster.php?.manualDbHost || parsed.serverCluster.mysql?.host || "localhost",
         manualDbPort: parsed.serverCluster.php?.manualDbPort || parsed.serverCluster.mysql?.port || 3306,
         manualDbName: parsed.serverCluster.php?.manualDbName || parsed.serverCluster.mysql?.database || "veloralb_shop",
         manualDbUser: parsed.serverCluster.php?.manualDbUser || parsed.serverCluster.mysql?.username || "veloralb_billal",
-        manualDbPassword: parsed.serverCluster.php?.manualDbPassword || defPhp.manualDbPassword,
+        manualDbPassword: (process.env.DB_SECONDARY_PASSWORD || "").trim() || parsed.serverCluster.php?.manualDbPassword || "",
         manualDbLastStatus: parsed.serverCluster.php?.manualDbLastStatus || "not_configured",
         manualDbLastLatencyMs: parsed.serverCluster.php?.manualDbLastLatencyMs ?? null,
         manualDbLastMessage: parsed.serverCluster.php?.manualDbLastMessage || defPhp.manualDbLastMessage,
@@ -2742,11 +2838,30 @@ function loadDbFromDisk(): LotteryDatabase {
       parsed.settings.videoPromoRules =
         "আমাদের ওয়েবসাইট নিয়ে YouTube, TikTok, Facebook বা Instagram-এ প্রমোশনাল ভিডিও তৈরি করে লিংক সাবমিট করুন। অ্যাডমিন ভিডিও চেক করে আপনার অ্যাকাউন্টে রিওয়ার্ড টাকা যোগ করে দেবেন।";
     }
+    const defaultPopupEvent = {
+      enabled: true,
+      eventTag: "Special Jackpot Event",
+      title: "Mega Bonus Week Is Live",
+      subtitle: "Verified Multi-Tier Draws · Instant bKash & Nagad Payouts",
+      message:
+        "Join active lottery draws today for verified SHA-256 results, instant wallet prize settlements, and bonus Lucky Wheel spins on deposits.",
+      imageUrl: "",
+      ctaLabel: "Explore Active Draws",
+      ctaTarget: "#campaigns",
+      cancelLabel: "Cancel",
+      allowCancel: true,
+      showOncePerSession: true,
+      delaySeconds: 0,
+      startsAt: "",
+      endsAt: "",
+      theme: "navy_gold" as const,
+      updatedAt: new Date().toISOString(),
+    };
     if (!parsed.settings.popupEvent || typeof parsed.settings.popupEvent !== "object") {
-      parsed.settings.popupEvent = seeded.settings.popupEvent;
+      parsed.settings.popupEvent = defaultPopupEvent;
     } else {
       parsed.settings.popupEvent = {
-        ...seeded.settings.popupEvent,
+        ...defaultPopupEvent,
         ...parsed.settings.popupEvent,
         allowCancel: parsed.settings.popupEvent.allowCancel !== false,
         cancelLabel:
@@ -2787,13 +2902,13 @@ function loadDbFromDisk(): LotteryDatabase {
       }
     }
     if (!parsed.users.some((u) => u.id === "u_player_tanvir")) {
-      const tanvir = seeded.users.find((u) => u.id === "u_player_tanvir");
+      const tanvir = getSeeded().users.find((u) => u.id === "u_player_tanvir");
       if (tanvir) parsed.users.push(tanvir);
     }
     ensureReferralState(parsed);
     ensureUserReferralFields(parsed.users);
     if (!parsed.winners.some((w) => w.id === "win_seed_3")) {
-      const win3 = seeded.winners.find((w) => w.id === "win_seed_3");
+      const win3 = getSeeded().winners.find((w) => w.id === "win_seed_3");
       if (win3) parsed.winners.push(win3);
     }
     const fast10 = parsed.lotteries.find((l) => l.id === "lot-1" && l.entryFee === 10);
@@ -2805,50 +2920,61 @@ function loadDbFromDisk(): LotteryDatabase {
       fast10.soldTickets = actualSold;
     }
     if (!Array.isArray(parsed.categories) || parsed.categories.length === 0) {
-      parsed.categories = seeded.categories;
+      parsed.categories = getSeeded().categories;
     } else {
-      const seedCatById = new Map(seeded.categories.map((c) => [c.id, c]));
-      parsed.categories = parsed.categories.map((cat) => {
-        const seedMatch = seedCatById.get(cat.id);
-        if (Array.isArray(cat.prizeTiers) && cat.prizeTiers.length > 0) {
+      const needsCategoryUpgrade =
+        parsed.categories.some(
+          (cat) =>
+            !Array.isArray(cat.prizeTiers) ||
+            cat.prizeTiers.length === 0 ||
+            cat.defaultEntryFee == null ||
+            cat.defaultParticipants == null
+        ) || !parsed.categories.some((c) => c.id === "c8");
+      if (needsCategoryUpgrade) {
+        const seedCategories = getSeeded().categories;
+        const seedCatById = new Map(seedCategories.map((c) => [c.id, c]));
+        parsed.categories = parsed.categories.map((cat) => {
+          const seedMatch = seedCatById.get(cat.id);
+          if (Array.isArray(cat.prizeTiers) && cat.prizeTiers.length > 0) {
+            return {
+              ...cat,
+              defaultEntryFee: cat.defaultEntryFee ?? seedMatch?.defaultEntryFee ?? 20,
+              defaultParticipants: cat.defaultParticipants ?? seedMatch?.defaultParticipants ?? 20,
+            };
+          }
+          if (seedMatch) {
+            return {
+              ...cat,
+              defaultEntryFee: cat.defaultEntryFee ?? seedMatch.defaultEntryFee,
+              defaultParticipants: cat.defaultParticipants ?? seedMatch.defaultParticipants,
+              description: cat.description ?? seedMatch.description,
+              prizeTiers: seedMatch.prizeTiers,
+            };
+          }
+          const parsedNums = String(cat.defaultPrizes || "500")
+            .split(",")
+            .map((v) => Number(v.trim()))
+            .filter((n) => Number.isFinite(n) && n > 0);
+          const tiers =
+            parsedNums.length > 0
+              ? parsedNums.map((amt, idx) => ({
+                  rankPosition: idx + 1,
+                  title: idx === 0 ? "1st Prize" : `Rank #${idx + 1}`,
+                  winnersCount: 1,
+                  amount: amt,
+                }))
+              : [{ rankPosition: 1, title: "Grand Prize", winnersCount: 1, amount: 500 }];
           return {
             ...cat,
-            defaultEntryFee: cat.defaultEntryFee ?? seedMatch?.defaultEntryFee ?? 20,
-            defaultParticipants: cat.defaultParticipants ?? seedMatch?.defaultParticipants ?? 20,
+            defaultEntryFee: cat.defaultEntryFee ?? 20,
+            defaultParticipants: cat.defaultParticipants ?? Math.max(20, tiers.length * 2),
+            prizeTiers: tiers,
           };
+        });
+        if (!parsed.categories.some((c) => c.id === "c8")) {
+          const multi20 = seedCategories.find((c) => c.id === "c8");
+          if (multi20) parsed.categories.push(multi20);
         }
-        if (seedMatch) {
-          return {
-            ...cat,
-            defaultEntryFee: cat.defaultEntryFee ?? seedMatch.defaultEntryFee,
-            defaultParticipants: cat.defaultParticipants ?? seedMatch.defaultParticipants,
-            description: cat.description ?? seedMatch.description,
-            prizeTiers: seedMatch.prizeTiers,
-          };
-        }
-        const parsedNums = String(cat.defaultPrizes || "500")
-          .split(",")
-          .map((v) => Number(v.trim()))
-          .filter((n) => Number.isFinite(n) && n > 0);
-        const tiers =
-          parsedNums.length > 0
-            ? parsedNums.map((amt, idx) => ({
-                rankPosition: idx + 1,
-                title: idx === 0 ? "1st Prize" : `Rank #${idx + 1}`,
-                winnersCount: 1,
-                amount: amt,
-              }))
-            : [{ rankPosition: 1, title: "Grand Prize", winnersCount: 1, amount: 500 }];
-        return {
-          ...cat,
-          defaultEntryFee: cat.defaultEntryFee ?? 20,
-          defaultParticipants: cat.defaultParticipants ?? Math.max(20, tiers.length * 2),
-          prizeTiers: tiers,
-        };
-      });
-      if (!parsed.categories.some((c) => c.id === "c8")) {
-        const multi20 = seeded.categories.find((c) => c.id === "c8");
-        if (multi20) parsed.categories.push(multi20);
       }
     }
 

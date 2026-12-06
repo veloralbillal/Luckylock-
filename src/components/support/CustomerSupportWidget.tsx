@@ -23,7 +23,6 @@ import {
   buildSupportAttachmentUrl,
   connectSupportSocket,
   formatBytes,
-  getAllCustomerChatTokensList,
   getCustomerTokenForChat,
   playSoftNotificationTone,
   readFileAsDataUrl,
@@ -158,9 +157,7 @@ export function CustomerSupportWidget({
 
   useEffect(() => {
     void loadConfig();
-    if (user || getAllCustomerChatTokensList().length > 0) {
-      void loadMyChats();
-    }
+    void loadMyChats();
   }, [loadConfig, loadMyChats, user]);
 
   const markChatRead = useCallback(async (chatId: string) => {
@@ -592,9 +589,7 @@ export function CustomerSupportWidget({
               onClick={() => {
                 setOpen(true);
                 void loadConfig();
-                if (user || getAllCustomerChatTokensList().length > 0) {
-                  void loadMyChats(Boolean(viewingClosedChat));
-                }
+                void loadMyChats(Boolean(viewingClosedChat));
               }}
               aria-label="Open Live Customer Support"
               className="relative group flex items-center gap-2.5 rounded-full bg-slate-900 hover:bg-indigo-600 text-white px-4 py-3 shadow-xl shadow-indigo-950/25 border border-white/15 transition-colors duration-200 cursor-pointer"

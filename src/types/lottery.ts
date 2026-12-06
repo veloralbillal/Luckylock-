@@ -1431,6 +1431,70 @@ export interface AdminSmtpLiveResponse {
   logs: SmtpEmailLogRecord[];
 }
 
+export type TelegramBotEventType =
+  | "digital_order_alert"
+  | "manual_message"
+  | "order_action"
+  | "webhook_command"
+  | "test_connection";
+
+export interface TelegramDetectedChat {
+  chatId: string;
+  displayName: string;
+  username: string | null;
+  type: string;
+  lastText: string;
+  seenAt: string;
+}
+
+export interface PublicTelegramBotConfig {
+  enabled: boolean;
+  hasBotToken: boolean;
+  botUsername: string | null;
+  adminChatId: string;
+  webhookUrl: string;
+  connectionMode: "polling" | "webhook";
+  lastUpdateOffset: number;
+  notifyDigitalOrders: boolean;
+  notifyAllShopOrders: boolean;
+  allowRemoteBotControl: boolean;
+  detectedChats?: TelegramDetectedChat[];
+  lastHealthStatus: "connected" | "error" | "not_configured" | "disabled";
+  lastHealthMessage: string;
+  lastCheckedAt: string | null;
+  updatedAt: string;
+}
+
+export interface TelegramBotLogRecord {
+  id: string;
+  direction: "outbound" | "inbound" | "action";
+  orderId: string | null;
+  chatId: string;
+  eventType: TelegramBotEventType;
+  messagePreview: string;
+  status: "sent" | "received" | "applied" | "failed";
+  telegramMessageId?: number | null;
+  errorMessage?: string | null;
+  createdAt: string;
+}
+
+export interface AdminTelegramBotLiveResponse {
+  success: boolean;
+  serverTime: string;
+  config: PublicTelegramBotConfig;
+  stats: {
+    totalLogs: number;
+    alertsSent: number;
+    manualMessages: number;
+    botActions: number;
+    failedCount: number;
+    digitalOrdersCount: number;
+    pendingDigitalCount: number;
+  };
+  digitalOrders: ShopOrderRecord[];
+  logs: TelegramBotLogRecord[];
+}
+
 export interface LotteryOneMinuteWarningPayload {
   warningId: string;
   lotteryId: string;
@@ -1581,7 +1645,7 @@ export interface PhpStackConfig {
   bridgeHeaderName: string;
   bridgeApiKey?: string;
   hasBridgeApiKey?: boolean;
-  bridgeApiKeyPreview?: string;
+  bridgeKeySource?: "env" | "vault" | "unset";
   bridgeDbHost: string;
   bridgeDbName: string;
   bridgeDbUser: string;
@@ -1597,7 +1661,7 @@ export interface PhpStackConfig {
   bridge2HeaderName?: string;
   bridge2ApiKey?: string;
   hasBridge2ApiKey?: boolean;
-  bridge2ApiKeyPreview?: string;
+  bridge2KeySource?: "env" | "vault" | "unset";
   bridge2DbHost?: string;
   bridge2DbName?: string;
   bridge2DbUser?: string;
@@ -1665,6 +1729,26 @@ export interface AdminServerStatusResponse {
   success: boolean;
   cluster: ServerClusterConfig;
   runtime: ServerRuntimeMetrics;
+}
+
+export interface ServerSecurityCheckItem {
+  id: string;
+  title: string;
+  category: "network" | "database" | "auth" | "runtime";
+  status: "pass" | "warn" | "fail";
+  detail: string;
+  recommendation: string;
+}
+
+export interface AdminSecurityCheckResponse {
+  success: boolean;
+  score: number;
+  grade: string;
+  passedCount: number;
+  warnCount: number;
+  failCount: number;
+  checkedAt: string;
+  checks: ServerSecurityCheckItem[];
 }
 
 export type ReferralCommissionTrigger = "signup" | "deposit" | "ticket_purchase";

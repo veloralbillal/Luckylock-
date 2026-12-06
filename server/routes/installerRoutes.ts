@@ -15,6 +15,7 @@ import {
   getClientIp,
   hashPassword,
   sanitizeText,
+  setHttpOnlyCookie,
   signSessionToken,
 } from "../security";
 
@@ -310,6 +311,7 @@ export function createInstallerRouter() {
 
       const token = signSessionToken(configuredAdmin.id, configuredAdmin.role);
       const suggestedSessionSecret = crypto.randomBytes(32).toString("hex");
+      setHttpOnlyCookie(req, res, "lw_session", token, 7 * 86400);
 
       res.json({
         success: true,

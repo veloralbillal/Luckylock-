@@ -1,5 +1,4 @@
 import fs from "fs";
-import nodemailer from "nodemailer";
 import { withTransaction } from "../db";
 import { generateId } from "../security";
 import type {
@@ -109,8 +108,18 @@ export function hasCompleteSmtpCredentials(cfg: SmtpConfig): boolean {
   );
 }
 
-function buildTransporter(cfg: SmtpConfig) {
-  return nodemailer.createTransport({
+async function buildTransporter(cfg: SmtpConfig) {
+  let nodemailerMod: { createTransport?: (...args: unknown[]) => any; default?: { createTransport?: (...args: unknown[]) => any } };
+  try {
+    nodemailerMod = (await import("nodemailer")) as unknown as typeof nodemailerMod;
+  } catch {
+    throw new Error("SMTP email module (nodemailer) is not installed on the server. Run npm install to enable live emails.");
+  }
+  const createTransport = nodemailerMod.default?.createTransport || nodemailerMod.createTransport;
+  if (typeof createTransport !== "function") {
+    throw new Error("SMTP transport initializer is unavailable.");
+  }
+  return createTransport({
     host: cfg.host.trim(),
     port: Number(cfg.port) || 587,
     secure: Boolean(cfg.secure) || Number(cfg.port) === 465,
@@ -217,7 +226,7 @@ export async function verifySmtpConnection(cfg: SmtpConfig): Promise<{
 
   const started = Date.now();
   try {
-    const transporter = buildTransporter(cfg);
+    const transporter = await buildTransporter(cfg);
     await transporter.verify();
     const latencyMs = Math.max(1, Date.now() - started);
     return {
@@ -339,7 +348,7 @@ export async function deliverSmtpJob(job: QueuedSmtpJob): Promise<{
   const cfg = job.configSnapshot;
   const started = Date.now();
   try {
-    const transporter = buildTransporter(cfg);
+    const transporter = await buildTransporter(cfg);
     const fromEmail = cfg.fromEmail || cfg.username;
     const fromHeader = cfg.fromName
       ? `"${cfg.fromName.replace(/"/g, "")}" <${fromEmail}>`

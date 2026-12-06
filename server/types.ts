@@ -329,6 +329,8 @@ export interface Payment {
   agentId?: string | null;
   agentUsername?: string | null;
   agentDistrict?: string | null;
+  providerSessionId?: string | null;
+  providerVerifiedAt?: string | null;
   createdAt: string;
 }
 
@@ -946,7 +948,7 @@ export interface PhpStackConfig {
   endpointUrl: string;
   bridgeApiKey: string;
   hasBridgeApiKey?: boolean;
-  bridgeApiKeyPreview?: string;
+  bridgeKeySource?: "env" | "vault" | "unset";
   bridgeHeaderName: string;
   bridgeDbHost: string;
   bridgeDbName: string;
@@ -963,7 +965,7 @@ export interface PhpStackConfig {
   bridge2HeaderName?: string;
   bridge2ApiKey?: string;
   hasBridge2ApiKey?: boolean;
-  bridge2ApiKeyPreview?: string;
+  bridge2KeySource?: "env" | "vault" | "unset";
   bridge2DbHost?: string;
   bridge2DbName?: string;
   bridge2DbUser?: string;
@@ -1154,6 +1156,71 @@ export interface SmtpEmailLogRecord {
   latencyMs: number | null;
   createdAt: string;
   completedAt: string | null;
+}
+
+export type TelegramBotEventType =
+  | "digital_order_alert"
+  | "manual_message"
+  | "order_action"
+  | "webhook_command"
+  | "test_connection";
+
+export interface TelegramDetectedChat {
+  chatId: string;
+  displayName: string;
+  username: string | null;
+  type: string;
+  lastText: string;
+  seenAt: string;
+}
+
+export interface TelegramBotConfig {
+  enabled: boolean;
+  botToken: string;
+  botUsername: string | null;
+  adminChatId: string;
+  webhookSecret: string;
+  connectionMode: "polling" | "webhook";
+  lastUpdateOffset: number;
+  notifyDigitalOrders: boolean;
+  notifyAllShopOrders: boolean;
+  allowRemoteBotControl: boolean;
+  detectedChats?: TelegramDetectedChat[];
+  lastHealthStatus: "connected" | "error" | "not_configured" | "disabled";
+  lastHealthMessage: string;
+  lastCheckedAt: string | null;
+  updatedAt: string;
+}
+
+export interface PublicTelegramBotConfig {
+  enabled: boolean;
+  hasBotToken: boolean;
+  botUsername: string | null;
+  adminChatId: string;
+  webhookUrl: string;
+  connectionMode: "polling" | "webhook";
+  lastUpdateOffset: number;
+  notifyDigitalOrders: boolean;
+  notifyAllShopOrders: boolean;
+  allowRemoteBotControl: boolean;
+  detectedChats?: TelegramDetectedChat[];
+  lastHealthStatus: "connected" | "error" | "not_configured" | "disabled";
+  lastHealthMessage: string;
+  lastCheckedAt: string | null;
+  updatedAt: string;
+}
+
+export interface TelegramBotLogRecord {
+  id: string;
+  direction: "outbound" | "inbound" | "action";
+  orderId: string | null;
+  chatId: string;
+  eventType: TelegramBotEventType;
+  messagePreview: string;
+  status: "sent" | "received" | "applied" | "failed";
+  telegramMessageId?: number | null;
+  errorMessage?: string | null;
+  createdAt: string;
 }
 
 export type MicroTaskCategory =
@@ -1431,8 +1498,49 @@ export interface LotteryDatabase {
   referrals?: ReferralSystemState;
   smtpConfig?: SmtpConfig;
   smtpLogs?: SmtpEmailLogRecord[];
+  telegramBotConfig?: TelegramBotConfig;
+  telegramBotLogs?: TelegramBotLogRecord[];
   liveSupport?: LiveSupportState;
   blogPosts?: BlogPost[];
   blogComments?: BlogComment[];
+  smsForwarderConfig?: SmsForwarderConfig;
+  smsLogs?: SmsLogRecord[];
 }
+
+export interface SmsDeviceRecord {
+  device: string;
+  lastSender: string;
+  lastMessage: string;
+  lastSeenAt: string;
+  smsCount: number;
+  source: "direct" | "remote_sync";
+}
+
+export interface SmsForwarderConfig {
+  enabled: boolean;
+  secretKey: string;
+  autoMatchOrders: boolean;
+  matchTimeoutSeconds: number;
+  remoteSyncEnabled?: boolean;
+  remoteViewUrl?: string;
+  lastSyncedAt?: string | null;
+  lastSyncStatus?: "ok" | "error" | "idle";
+  lastSyncMessage?: string;
+  devices?: SmsDeviceRecord[];
+  deletedSmsSignatures?: string[];
+  updatedAt: string;
+}
+
+export interface SmsLogRecord {
+  id: string;
+  receivedAt: string;
+  sender: string;
+  device: string;
+  message: string;
+  source?: "direct" | "remote_sync";
+  matchedOrderId: string | null;
+  matchedAction: string | null;
+  createdAt: string;
+}
+
 

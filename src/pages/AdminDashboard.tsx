@@ -2,6 +2,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  Bot,
   CheckCircle2,
   ClipboardCheck,
   CreditCard,
@@ -43,6 +44,7 @@ import {
   Video,
   Wallet,
   X,
+  Smartphone,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { AdminAgentWorkspace } from "../components/admin/AdminAgentWorkspace";
@@ -64,6 +66,8 @@ import { AdminAddShopProductWorkspace } from "../components/admin/AdminAddShopPr
 import { AdminShopWorkspace } from "../components/admin/AdminShopWorkspace";
 import { AdminSmtpWorkspace } from "../components/admin/AdminSmtpWorkspace";
 import { AdminSupportWorkspace } from "../components/admin/AdminSupportWorkspace";
+import { AdminTgBotWorkspace } from "../components/admin/AdminTgBotWorkspace";
+import { AdminSmsWorkspace } from "../components/admin/AdminSmsWorkspace";
 import { AdminTicketsWorkspace } from "../components/admin/AdminTicketsWorkspace";
 import { AdminVideoPromoWorkspace } from "../components/admin/AdminVideoPromoWorkspace";
 import { AdminNotificationsWorkspace } from "../components/admin/AdminNotificationsWorkspace";
@@ -98,6 +102,8 @@ type AdminTab =
   | "micro-tasks"
   | "blog"
   | "smtp"
+  | "tg-bot"
+  | "sms-forwarder"
   | "campaigns"
   | "categories"
   | "tickets"
@@ -132,6 +138,7 @@ interface AdminDashboardProps {
   onOpenInboxConversation?: (target: { userId: string; conversationKey?: string | null }) => void;
   onOpenReferralUserDetails?: (userId: string) => void;
   onOpenUserDetails?: (userId: string) => void;
+  onOpenSmsStore?: () => void;
   onOpenSupportRepPortal?: () => void;
 }
 
@@ -161,6 +168,7 @@ export function AdminDashboard({
   onOpenInboxConversation,
   onOpenReferralUserDetails,
   onOpenUserDetails,
+  onOpenSmsStore,
   onOpenSupportRepPortal,
 }: AdminDashboardProps) {
   const { showToast } = useToast();
@@ -696,6 +704,8 @@ export function AdminDashboard({
     { id: "shop-coupons", label: "Coupon Codes", icon: TicketPercent },
     { id: "micro-tasks", label: "Daily Tasks", icon: ClipboardCheck },
     { id: "smtp", label: "SMTP Email", icon: Mail },
+    { id: "tg-bot", label: "TG Bot", icon: Bot },
+    { id: "sms-forwarder", label: "SMS Forwarder", icon: Smartphone },
     { id: "campaigns", label: "Campaigns", icon: Layers, badge: data?.stats.activeCampaigns },
     { id: "categories", label: "Categories", icon: Tag, badge: data?.categories.length },
     { id: "tickets", label: "Tickets", icon: Ticket },
@@ -750,7 +760,7 @@ export function AdminDashboard({
   const activeNavMeta = navItems.find((n) => n.id === tab) || navItems[0];
 
   const navGroups: Array<{ title: string; ids: AdminTab[] }> = [
-    { title: "Operations", ids: ["overview", "inbox", "live-support", "micro-tasks", "shop-orders", "shop-add-product", "shop-coupons", "smtp", "campaigns", "categories", "tickets", "results"] },
+    { title: "Operations", ids: ["overview", "inbox", "live-support", "micro-tasks", "shop-orders", "shop-add-product", "shop-coupons", "smtp", "tg-bot", "sms-forwarder", "campaigns", "categories", "tickets", "results"] },
     { title: "Payment & Agents", ids: ["payments", "gateways", "brand", "withdrawals", "agents", "sub-agents", "users"] },
     {
       title: "Reports & Website",
@@ -2292,6 +2302,19 @@ export function AdminDashboard({
 
                 {tab === "smtp" && (
                   <AdminSmtpWorkspace defaultTestEmail={currentUser.email} />
+                )}
+
+                {tab === "tg-bot" && (
+                  <AdminTgBotWorkspace
+                    currencySymbol={data.settings.currencySymbol || "৳"}
+                    onUpdated={() => {
+                      void loadAdmin();
+                    }}
+                  />
+                )}
+
+                {tab === "sms-forwarder" && (
+                  <AdminSmsWorkspace onOpenStore={onOpenSmsStore} />
                 )}
 
                 {tab === "referrals" && (

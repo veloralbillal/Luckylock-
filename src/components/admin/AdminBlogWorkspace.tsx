@@ -6,6 +6,7 @@ import {
   Bold,
   CheckCircle2,
   Code2,
+  Database,
   Edit3,
   Eye,
   FileText,
@@ -37,7 +38,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "../../lib/api";
 import { markdownToBlogHtml, sanitizeBlogHtmlClient } from "../../lib/blogHtml";
-import { useRealtimeEvents } from "../../lib/realtime";
+import { emitRealtimeEvent, useRealtimeEvents } from "../../lib/realtime";
 import type { BlogContentMode, BlogPostRecord, BlogPostStatus } from "../../types/lottery";
 import { SafeBlogHtmlView } from "../SafeBlogHtmlView";
 import { useToast } from "../ToastProvider";
@@ -97,6 +98,7 @@ export function AdminBlogWorkspace({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [syncingSql, setSyncingSql] = useState(false);
 
   // Editor state (Blogger-like workspace)
   const [editorOpen, setEditorOpen] = useState(false);
@@ -161,6 +163,23 @@ export function AdminBlogWorkspace({
     },
     [showToast]
   );
+
+  const handleSyncSqlTables = async () => {
+    if (syncingSql) return;
+    setSyncingSql(true);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        syncedToMysql?: boolean;
+        message: string;
+      }>("/api/admin/blog/sync-sql", { method: "POST" });
+      showToast(res.message, res.syncedToMysql ? "success" : "info");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not sync SQL tables.", "error");
+    } finally {
+      setSyncingSql(false);
+    }
+  };
 
   useEffect(() => {
     void loadPosts(false);
@@ -394,10 +413,11 @@ export function AdminBlogWorkspace({
 
     const latestHtml = getCurrentEditorHtml();
     const plain = latestHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    if (plain.length < 5) {
+    if (plain.length < 5 && latestHtml.length < 5) {
       showToast("Please write some content before saving.", "error");
       return;
     }
+    setStatus(targetStatus);
 
     const parsedHighlights = highlightsText
       .split("\n")
@@ -442,6 +462,7 @@ export function AdminBlogWorkspace({
 
       setEditorOpen(false);
       await loadPosts(true);
+      emitRealtimeEvent("blog:updated", { action: editingPostId ? "updated" : "created" });
       onChanged?.();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not save blog post.", "error");
@@ -479,6 +500,7 @@ export function AdminBlogWorkspace({
         "success"
       );
       await loadPosts(true);
+      emitRealtimeEvent("blog:updated", { action: "updated", postId: post.id });
       onChanged?.();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not update status.", "error");
@@ -498,6 +520,7 @@ export function AdminBlogWorkspace({
       showToast(res.message || "Post deleted.", "success");
       setConfirmDeleteId(null);
       await loadPosts(true);
+      emitRealtimeEvent("blog:updated", { action: "deleted", postId });
       onChanged?.();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not delete post.", "error");
@@ -1258,6 +1281,31 @@ export function AdminBlogWorkspace({
                 </div>
               </div>
             </div>
+
+            <div className="pt-3 border-t border-slate-200 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSavePost("draft")}
+                className="h-10 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save Draft</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSavePost("published")}
+                className="h-10 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                {saving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>{editingPostId ? "Update & Publish" : "Publish"}</span>
+              </button>
+            </div>
           </aside>
         </div>
       </div>
@@ -1287,7 +1335,16 @@ export function AdminBlogWorkspace({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={syncingSql}
+            onClick={() => void handleSyncSqlTables()}
+            className="h-10 px-3.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-indigo-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Database className={`w-3.5 h-3.5 ${syncingSql ? "animate-pulse" : ""}`} />
+            <span>{syncingSql ? "Syncing SQL..." : "Sync SQL Tables"}</span>
+          </button>
           <button
             type="button"
             onClick={() => void loadPosts(false)}

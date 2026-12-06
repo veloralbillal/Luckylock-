@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server as HttpServer } from "http";
 import { WebSocket, WebSocketServer } from "ws";
-import { verifySessionToken } from "../security";
+import { isSameOriginRequest, verifySessionToken } from "../security";
 
 interface AuthedSocket extends WebSocket {
   userId?: string | null;
@@ -11,19 +11,13 @@ let wssInstance: WebSocketServer | null = null;
 const clients = new Set<AuthedSocket>();
 
 function extractTokenFromUpgrade(req: IncomingMessage): string | null {
-  try {
-    const url = new URL(req.url || "/", "http://localhost");
-    const qToken = url.searchParams.get("token");
-    if (qToken) return qToken.trim();
-  } catch {
-    // ignore URL parse error
-  }
   const cookieHeader = req.headers.cookie;
   if (typeof cookieHeader === "string") {
     for (const part of cookieHeader.split(";")) {
       const [k, ...rest] = part.trim().split("=");
       if (k === "lw_session") {
-        return decodeURIComponent(rest.join("="));
+        const val = decodeURIComponent(rest.join("=")).trim();
+        if (val) return val;
       }
     }
   }
@@ -51,6 +45,11 @@ export function attachChatWebSocket(server: HttpServer) {
   server.on("upgrade", (req, socket, head) => {
     const pathname = (req.url || "").split("?")[0];
     if (pathname !== "/ws/chat") {
+      return;
+    }
+    if (!isSameOriginRequest(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {

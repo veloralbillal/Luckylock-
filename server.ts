@@ -1,4 +1,3 @@
-import dotenv from "dotenv";
 import express from "express";
 import fs from "fs";
 import http from "http";
@@ -7,7 +6,7 @@ import { getDbSnapshot } from "./server/db";
 import { attachChatWebSocket } from "./server/realtime/chatHub";
 import { attachSupportWebSocket } from "./server/realtime/supportHub";
 import { createApiRouter } from "./server/routes/api";
-import { createRateLimiter } from "./server/security";
+import { createRateLimiter, isHttpsRequest } from "./server/security";
 import { syncCampaignStatuses } from "./server/services/lotteryService";
 import {
   buildRobotsTxt,
@@ -17,25 +16,66 @@ import {
   resolveRequestOrigin,
   resolveSeoForRequest,
 } from "./server/services/seoService";
+import { syncRemoteSmsViewLogs } from "./server/services/smsForwarderService";
 
-try {
-  dotenv.config({ quiet: true });
-} catch {
-  // Ignore missing .env
+function loadFallbackEnvFile() {
+  try {
+    const envPath = path.resolve(process.cwd(), ".env");
+    if (!fs.existsSync(envPath)) return;
+    const raw = fs.readFileSync(envPath, "utf8");
+    for (const rawLine of raw.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eqIdx = line.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      let val = line.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // Ignore unreadable .env
+  }
 }
 
 const RAW_PORT = process.env.PORT?.trim();
 const PORT: number | string =
   RAW_PORT && /^\d+$/.test(RAW_PORT) ? Number(RAW_PORT) : RAW_PORT || 3000;
 
-async function startServer() {
+function startServer() {
+  loadFallbackEnvFile();
+
   const app = express();
 
   app.disable("x-powered-by");
   app.set("trust proxy", true);
 
   // Baseline security headers (iframe-compatible for AI Studio preview)
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    const httpsActive = isHttpsRequest(req);
+    if (
+      process.env.NODE_ENV === "production" &&
+      String(process.env.FORCE_HTTPS || "").toLowerCase() === "true" &&
+      !httpsActive &&
+      req.path !== "/api/health" &&
+      !req.path.startsWith("/api/payments/webhook/")
+    ) {
+      const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+      if (host && /^[a-zA-Z0-9.-]+(?::\d+)?$/.test(host)) {
+        res.redirect(301, `https://${host}${req.originalUrl}`);
+        return;
+      }
+    }
+    if (httpsActive) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-XSS-Protection", "0");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -46,7 +86,7 @@ async function startServer() {
   app.use(express.json({ limit: "25mb" }));
   app.use(express.urlencoded({ extended: true, limit: "25mb" }));
 
-  // Health check endpoint to verify the new server is live on hosting
+  // Health check endpoint to verify the new server is live on hosting (zero DB blocking)
   app.get("/api/health", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({
@@ -57,22 +97,19 @@ async function startServer() {
     });
   });
 
-  // Initialize database on startup and sync campaign schedules without blocking HTTP listen
-  try {
-    getDbSnapshot();
-  } catch (err) {
-    console.error("[Startup DB Init Warning]", err);
-  }
-  syncCampaignStatuses().catch((err) => {
-    console.error("[Initial Campaign Sync Error]", err);
-  });
-
-  // Lightweight 1s scheduler tick (zero disk I/O unless a draw/transition triggers) for exact 3s pre-draw countdowns
-  setInterval(() => {
-    syncCampaignStatuses().catch((err) => {
-      console.error("[Campaign Scheduler Error]", err);
-    });
-  }, 1_000);
+  let syncInProgress = false;
+  let schedulerStarted = false;
+  const runSafeCampaignSync = () => {
+    if (syncInProgress) return;
+    syncInProgress = true;
+    syncCampaignStatuses()
+      .catch((err) => {
+        console.error("[Campaign Scheduler Error]", err);
+      })
+      .finally(() => {
+        syncInProgress = false;
+      });
+  };
 
   const globalApiLimiter = createRateLimiter("api_global", 360, 60_000, {
     skip: (req) =>
@@ -83,8 +120,65 @@ async function startServer() {
     message: "Too many API requests from your network. Please slow down briefly.",
   });
 
+  const apiRouter = createApiRouter();
+
   // Mount REST API with global flood guard
-  app.use("/api", globalApiLimiter, createApiRouter());
+  app.use("/api", globalApiLimiter, apiRouter);
+
+  // Legacy Android SMS Forwarder compatibility routes (/sms-receiver.php & /sms-view.php)
+  app.all("/sms-receiver.php", (req, res, next) => {
+    req.url = "/sms/receiver";
+    globalApiLimiter(req, res, () => {
+      apiRouter(req, res, next);
+    });
+  });
+
+  app.get("/sms-view.php", (req, res) => {
+    const key = String(req.query.key || "");
+    const db = getDbSnapshot();
+    const config = db.smsForwarderConfig || { secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m" };
+    if (key !== config.secretKey) {
+      res.status(403).send("Wrong key");
+      return;
+    }
+    const logs = db.smsLogs || [];
+    const rows = logs
+      .map(
+        (l) =>
+          `<tr><td>${l.receivedAt || l.createdAt}</td><td>${l.sender}</td><td>${l.device || ""}</td><td>${l.message}</td></tr>`
+      )
+      .join("");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SMS Log — VeloralBillal</title><style>body{font-family:sans-serif;max-width:900px;margin:20px auto;padding:0 12px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}th{background:#0b1e3a;color:#fff}tr:nth-child(even){background:#f2f2f2}</style></head><body><h2>SMS Log (${logs.length}-ta)</h2><p>Notun SMS asle page reload koro.</p>${logs.length === 0 ? "<p><b>Ekhono kono SMS ashe nai.</b> App-e Test chap dao, tarpor reload koro.</p>" : `<table><tr><th>Somoy</th><th>Sender</th><th>Device</th><th>Message</th></tr>${rows}</table>`}</body></html>`);
+  });
+
+  // Always return JSON for unmatched /api/* routes or Express body/middleware errors
+  app.use("/api", (req, res) => {
+    res.status(404).json({
+      success: false,
+      message: `API endpoint not found (${req.method} ${req.originalUrl}).`,
+    });
+  });
+
+  app.use(
+    "/api",
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error("[API Middleware Error]", err);
+      const status =
+        typeof (err as { status?: unknown })?.status === "number"
+          ? ((err as { status: number }).status)
+          : 500;
+      res.status(status >= 400 && status < 600 ? status : 500).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Internal server error.",
+      });
+    }
+  );
 
   // Dynamic Search Engine Crawler Endpoints (/robots.txt & /sitemap.xml)
   app.get("/robots.txt", (req, res) => {
@@ -147,25 +241,208 @@ async function startServer() {
     return accept.includes("text/html") || accept.includes("*/*");
   };
 
-  if (process.env.NODE_ENV !== "production") {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== "true",
-      },
-      appType: "spa",
+  const attachHttpAndListen = () => {
+    const httpServer = http.createServer(app);
+    httpServer.keepAliveTimeout = 65_000;
+    httpServer.headersTimeout = 66_000;
+    attachChatWebSocket(httpServer);
+    attachSupportWebSocket(httpServer);
+
+    const isManagedHost =
+      typeof (globalThis as { PhusionPassenger?: unknown }).PhusionPassenger !== "undefined" ||
+      Boolean(process.env.PASSENGER_APP_ENV) ||
+      Boolean(process.env.LSNODE_ROOT) ||
+      Boolean(process.env.LSNODE_SOCKET);
+
+    const isPassenger = isManagedHost || process.env.NODE_ENV === "production";
+
+    let retriedEphemeral = false;
+    httpServer.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "EADDRINUSE" && !retriedEphemeral && typeof PORT === "number" && !isManagedHost) {
+        retriedEphemeral = true;
+        console.warn(`[Lottery Winner] Port ${PORT} busy; falling back to dynamic port.`);
+        httpServer.listen(0);
+        return;
+      }
+      console.error("[HTTP Server Error]", err);
+      process.exit(1);
     });
 
-    app.use(async (req, res, next) => {
-      if (!isHtmlPageCandidate(req)) {
-        next();
+    const onListening = (label: string) => {
+      console.log(label);
+      if (!schedulerStarted) {
+        schedulerStarted = true;
+        setImmediate(() => {
+          try {
+            getDbSnapshot();
+          } catch (err) {
+            console.error("[Startup DB Init Warning]", err);
+          }
+          runSafeCampaignSync();
+          // Lightweight 1s scheduler tick (zero disk I/O unless a draw/transition triggers, overlap-guarded)
+          setInterval(runSafeCampaignSync, 1_000);
+          // Background remote PHP SMS view sync every 3s (zero disk I/O unless new SMS arrives, overlap-guarded)
+          void syncRemoteSmsViewLogs(false).catch(() => {});
+          setInterval(() => {
+            void syncRemoteSmsViewLogs(false).catch(() => {});
+          }, 3_000);
+        });
+      }
+    };
+
+    if (typeof PORT === "string") {
+      httpServer.listen(PORT, () => {
+        onListening(`[Lottery Winner] Server listening on socket ${PORT}`);
+      });
+    } else if (isPassenger) {
+      httpServer.listen(PORT, () => {
+        onListening(`[Lottery Winner] Server listening on port ${PORT} (${process.env.NODE_ENV || "production"})`);
+      });
+    } else {
+      httpServer.listen(PORT, "0.0.0.0", () => {
+        onListening(`[Lottery Winner] Server listening on http://0.0.0.0:${PORT}`);
+      });
+    }
+  };
+
+  if (process.env.NODE_ENV !== "production") {
+    import("vite")
+      .then(({ createServer: createViteServer }) =>
+        createViteServer({
+          server: {
+            middlewareMode: true,
+            hmr: process.env.DISABLE_HMR !== "true",
+          },
+          appType: "spa",
+        })
+      )
+      .then((vite) => {
+        app.use(async (req, res, next) => {
+          if (!isHtmlPageCandidate(req)) {
+            next();
+            return;
+          }
+          try {
+            const indexPath = path.resolve(process.cwd(), "index.html");
+            const rawTemplate = fs.readFileSync(indexPath, "utf-8");
+            const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+            const db = getDbSnapshot();
+            const seo = normalizeSeoConfig(
+              db.settings?.seoConfig,
+              db.settings?.siteName,
+              db.settings?.siteTagline
+            );
+            const finalHtml = seo.enabled
+              ? injectSeoIntoHtml(transformed, resolveSeoForRequest(req.originalUrl, req, db, seo))
+              : transformed;
+            res.status(200);
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+            res.send(finalHtml);
+          } catch (err) {
+            vite.ssrFixStacktrace(err as Error);
+            next(err);
+          }
+        });
+
+        app.use(vite.middlewares);
+        attachHttpAndListen();
+      })
+      .catch((err) => {
+        console.error("[Fatal Dev Server Error]", err);
+        process.exit(1);
+      });
+    return;
+  }
+
+  // Production branch: 100% synchronous route setup + httpServer.listen() for LiteSpeed/Passenger hook compatibility
+  const distDir = path.resolve(process.cwd(), "dist");
+  const prebuiltDir = path.resolve(process.cwd(), "prebuilt");
+  const isStaticDirValid = (dir: string): { valid: boolean; mtimeMs: number } => {
+    try {
+      const idxPath = path.join(dir, "index.html");
+      if (!fs.existsSync(idxPath)) return { valid: false, mtimeMs: 0 };
+      const html = fs.readFileSync(idxPath, "utf-8");
+      const jsMatch = html.match(/src=["'](\/assets\/[^"']+\.js)["']/i);
+      if (jsMatch?.[1]) {
+        const rel = jsMatch[1].replace(/^\/+/, "");
+        if (!fs.existsSync(path.join(dir, rel))) {
+          return { valid: false, mtimeMs: 0 };
+        }
+      }
+      return { valid: true, mtimeMs: fs.statSync(idxPath).mtimeMs };
+    } catch {
+      return { valid: false, mtimeMs: 0 };
+    }
+  };
+  const distCheck = isStaticDirValid(distDir);
+  const prebuiltCheck = isStaticDirValid(prebuiltDir);
+
+  let staticDir: string | null = distCheck.valid
+    ? distDir
+    : prebuiltCheck.valid
+      ? prebuiltDir
+      : fs.existsSync(path.join(distDir, "index.html"))
+        ? distDir
+        : fs.existsSync(path.join(prebuiltDir, "index.html"))
+          ? prebuiltDir
+          : null;
+  if (distCheck.valid && prebuiltCheck.valid) {
+    staticDir = prebuiltCheck.mtimeMs > distCheck.mtimeMs ? prebuiltDir : distDir;
+  }
+
+  if (staticDir) {
+    const staticIndexPath = path.join(staticDir, "index.html");
+    let cachedIndexHtml: string | null = null;
+    let cachedIndexMtime = -1;
+    const readLatestIndexHtml = (): string => {
+      try {
+        if (!fs.existsSync(staticIndexPath)) return "";
+        const mtime = fs.statSync(staticIndexPath).mtimeMs;
+        if (!cachedIndexHtml || mtime !== cachedIndexMtime) {
+          cachedIndexHtml = fs.readFileSync(staticIndexPath, "utf-8");
+          cachedIndexMtime = mtime;
+        }
+        return cachedIndexHtml;
+      } catch {
+        return cachedIndexHtml || "";
+      }
+    };
+    readLatestIndexHtml();
+
+    app.use(
+      express.static(staticDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest")) {
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+            res.setHeader("Pragma", "no-cache");
+            res.setHeader("Expires", "0");
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
+      })
+    );
+    app.get("*", (req, res) => {
+      if (
+        req.path.startsWith("/assets/") ||
+        /\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json|xml|txt)$/i.test(req.path)
+      ) {
+        res.status(404).type("text/plain").send("Asset not found");
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+
+      const rawHtml = readLatestIndexHtml();
+      if (!rawHtml) {
+        res.sendFile(staticIndexPath);
         return;
       }
       try {
-        const indexPath = path.resolve(process.cwd(), "index.html");
-        const rawTemplate = fs.readFileSync(indexPath, "utf-8");
-        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const db = getDbSnapshot();
         const seo = normalizeSeoConfig(
           db.settings?.seoConfig,
@@ -173,134 +450,41 @@ async function startServer() {
           db.settings?.siteTagline
         );
         const finalHtml = seo.enabled
-          ? injectSeoIntoHtml(transformed, resolveSeoForRequest(req.originalUrl, req, db, seo))
-          : transformed;
-        res.status(200);
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+          ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo))
+          : rawHtml;
         res.send(finalHtml);
-      } catch (err) {
-        vite.ssrFixStacktrace(err as Error);
-        next(err);
-      }
-    });
-
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), "dist");
-    const prebuiltDir = path.resolve(process.cwd(), "prebuilt");
-    const distIndex = path.join(distDir, "index.html");
-    const prebuiltIndex = path.join(prebuiltDir, "index.html");
-    const hasDist = fs.existsSync(distIndex);
-    const hasPrebuilt = fs.existsSync(prebuiltIndex);
-
-    let staticDir: string | null = hasDist ? distDir : hasPrebuilt ? prebuiltDir : null;
-    if (hasDist && hasPrebuilt) {
-      try {
-        const distTime = fs.statSync(distIndex).mtimeMs;
-        const prebuiltTime = fs.statSync(prebuiltIndex).mtimeMs;
-        staticDir = prebuiltTime > distTime ? prebuiltDir : distDir;
       } catch {
-        staticDir = distDir;
+        res.send(rawHtml);
       }
-    }
-
-    if (staticDir) {
-      const staticIndexPath = path.join(staticDir, "index.html");
-      const cachedIndexHtml = fs.existsSync(staticIndexPath)
-        ? fs.readFileSync(staticIndexPath, "utf-8")
-        : null;
-
-      app.use(
-        express.static(staticDir, {
-          index: false,
-          setHeaders: (res, filePath) => {
-            if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest")) {
-              res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-              res.setHeader("Pragma", "no-cache");
-              res.setHeader("Expires", "0");
-            } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-              res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-            }
-          },
-        })
-      );
-      app.get("*", (req, res) => {
-        if (
-          req.path.startsWith("/assets/") ||
-          /\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json|xml|txt)$/i.test(req.path)
-        ) {
-          res.status(404).type("text/plain").send("Asset not found");
-          return;
-        }
-        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-        res.setHeader("Pragma", "no-cache");
-        res.setHeader("Expires", "0");
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-
-        const rawHtml =
-          cachedIndexHtml ||
-          (fs.existsSync(staticIndexPath) ? fs.readFileSync(staticIndexPath, "utf-8") : "");
-        if (!rawHtml) {
-          res.sendFile(staticIndexPath);
-          return;
-        }
-        try {
-          const db = getDbSnapshot();
-          const seo = normalizeSeoConfig(
-            db.settings?.seoConfig,
-            db.settings?.siteName,
-            db.settings?.siteTagline
-          );
-          const finalHtml = seo.enabled
-            ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo))
-            : rawHtml;
-          res.send(finalHtml);
-        } catch {
-          res.send(rawHtml);
-        }
-      });
-    }
-  }
-
-  const httpServer = http.createServer(app);
-  attachChatWebSocket(httpServer);
-  attachSupportWebSocket(httpServer);
-
-  const isPassenger =
-    typeof (globalThis as { PhusionPassenger?: unknown }).PhusionPassenger !== "undefined" ||
-    Boolean(process.env.PASSENGER_APP_ENV) ||
-    Boolean(process.env.LSNODE_ROOT) ||
-    process.env.NODE_ENV === "production";
-
-  let retriedEphemeral = false;
-  httpServer.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EADDRINUSE" && !retriedEphemeral && typeof PORT === "number") {
-      retriedEphemeral = true;
-      console.warn(`[Lottery Winner] Port ${PORT} busy; falling back to dynamic port.`);
-      httpServer.listen(0);
-      return;
-    }
-    console.error("[HTTP Server Error]", err);
-    process.exit(1);
-  });
-
-  if (typeof PORT === "string") {
-    httpServer.listen(PORT, () => {
-      console.log(`[Lottery Winner] Server listening on socket ${PORT}`);
-    });
-  } else if (isPassenger) {
-    httpServer.listen(PORT, () => {
-      console.log(`[Lottery Winner] Server listening on port ${PORT} (${process.env.NODE_ENV || "production"})`);
     });
   } else {
-    httpServer.listen(PORT, "0.0.0.0", () => {
-      console.log(`[Lottery Winner] Server listening on http://0.0.0.0:${PORT}`);
+    app.get("*", (_req, res) => {
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Build Required</title></head><body style="font-family:system-ui,sans-serif;background:#060D1E;color:#F8FAFC;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center;"><div style="max-width:440px;background:#0F172A;border:1px solid rgba(251,191,36,.35);border-radius:16px;padding:24px;"><h2 style="margin:0 0 8px;color:#FBBF24;">Frontend Bundle Missing</h2><p style="margin:0;color:#CBD5E1;font-size:14px;line-height:1.6;">Node.js API is running, but <code>dist/index.html</code> was not found. Upload the <code>dist/</code> folder or run <code>npm run build</code> on the server.</p></div></body></html>`
+      );
     });
   }
+
+  attachHttpAndListen();
 }
 
-startServer().catch((err) => {
+if (!process.listenerCount("unhandledRejection")) {
+  process.on("unhandledRejection", (reason) => {
+    console.error("[UnhandledRejection]", reason);
+  });
+}
+if (!process.listenerCount("uncaughtException")) {
+  process.on("uncaughtException", (err: NodeJS.ErrnoException) => {
+    console.error("[UncaughtException]", err);
+    if (err && (err.code === "EADDRINUSE" || err.code === "EACCES")) {
+      process.exit(1);
+    }
+  });
+}
+
+try {
+  startServer();
+} catch (err) {
   console.error("[Fatal Server Error]", err);
   process.exit(1);
-});
+}

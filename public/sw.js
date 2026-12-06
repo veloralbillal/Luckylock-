@@ -1,4 +1,4 @@
-// Lottery Winner Service Worker — Native Mobile Notification Bar Support
+// Lottery Winner Service Worker — v2.1 Cache Purge & Native Mobile Notification Bar Support
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());

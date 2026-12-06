@@ -427,6 +427,12 @@ export function ShopPage({
   const [customNote, setCustomNote] = useState("");
   const [checkingOut, setCheckingOut] = useState(false);
   const [orderReceipt, setOrderReceipt] = useState<ShopCheckoutResponse | null>(null);
+  const [smsVerifyState, setSmsVerifyState] = useState<{
+    status: "checking" | "verified" | "manual";
+    secondsLeft: number;
+    message: string;
+  } | null>(null);
+  const smsVerifyRunRef = useRef(0);
 
   const sym = resolvedCurrency || currencySymbol || "৳";
 
@@ -785,6 +791,7 @@ export function ShopPage({
 
   useEffect(() => {
     return () => {
+      smsVerifyRunRef.current += 1;
       if (justAddedTimerRef.current !== null) {
         window.clearTimeout(justAddedTimerRef.current);
       }
@@ -1165,8 +1172,111 @@ export function ShopPage({
       removeAppliedCoupon();
       setSenderNumber("");
       setTrxId("");
-      showToast(res.message, "success");
       onRefreshPublic();
+
+      const pendingOrderIds = (res.orders || [])
+        .filter((o) => o.paymentStatus === "pending_verification")
+        .map((o) => o.id);
+
+      if (res.paymentStatus === "pending_verification" && pendingOrderIds.length > 0) {
+        const runId = ++smsVerifyRunRef.current;
+        setSmsVerifyState({
+          status: "checking",
+          secondsLeft: 5,
+          message: "Auto-fetching incoming SMS to verify your payment...",
+        });
+        const startedAt = Date.now();
+        const countdownTimer = window.setInterval(() => {
+          if (smsVerifyRunRef.current !== runId) {
+            window.clearInterval(countdownTimer);
+            return;
+          }
+          const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+          const remaining = Math.max(0, 5 - elapsed);
+          setSmsVerifyState((prev) =>
+            prev && prev.status === "checking" ? { ...prev, secondsLeft: remaining } : prev
+          );
+          if (remaining <= 0) window.clearInterval(countdownTimer);
+        }, 250);
+
+        void (async () => {
+          try {
+            let allVerified = false;
+            const verifiedOrdersMap = new Map<string, ShopOrderRecord>();
+            for (let attempt = 0; attempt < 4; attempt++) {
+              if (smsVerifyRunRef.current !== runId) return;
+              for (const oid of pendingOrderIds) {
+                if (verifiedOrdersMap.has(oid)) continue;
+                try {
+                  const verifyRes = await apiRequest<{
+                    success: boolean;
+                    verified: boolean;
+                    order?: ShopOrderRecord;
+                  }>(`/api/shop/orders/${encodeURIComponent(oid)}/sms-verify`, {
+                    method: "POST",
+                  });
+                  if (verifyRes.verified) {
+                    if (verifyRes.order) {
+                      verifiedOrdersMap.set(oid, verifyRes.order);
+                    } else {
+                      const fallback = res.orders.find((o) => o.id === oid);
+                      if (fallback) {
+                        verifiedOrdersMap.set(oid, { ...fallback, paymentStatus: "paid" });
+                      }
+                    }
+                  }
+                } catch {
+                  // Retry within 5-second window
+                }
+              }
+              if (verifiedOrdersMap.size === pendingOrderIds.length) {
+                allVerified = true;
+                break;
+              }
+              if (attempt < 3 && Date.now() - startedAt < 4700) {
+                await new Promise((r) => window.setTimeout(r, 1250));
+              }
+            }
+
+            window.clearInterval(countdownTimer);
+            if (smsVerifyRunRef.current !== runId) return;
+
+            if (allVerified || verifiedOrdersMap.size > 0) {
+              setOrderReceipt((prev) => {
+                if (!prev) return prev;
+                const updatedOrders = prev.orders.map(
+                  (ord) => verifiedOrdersMap.get(ord.id) || ord
+                );
+                return {
+                  ...prev,
+                  paymentStatus: allVerified ? "paid" : prev.paymentStatus,
+                  orders: updatedOrders,
+                };
+              });
+              setSmsVerifyState({
+                status: "verified",
+                secondsLeft: 0,
+                message: "Payment matched with incoming SMS and confirmed automatically!",
+              });
+              showToast("Payment verified via SMS automatically!", "success");
+              void fetchMyOrders(true);
+            } else {
+              setSmsVerifyState({
+                status: "manual",
+                secondsLeft: 0,
+                message:
+                  "No matching SMS arrived within 5 seconds. Your order has been sent to manual verification.",
+              });
+              showToast(res.message, "info");
+            }
+          } catch {
+            window.clearInterval(countdownTimer);
+          }
+        })();
+      } else {
+        setSmsVerifyState(null);
+        showToast(res.message, "success");
+      }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Checkout failed.", "error");
     } finally {
@@ -1747,6 +1857,8 @@ export function ShopPage({
   // Separate Dedicated Full-Page Checkout Route (/shop/checkout — NOT a popup modal)
   if (isCheckoutPage || checkoutPortalOpen) {
     const exitToStore = () => {
+      smsVerifyRunRef.current += 1;
+      setSmsVerifyState(null);
       setCheckoutPortalOpen(false);
       if (orderReceipt) setOrderReceipt(null);
       if (onExitCheckoutPage) {
@@ -1832,6 +1944,7 @@ export function ShopPage({
           await validateAndApplyCoupon(code);
         }}
         onRemoveCoupon={removeAppliedCoupon}
+        smsVerifyState={smsVerifyState}
       />
     );
   }

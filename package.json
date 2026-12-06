@@ -2,12 +2,16 @@
   "name": "react-example",
   "private": true,
   "version": "0.0.0",
+  "main": "app.cjs",
   "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1 UV_THREADPOOL_SIZE=2 vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1 UV_THREADPOOL_SIZE=2 vite build && esbuild server.ts --bundle --platform=node --target=node18 --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node -e \"const fs=require('fs');fs.rmSync('prebuilt',{recursive:true,force:true});fs.cpSync('dist','prebuilt',{recursive:true});\"",
     "preview": "vite preview",
-    "start": "node dist/server.cjs",
+    "start": "node app.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },

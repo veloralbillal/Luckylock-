@@ -13,7 +13,8 @@ export type MessagePushCategory =
   | "direct_message"
   | "community_message"
   | "support_message"
-  | "shop_message";
+  | "shop_message"
+  | "shop_order";
 
 export function isMessagePushAllowedForRole(
   db: Pick<LotteryDatabase, "settings">,

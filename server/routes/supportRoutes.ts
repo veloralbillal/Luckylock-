@@ -20,6 +20,8 @@ import {
   getClientIp,
   hashPassword,
   sanitizeText,
+  setHttpOnlyCookie,
+  clearHttpOnlyCookie,
   signSessionToken,
   verifyPassword,
   verifySessionToken,
@@ -124,6 +126,15 @@ function resolveMainUser(req: Request, db: LotteryDatabase): User | null {
 
 function resolveAuthorizedCustomerChatIds(req: Request, db: LotteryDatabase): Set<string> {
   const ids = new Set<string>();
+  const bagCookie = readCookie(req, "lw_support_cust");
+  if (bagCookie) {
+    const bagPayload = verifySessionToken(bagCookie);
+    if (bagPayload?.role === "support_customer_bag" && bagPayload.uid) {
+      for (const cid of bagPayload.uid.split(",").map((s) => s.trim()).filter(Boolean)) {
+        ids.add(cid);
+      }
+    }
+  }
   for (const tok of extractCustomerTokens(req)) {
     const payload = verifySessionToken(tok);
     if (payload?.role === "support_customer" && payload.uid) {
@@ -139,6 +150,25 @@ function resolveAuthorizedCustomerChatIds(req: Request, db: LotteryDatabase): Se
     }
   }
   return ids;
+}
+
+function appendCustomerChatCookie(req: Request, res: Response, chatId: string) {
+  const ids: string[] = [];
+  const existingBag = readCookie(req, "lw_support_cust");
+  if (existingBag) {
+    const parsed = verifySessionToken(existingBag);
+    if (parsed?.role === "support_customer_bag" && parsed.uid) {
+      for (const id of parsed.uid.split(",").map((s) => s.trim()).filter(Boolean)) {
+        if (!ids.includes(id)) ids.push(id);
+      }
+    }
+  }
+  if (!ids.includes(chatId)) {
+    ids.push(chatId);
+  }
+  const trimmed = ids.slice(-20);
+  const bagToken = signSessionToken(trimmed.join(","), "support_customer_bag");
+  setHttpOnlyCookie(req, res, "lw_support_cust", bagToken, 7 * 86400);
 }
 
 function requireSupportRep(req: SupportRequest, res: Response, next: NextFunction) {
@@ -194,27 +224,11 @@ function pushSupportAudit(
 }
 
 function setRepSessionCookie(req: Request, res: Response, token: string) {
-  const isSecure = req.secure || req.headers["x-forwarded-proto"] === "https";
-  const parts = [
-    `lw_support_rep=${encodeURIComponent(token)}`,
-    "Path=/",
-    "HttpOnly",
-    `Max-Age=${7 * 24 * 60 * 60}`,
-    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax",
-  ];
-  res.append("Set-Cookie", parts.join("; "));
+  setHttpOnlyCookie(req, res, "lw_support_rep", token, 7 * 24 * 60 * 60);
 }
 
 function clearRepSessionCookie(req: Request, res: Response) {
-  const isSecure = req.secure || req.headers["x-forwarded-proto"] === "https";
-  const parts = [
-    "lw_support_rep=",
-    "Path=/",
-    "HttpOnly",
-    "Max-Age=0",
-    isSecure ? "SameSite=None; Secure; Partitioned" : "SameSite=Lax",
-  ];
-  res.append("Set-Cookie", parts.join("; "));
+  clearHttpOnlyCookie(req, res, "lw_support_rep");
 }
 
 function broadcastQueueRefresh(db: LotteryDatabase) {
@@ -304,12 +318,12 @@ export function createSupportRouter(): express.Router {
         const loggedUser = resolveMainUser(req, db);
         const now = new Date().toISOString();
 
-        // Check if this user/phone already has an open (waiting or active) conversation
+        // Reuse an open conversation ONLY when the caller is proven to own it (logged-in account or verified token/cookie)
+        const callerOwnedIds = resolveAuthorizedCustomerChatIds(req, db);
         const existingOpen = support.chats.find(
           (c) =>
             c.status !== "closed" &&
-            ((loggedUser && c.customerUserId === loggedUser.id) ||
-              c.customerPhone.replace(/\D/g, "") === digitsOnly)
+            ((loggedUser && c.customerUserId === loggedUser.id) || callerOwnedIds.has(c.id))
         );
         if (existingOpen) {
           const messages = support.messages
@@ -464,6 +478,7 @@ export function createSupportRouter(): express.Router {
         broadcastQueueRefresh(result.dbSnapshot);
       }
 
+      appendCustomerChatCookie(req, res, result.chat.id);
       res.status(result.wasReused ? 200 : 201).json({
         success: true,
         customerToken,
@@ -884,10 +899,11 @@ export function createSupportRouter(): express.Router {
         emitSupportToAdmins("support:rating_submitted", { rating: saved.rating });
       }
 
+      const { customerPhone: _omitPhone, ...safeCustomerRating } = saved.rating;
       res.status(201).json({
         success: true,
         message: "Thank you for rating your support experience!",
-        rating: saved.rating,
+        rating: safeCustomerRating,
         chat: saved.chat,
       });
     } catch (err: unknown) {

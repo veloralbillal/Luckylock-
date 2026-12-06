@@ -325,4 +325,52 @@ CREATE TABLE IF NOT EXISTS `daily_task_claims` (
   CONSTRAINT `fk_daily_task_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `blog_posts` (
+  `id` VARCHAR(64) NOT NULL,
+  `title` VARCHAR(220) NOT NULL,
+  `highlight_phrase` VARCHAR(120) NULL,
+  `slug` VARCHAR(220) NOT NULL,
+  `category` VARCHAR(100) NOT NULL DEFAULT 'Platform Updates',
+  `excerpt` TEXT NOT NULL,
+  `content_mode` ENUM('rich', 'html', 'markdown') NOT NULL DEFAULT 'rich',
+  `content` LONGTEXT NOT NULL,
+  `highlights_json` JSON NULL,
+  `callout_title` VARCHAR(160) NULL,
+  `callout_body` TEXT NULL,
+  `author` VARCHAR(100) NOT NULL DEFAULT 'System Administrator',
+  `display_date` VARCHAR(40) NULL,
+  `read_time` VARCHAR(40) NULL,
+  `views` INT UNSIGNED NOT NULL DEFAULT 0,
+  `likes` INT UNSIGNED NOT NULL DEFAULT 0,
+  `liked_by_user_ids_json` JSON NULL,
+  `image_url` LONGTEXT NULL,
+  `status` ENUM('published', 'draft') NOT NULL DEFAULT 'published',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_blog_posts_slug` (`slug`),
+  KEY `idx_blog_posts_status_created` (`status`, `created_at`),
+  KEY `idx_blog_posts_category` (`category`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `blog_comments` (
+  `id` VARCHAR(64) NOT NULL,
+  `post_id` VARCHAR(64) NOT NULL,
+  `parent_id` VARCHAR(64) NULL,
+  `user_id` VARCHAR(64) NOT NULL,
+  `username` VARCHAR(64) NOT NULL,
+  `full_name` VARCHAR(120) NOT NULL,
+  `avatar_url` VARCHAR(2000) NULL,
+  `role` ENUM('user', 'agent', 'sub_agent', 'moderator', 'admin') NOT NULL DEFAULT 'user',
+  `content` TEXT NOT NULL,
+  `liked_by_user_ids_json` JSON NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_blog_comments_post_created` (`post_id`, `created_at`),
+  KEY `idx_blog_comments_parent` (`parent_id`),
+  KEY `idx_blog_comments_user` (`user_id`),
+  CONSTRAINT `fk_blog_comments_post` FOREIGN KEY (`post_id`) REFERENCES `blog_posts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

@@ -26,7 +26,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ChatProfileSetupCard } from "../components/ChatProfileSetupCard";
 import { useToast } from "../components/ToastProvider";
 import { UserAvatar } from "../components/UserAvatar";
-import { apiRequest, getStoredToken } from "../lib/api";
+import { apiRequest } from "../lib/api";
 import type {
   ChatDirectoryEntry,
   ChatSocialResponse,
@@ -135,10 +135,7 @@ export function ChatPage({
 
     const connect = () => {
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const token = getStoredToken();
-      const wsUrl = `${protocol}//${window.location.host}/ws/chat${
-        token ? `?token=${encodeURIComponent(token)}` : ""
-      }`;
+      const wsUrl = `${protocol}//${window.location.host}/ws/chat`;
 
       try {
         ws = new WebSocket(wsUrl);

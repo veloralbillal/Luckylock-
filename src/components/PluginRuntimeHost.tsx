@@ -1,6 +1,7 @@
 import { ArrowRight, MessageCircle, Trophy, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatTaka } from "./LotteryVisuals";
+import { sanitizeBlogHtmlClient } from "../lib/blogHtml";
 import type { PublicPlugin, WinnerRecord } from "../types/lottery";
 
 interface PluginRuntimeHostProps {
@@ -213,7 +214,7 @@ export function PluginRuntimeHost({
                     )}
                     <div
                       className="text-xs text-slate-100 leading-relaxed"
-                      dangerouslySetInnerHTML={{ __html: plg.customHtml }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeBlogHtmlClient(plg.customHtml || "") }}
                     />
                   </>
                 )}
@@ -226,7 +227,8 @@ export function PluginRuntimeHost({
       {/* Live Floating Support Plugins */}
       {floatingSupports.slice(0, 1).map((plg) => {
         const label = String(plg.config?.buttonLabel || "Live Support");
-        const href = String(plg.config?.supportUrl || "https://t.me");
+        const rawHref = String(plg.config?.supportUrl || "https://t.me").trim();
+        const href = /^https?:\/\//i.test(rawHref) ? rawHref : "https://t.me";
         return (
           <a
             key={plg.id}

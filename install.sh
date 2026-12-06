@@ -55,8 +55,8 @@ npm run build
 
 # 5. Start with PM2 if available, otherwise display direct start command
 if command -v pm2 >/dev/null 2>&1; then
-  echo "[...] Starting application via PM2..."
-  pm2 start ecosystem.config.cjs --update-env
+  echo "[...] Starting/restarting application via PM2..."
+  pm2 restart lottery-winner-portal --update-env 2>/dev/null || pm2 start ecosystem.config.cjs --update-env
   pm2 save || true
   echo ""
   echo "=================================================="

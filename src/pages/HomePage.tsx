@@ -24,7 +24,9 @@ import { MobileNotificationBarStrip } from "../components/LotteryOneMinuteAlertH
 import { formatTaka, useCountdown } from "../components/LotteryVisuals";
 import { UserAvatar } from "../components/UserAvatar";
 import { apiRequest } from "../lib/api";
+import { useRealtimeEvents } from "../lib/realtime";
 import type {
+  BlogPostRecord,
   LotteryCampaign,
   PublicOverviewResponse,
   PublicUser,
@@ -40,7 +42,7 @@ interface HomePageProps {
   onOpenShop: () => void;
   onOpenWheel: () => void;
   onOpenTasks: () => void;
-  onOpenBlog: () => void;
+  onOpenBlog: (postId?: string) => void;
   onOpenWinners: () => void;
   onOpenAgentNetwork: () => void;
 }
@@ -346,6 +348,7 @@ export function HomePage({
   const [slideIndex, setSlideIndex] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
   const [rewardsSummary, setRewardsSummary] = useState<RewardsOverviewResponse | null>(null);
+  const [blogPosts, setBlogPosts] = useState<BlogPostRecord[]>([]);
 
   const sym = overview.settings.currencySymbol || "৳";
   const activeCampaigns = useMemo(
@@ -402,9 +405,25 @@ export function HomePage({
     }
   }, []);
 
+  const loadLatestBlogs = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ posts: BlogPostRecord[] }>("/api/blog/posts");
+      if (Array.isArray(res.posts)) {
+        setBlogPosts(res.posts);
+      }
+    } catch {
+      // Passive blog summary keeps graceful fallback
+    }
+  }, []);
+
   useEffect(() => {
     loadRewardsSummary();
-  }, [loadRewardsSummary, user?.id]);
+    void loadLatestBlogs();
+  }, [loadRewardsSummary, loadLatestBlogs, user?.id]);
+
+  useRealtimeEvents(["blog:updated"], () => {
+    void loadLatestBlogs();
+  });
 
   useEffect(() => {
     if (sliderItems.length <= 1 || sliderPaused) return;
@@ -859,7 +878,7 @@ export function HomePage({
             {/* Blog & News Card */}
             <motion.button
               type="button"
-              onClick={onOpenBlog}
+              onClick={() => onOpenBlog()}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.28, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
@@ -875,7 +894,7 @@ export function HomePage({
               </div>
               <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
                 <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
-                  Guides &amp; Tips
+                  {blogPosts.length > 0 ? `${blogPosts.length} Articles` : "Guides & Tips"}
                 </p>
                 <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-purple-300/70 bg-purple-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
                   <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
@@ -982,6 +1001,63 @@ export function HomePage({
               </div>
             )}
           </div>
+
+          {/* 5. Live Blog & Guides Showcase (Single Latest Post — keeps Lottery Draws visible) */}
+          {blogPosts.length > 0 && (() => {
+            const latestPost = blogPosts[0];
+            return (
+              <div className="rounded-[20px] border border-purple-400/35 bg-gradient-to-b from-[#171242]/95 via-[#0E1436] to-[#081026] shadow-[0_12px_32px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-purple-300 shrink-0" />
+                    <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+                      Latest Blog &amp; Guides
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenBlog()}
+                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>All ({blogPosts.length})</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenBlog(latestPost.id)}
+                  className="group w-full text-left rounded-2xl border border-white/10 hover:border-amber-400/60 bg-[#070E23]/90 p-3 flex items-center gap-3.5 transition-all cursor-pointer"
+                >
+                  <div className="w-20 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-white/10 bg-slate-900 shrink-0">
+                    <img
+                      src={latestPost.imageUrl}
+                      alt={latestPost.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-300">
+                      <span className="font-bold text-purple-300 truncate">{latestPost.category}</span>
+                      <span className="text-slate-400 shrink-0">{latestPost.date}</span>
+                    </div>
+                    <h3 className="text-xs sm:text-sm font-bold text-white group-hover:text-amber-300 line-clamp-2 leading-snug">
+                      {latestPost.title}
+                    </h3>
+                    <div className="flex items-center justify-between pt-1 text-[11px]">
+                      <span className="text-slate-400 font-mono tabular-nums truncate">
+                        {latestPost.readTime}
+                      </span>
+                      <span className="font-bold text-amber-300 inline-flex items-center gap-1 shrink-0">
+                        Read <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            );
+          })()}
         </div>
       </section>
 
