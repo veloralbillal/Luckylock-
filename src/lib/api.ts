@@ -223,3 +223,79 @@ export async function apiRequest<T>(
 
   return data as T;
 }
+
+export async function uploadBinaryFile<T>(
+  path: string,
+  file: File,
+  extraHeaders: Record<string, string> = {}
+): Promise<T> {
+  const deviceToken = getClientDeviceToken();
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": "application/octet-stream",
+    "X-Device-Fingerprint": getClientDeviceFingerprint(),
+    ...(deviceToken ? { "X-Device-Token": deviceToken } : {}),
+    "X-CSRF-Token": await ensureCsrfToken(),
+    ...extraHeaders,
+  };
+
+  const token = getStoredToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  const normalizedPath =
+    path.startsWith("/") && !path.startsWith("/api/") && !path.startsWith("/api?") && path !== "/api"
+      ? `/api${path}`
+      : path;
+
+  let response = await fetch(normalizedPath, {
+    method: "POST",
+    headers,
+    credentials: "include",
+    body: file,
+  });
+
+  if (response.status === 403) {
+    const cloned = await response.clone().json().catch(() => null);
+    if (cloned?.message?.toLowerCase().includes("csrf")) {
+      cachedCsrfToken = null;
+      headers["X-CSRF-Token"] = await ensureCsrfToken();
+      response = await fetch(normalizedPath, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: file,
+      });
+    }
+  }
+
+  const rawText = await response.text().catch(() => "");
+  let data: { success?: boolean; message?: string } | null = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as { success?: boolean; message?: string };
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!data) {
+    const cleanText = rawText
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 140);
+    throw new Error(
+      cleanText
+        ? `Server returned non-JSON response (HTTP ${response.status}): ${cleanText}`
+        : `Unexpected server response (HTTP ${response.status || "network"}).`
+    );
+  }
+
+  if (!response.ok || data.success === false) {
+    throw new Error(data.message || `Upload failed (${response.status})`);
+  }
+
+  return data as T;
+}

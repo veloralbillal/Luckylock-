@@ -10,6 +10,7 @@ import {
 import { createDefaultSecurityRoom, DEFAULT_SECURITY_POLICY } from "./services/securityRoomService";
 import { createDefaultSeoConfig, normalizeSeoConfig } from "./services/seoService";
 import type {
+  AndroidAppConfig,
   BlogComment,
   BlogPost,
   InstalledPlugin,
@@ -24,6 +25,41 @@ import type {
   TelegramBotConfig,
   User,
 } from "./types";
+
+export function createDefaultAndroidAppConfig(siteName = "Lottery Winner"): AndroidAppConfig {
+  const cleanName = siteName || "Lottery Winner";
+  return {
+    enabled: true,
+    appName: cleanName,
+    packageName: "com.lotterywinner.app",
+    versionName: "v1.0.0",
+    versionCode: 1,
+    fileSizeLabel: "14.8 MB",
+    minAndroidVersion: "Android 7.0+",
+    headline: "Official Android App — Play & Win Faster",
+    description:
+      "Install our native Android APK for instant 1-tap ticket entry, live draw alerts in your phone bar, and real-time bKash & Nagad deposit matching.",
+    releaseNotes:
+      "Fast ticket checkout, instant MFS auto-verification, live 1-minute draw countdown notifications, and direct agent support.",
+    downloadUrl: null,
+    uploadedApkFileName: null,
+    uploadedApkOriginalName: null,
+    uploadedApkSizeBytes: null,
+    downloadCount: 0,
+    agentEnabled: true,
+    agentAppName: `${cleanName} Agent`,
+    agentPackageName: "com.lotterywinner.agent",
+    agentVersionName: "v1.0.0",
+    agentFileSizeLabel: "12.4 MB",
+    agentMinAndroidVersion: "Android 7.0+",
+    agentDownloadUrl: null,
+    agentUploadedApkFileName: null,
+    agentUploadedApkOriginalName: null,
+    agentUploadedApkSizeBytes: null,
+    agentDownloadCount: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "lottery_db.json");
@@ -867,6 +903,7 @@ function createSeedDatabase(): LotteryDatabase {
       "Lottery Winner",
       "Audited Multi-Tier Lottery & MFS Wallet Platform"
     ),
+    androidApp: createDefaultAndroidAppConfig("Lottery Winner"),
     notificationFlags: {
       notificationsEnabled: true,
       agentDepositNotifications: true,
@@ -3084,6 +3121,20 @@ function loadDbFromDisk(): LotteryDatabase {
       };
     } else if (typeof parsed.settings.checkoutBrand.supportEmail !== "string") {
       parsed.settings.checkoutBrand.supportEmail = "support@lotterywinner.app";
+    }
+
+    if (!parsed.settings.androidApp) {
+      parsed.settings.androidApp = createDefaultAndroidAppConfig(
+        parsed.settings.siteName || "Lottery Winner"
+      );
+    } else if (parsed.settings.androidApp.agentEnabled === undefined) {
+      const defaults = createDefaultAndroidAppConfig(
+        parsed.settings.siteName || "Lottery Winner"
+      );
+      parsed.settings.androidApp = {
+        ...defaults,
+        ...parsed.settings.androidApp,
+      };
     }
 
     memoryDb = parsed;

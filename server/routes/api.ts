@@ -8,6 +8,7 @@ import path from "path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import {
   buildSvgAvatar,
+  createDefaultAndroidAppConfig,
   getDbSnapshot,
   pushAuditLog,
   toPublicUser,
@@ -137,6 +138,7 @@ import {
   upsertSmsDeviceInTransaction,
 } from "../services/smsForwarderService";
 import type {
+  AndroidAppConfig,
   BlogComment,
   BlogContentMode,
   BlogPost,
@@ -225,6 +227,130 @@ function toPublicGateway(gw: PaymentGatewayConfig) {
     qrInstructionsBn: gw.qrInstructionsBn || "",
     environment: gw.environment,
     hasApiConfigured: Boolean(gw.apiKey && gw.apiKey.trim().length > 0),
+  };
+}
+
+const APP_RELEASES_DIR = path.resolve(process.cwd(), "data", "app_releases");
+
+type ApkReleaseKind = "official" | "agent";
+
+function findPublicDroppedApkFile(
+  kind: ApkReleaseKind = "official"
+): { fullPath: string; fileName: string; sizeBytes: number } | null {
+  try {
+    const publicDir = path.resolve(process.cwd(), "public");
+    if (!fs.existsSync(publicDir)) return null;
+    const entries = fs.readdirSync(publicDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isFile() && /\.apk$/i.test(entry.name)) {
+        const isAgentName = /agent/i.test(entry.name);
+        if (kind === "agent" && !isAgentName) continue;
+        if (kind === "official" && isAgentName) continue;
+        const fullPath = path.join(publicDir, entry.name);
+        const stat = fs.statSync(fullPath);
+        if (stat.size > 0) {
+          return { fullPath, fileName: entry.name, sizeBytes: stat.size };
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function formatApkSizeMb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "14.8 MB";
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function resolveUploadedApkDiskFile(
+  db: LotteryDatabase,
+  kind: ApkReleaseKind = "official"
+): {
+  fullPath: string;
+  downloadName: string;
+  sizeBytes: number;
+} | null {
+  const cfg = db.settings?.androidApp;
+  const rawStored =
+    kind === "agent" ? cfg?.agentUploadedApkFileName : cfg?.uploadedApkFileName;
+  const rawOriginal =
+    kind === "agent" ? cfg?.agentUploadedApkOriginalName : cfg?.uploadedApkOriginalName;
+  const storedName = rawStored ? path.basename(rawStored) : "";
+  if (storedName) {
+    const fullPath = path.resolve(APP_RELEASES_DIR, storedName);
+    if (fullPath.startsWith(APP_RELEASES_DIR + path.sep) && fs.existsSync(fullPath)) {
+      const stat = fs.statSync(fullPath);
+      if (stat.size > 0) {
+        return {
+          fullPath,
+          downloadName: rawOriginal || storedName,
+          sizeBytes: stat.size,
+        };
+      }
+    }
+  }
+  const publicApk = findPublicDroppedApkFile(kind);
+  if (publicApk) {
+    return {
+      fullPath: publicApk.fullPath,
+      downloadName: publicApk.fileName,
+      sizeBytes: publicApk.sizeBytes,
+    };
+  }
+  return null;
+}
+
+function resolveAndroidAppPayload(db: LotteryDatabase): AndroidAppConfig {
+  const base = createDefaultAndroidAppConfig(db.settings?.siteName || "Lottery Winner");
+  const cfg: AndroidAppConfig = {
+    ...base,
+    ...(db.settings?.androidApp || {}),
+  };
+  const diskApk = resolveUploadedApkDiskFile(db, "official");
+  const externalUrl =
+    typeof cfg.downloadUrl === "string" &&
+    (/^https?:\/\//i.test(cfg.downloadUrl.trim()) || cfg.downloadUrl.trim().startsWith("/"))
+      ? cfg.downloadUrl.trim()
+      : null;
+  const hasDownloadReady = Boolean(diskApk || externalUrl);
+
+  const agentDiskApk = resolveUploadedApkDiskFile(db, "agent");
+  const agentExternalUrl =
+    typeof cfg.agentDownloadUrl === "string" &&
+    (/^https?:\/\//i.test(cfg.agentDownloadUrl.trim()) ||
+      cfg.agentDownloadUrl.trim().startsWith("/"))
+      ? cfg.agentDownloadUrl.trim()
+      : null;
+  const agentHasDownloadReady = Boolean(agentDiskApk || agentExternalUrl);
+
+  return {
+    ...cfg,
+    downloadUrl: externalUrl,
+    uploadedApkOriginalName: diskApk ? diskApk.downloadName : cfg.uploadedApkOriginalName || null,
+    uploadedApkSizeBytes: diskApk ? diskApk.sizeBytes : cfg.uploadedApkSizeBytes || null,
+    fileSizeLabel: diskApk
+      ? formatApkSizeMb(diskApk.sizeBytes)
+      : cfg.fileSizeLabel || base.fileSizeLabel,
+    hasDownloadReady,
+    resolvedDownloadUrl: hasDownloadReady ? "/api/app/download" : null,
+    agentEnabled: cfg.agentEnabled !== false,
+    agentDownloadUrl: agentExternalUrl,
+    agentUploadedApkOriginalName: agentDiskApk
+      ? agentDiskApk.downloadName
+      : cfg.agentUploadedApkOriginalName || null,
+    agentUploadedApkSizeBytes: agentDiskApk
+      ? agentDiskApk.sizeBytes
+      : cfg.agentUploadedApkSizeBytes || null,
+    agentFileSizeLabel: agentDiskApk
+      ? formatApkSizeMb(agentDiskApk.sizeBytes)
+      : cfg.agentFileSizeLabel || base.agentFileSizeLabel,
+    agentHasDownloadReady,
+    agentResolvedDownloadUrl: agentHasDownloadReady ? "/api/app/download?type=agent" : null,
+    agentDownloadCount: cfg.agentDownloadCount || 0,
   };
 }
 
@@ -1460,6 +1586,7 @@ export function createApiRouter() {
           db.settings.siteName,
           db.settings.siteTagline
         ),
+        androidApp: resolveAndroidAppPayload(db),
         checkoutBrand: db.settings.checkoutBrand || {
           brandName: db.settings.siteName || "Lottery Winner",
           logoUrl: null,
@@ -4079,7 +4206,10 @@ export function createApiRouter() {
       results: db.lotteryResults,
       winners: db.winners,
       banners: db.banners,
-      settings: db.settings,
+      settings: {
+        ...db.settings,
+        androidApp: resolveAndroidAppPayload(db),
+      },
       auditLogs: db.auditLogs.slice(0, 150),
     });
   });
@@ -5481,6 +5611,87 @@ export function createApiRouter() {
             messagePushAdmin: nf.messagePushAdmin !== false,
             messagePushAgent: nf.messagePushAgent !== false,
             messagePushRepresentative: nf.messagePushRepresentative !== false,
+          };
+        }
+        if (body.androidApp && typeof body.androidApp === "object") {
+          const ap = body.androidApp as Record<string, unknown>;
+          const prev = db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+          const rawUrl = typeof ap.downloadUrl === "string" ? ap.downloadUrl.trim() : "";
+          const cleanUrl =
+            rawUrl && (/^https?:\/\//i.test(rawUrl) || rawUrl.startsWith("/"))
+              ? sanitizeText(rawUrl, 500)
+              : null;
+          const rawAgentUrl = typeof ap.agentDownloadUrl === "string" ? ap.agentDownloadUrl.trim() : "";
+          const cleanAgentUrl =
+            rawAgentUrl && (/^https?:\/\//i.test(rawAgentUrl) || rawAgentUrl.startsWith("/"))
+              ? sanitizeText(rawAgentUrl, 500)
+              : null;
+          db.settings.androidApp = {
+            ...prev,
+            enabled: ap.enabled !== false,
+            appName:
+              typeof ap.appName === "string" && ap.appName.trim()
+                ? sanitizeText(ap.appName, 60)
+                : prev.appName,
+            packageName:
+              typeof ap.packageName === "string" && ap.packageName.trim()
+                ? sanitizeText(ap.packageName, 120)
+                : prev.packageName,
+            versionName:
+              typeof ap.versionName === "string" && ap.versionName.trim()
+                ? sanitizeText(ap.versionName, 32)
+                : prev.versionName,
+            versionCode:
+              typeof ap.versionCode === "number" && ap.versionCode >= 1
+                ? Math.round(ap.versionCode)
+                : prev.versionCode,
+            fileSizeLabel:
+              typeof ap.fileSizeLabel === "string" && ap.fileSizeLabel.trim()
+                ? sanitizeText(ap.fileSizeLabel, 32)
+                : prev.fileSizeLabel,
+            minAndroidVersion:
+              typeof ap.minAndroidVersion === "string" && ap.minAndroidVersion.trim()
+                ? sanitizeText(ap.minAndroidVersion, 40)
+                : prev.minAndroidVersion,
+            headline:
+              typeof ap.headline === "string" && ap.headline.trim()
+                ? sanitizeText(ap.headline, 140)
+                : prev.headline,
+            description:
+              typeof ap.description === "string" && ap.description.trim()
+                ? sanitizeText(ap.description, 420)
+                : prev.description,
+            releaseNotes:
+              typeof ap.releaseNotes === "string"
+                ? sanitizeText(ap.releaseNotes, 600)
+                : prev.releaseNotes,
+            downloadUrl: ap.downloadUrl === "" || ap.downloadUrl === null ? null : cleanUrl ?? prev.downloadUrl,
+            agentEnabled: ap.agentEnabled !== false,
+            agentAppName:
+              typeof ap.agentAppName === "string" && ap.agentAppName.trim()
+                ? sanitizeText(ap.agentAppName, 60)
+                : prev.agentAppName,
+            agentPackageName:
+              typeof ap.agentPackageName === "string" && ap.agentPackageName.trim()
+                ? sanitizeText(ap.agentPackageName, 120)
+                : prev.agentPackageName,
+            agentVersionName:
+              typeof ap.agentVersionName === "string" && ap.agentVersionName.trim()
+                ? sanitizeText(ap.agentVersionName, 32)
+                : prev.agentVersionName,
+            agentFileSizeLabel:
+              typeof ap.agentFileSizeLabel === "string" && ap.agentFileSizeLabel.trim()
+                ? sanitizeText(ap.agentFileSizeLabel, 32)
+                : prev.agentFileSizeLabel,
+            agentMinAndroidVersion:
+              typeof ap.agentMinAndroidVersion === "string" && ap.agentMinAndroidVersion.trim()
+                ? sanitizeText(ap.agentMinAndroidVersion, 40)
+                : prev.agentMinAndroidVersion,
+            agentDownloadUrl:
+              ap.agentDownloadUrl === "" || ap.agentDownloadUrl === null
+                ? null
+                : cleanAgentUrl ?? prev.agentDownloadUrl ?? null,
+            updatedAt: new Date().toISOString(),
           };
         }
 
@@ -8239,6 +8450,238 @@ export function createApiRouter() {
     res.setHeader("Content-Type", mime);
     res.setHeader("Cache-Control", "public, max-age=604800");
     fs.createReadStream(fullPath).pipe(res);
+  });
+
+  // Upload official or agent Android .apk release binary (up to 80 MB)
+  router.post(
+    "/admin/app-release/upload-apk",
+    requireAuth,
+    requireAdminOnly,
+    express.raw({
+      type: ["application/vnd.android.package-archive", "application/octet-stream"],
+      limit: "80mb",
+    }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const kind: ApkReleaseKind =
+          req.query.type === "agent" || req.headers["x-apk-kind"] === "agent"
+            ? "agent"
+            : "official";
+        const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        if (!buf.length) {
+          throw new Error("Empty APK file received. Please select a valid .apk file.");
+        }
+        if (buf.length > 80 * 1024 * 1024) {
+          throw new Error("APK file must be 80 MB or smaller.");
+        }
+        if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
+          throw new Error("Invalid APK archive format. Please upload a valid signed .apk package.");
+        }
+        const defaultName = kind === "agent" ? "lottery-winner-agent.apk" : "lottery-winner.apk";
+        const rawHeaderName = String(req.headers["x-apk-filename"] || defaultName);
+        let decodedName = defaultName;
+        try {
+          decodedName = decodeURIComponent(rawHeaderName);
+        } catch {
+          decodedName = rawHeaderName;
+        }
+        const baseClean =
+          path
+            .basename(sanitizeText(decodedName, 120))
+            .replace(/[^a-zA-Z0-9._\-]/g, "-") || defaultName;
+        const originalName = baseClean.toLowerCase().endsWith(".apk")
+          ? baseClean
+          : `${baseClean}.apk`;
+
+        fs.mkdirSync(APP_RELEASES_DIR, { recursive: true });
+        const storedFileName = `${generateId(kind === "agent" ? "apk_agent" : "apk")}.apk`;
+        const targetPath = path.join(APP_RELEASES_DIR, storedFileName);
+        fs.writeFileSync(targetPath, buf);
+
+        const sizeLabel = formatApkSizeMb(buf.length);
+        const ip = getClientIp(req);
+
+        const updatedConfig = await withTransaction((db) => {
+          const prev =
+            db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+          const oldFileName =
+            kind === "agent" ? prev.agentUploadedApkFileName : prev.uploadedApkFileName;
+          if (oldFileName) {
+            const oldPath = path.resolve(APP_RELEASES_DIR, path.basename(oldFileName));
+            if (oldPath.startsWith(APP_RELEASES_DIR + path.sep) && fs.existsSync(oldPath)) {
+              try {
+                fs.unlinkSync(oldPath);
+              } catch {
+                // ignore old cleanup error
+              }
+            }
+          }
+          db.settings.androidApp =
+            kind === "agent"
+              ? {
+                  ...prev,
+                  agentUploadedApkFileName: storedFileName,
+                  agentUploadedApkOriginalName: originalName,
+                  agentUploadedApkSizeBytes: buf.length,
+                  agentFileSizeLabel: sizeLabel,
+                  updatedAt: new Date().toISOString(),
+                }
+              : {
+                  ...prev,
+                  uploadedApkFileName: storedFileName,
+                  uploadedApkOriginalName: originalName,
+                  uploadedApkSizeBytes: buf.length,
+                  fileSizeLabel: sizeLabel,
+                  updatedAt: new Date().toISOString(),
+                };
+          pushAuditLog(
+            db,
+            { id: req.authUser!.id, username: req.authUser!.username },
+            kind === "agent" ? "ANDROID_AGENT_APK_UPLOADED" : "ANDROID_APK_UPLOADED",
+            "settings",
+            "androidApp",
+            { kind, originalName, sizeBytes: buf.length, sizeLabel },
+            ip
+          );
+          return resolveAndroidAppPayload(db);
+        });
+
+        broadcastChatEvent("lottery:overview_updated", { reason: "android_apk_updated" });
+        res.json({
+          success: true,
+          androidApp: updatedConfig,
+          message: `Uploaded ${kind === "agent" ? "Agent" : "Official"} APK: ${originalName} (${sizeLabel}).`,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to upload APK file.",
+        });
+      }
+    }
+  );
+
+  router.delete(
+    "/admin/app-release/apk",
+    requireAuth,
+    requireAdminOnly,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const kind: ApkReleaseKind = req.query.type === "agent" ? "agent" : "official";
+        const ip = getClientIp(req);
+        const updatedConfig = await withTransaction((db) => {
+          const prev =
+            db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+          const oldFileName =
+            kind === "agent" ? prev.agentUploadedApkFileName : prev.uploadedApkFileName;
+          if (oldFileName) {
+            const oldPath = path.resolve(APP_RELEASES_DIR, path.basename(oldFileName));
+            if (oldPath.startsWith(APP_RELEASES_DIR + path.sep) && fs.existsSync(oldPath)) {
+              try {
+                fs.unlinkSync(oldPath);
+              } catch {
+                // ignore cleanup failure
+              }
+            }
+          }
+          db.settings.androidApp =
+            kind === "agent"
+              ? {
+                  ...prev,
+                  agentUploadedApkFileName: null,
+                  agentUploadedApkOriginalName: null,
+                  agentUploadedApkSizeBytes: null,
+                  updatedAt: new Date().toISOString(),
+                }
+              : {
+                  ...prev,
+                  uploadedApkFileName: null,
+                  uploadedApkOriginalName: null,
+                  uploadedApkSizeBytes: null,
+                  updatedAt: new Date().toISOString(),
+                };
+          pushAuditLog(
+            db,
+            { id: req.authUser!.id, username: req.authUser!.username },
+            kind === "agent" ? "ANDROID_AGENT_APK_REMOVED" : "ANDROID_APK_REMOVED",
+            "settings",
+            "androidApp",
+            { kind },
+            ip
+          );
+          return resolveAndroidAppPayload(db);
+        });
+        broadcastChatEvent("lottery:overview_updated", { reason: "android_apk_removed" });
+        res.json({ success: true, androidApp: updatedConfig });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to remove APK file.",
+        });
+      }
+    }
+  );
+
+  // Public Android APK Download Endpoint (?type=official | agent)
+  router.get("/app/download", async (req, res) => {
+    const kind: ApkReleaseKind = req.query.type === "agent" ? "agent" : "official";
+    const snapshot = getDbSnapshot();
+    const diskApk = resolveUploadedApkDiskFile(snapshot, kind);
+    const externalUrl =
+      kind === "agent"
+        ? snapshot.settings?.androidApp?.agentDownloadUrl?.trim() || null
+        : snapshot.settings?.androidApp?.downloadUrl?.trim() || null;
+
+    if (!diskApk && !externalUrl) {
+      res.status(404).json({
+        success: false,
+        message: `${kind === "agent" ? "Agent" : "Official"} Android APK file is not uploaded yet. Please check back shortly.`,
+      });
+      return;
+    }
+
+    try {
+      await withTransaction((db) => {
+        const prev =
+          db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+        db.settings.androidApp =
+          kind === "agent"
+            ? {
+                ...prev,
+                agentDownloadCount: (prev.agentDownloadCount || 0) + 1,
+              }
+            : {
+                ...prev,
+                downloadCount: (prev.downloadCount || 0) + 1,
+              };
+      });
+    } catch {
+      // Do not block download if counter write fails
+    }
+
+    if (diskApk) {
+      const cleanVer = (
+        kind === "agent"
+          ? snapshot.settings?.androidApp?.agentVersionName || "v1.0.0"
+          : snapshot.settings?.androidApp?.versionName || "v1.0.0"
+      ).replace(/[^a-zA-Z0-9._-]/g, "");
+      const safeApp = (
+        kind === "agent"
+          ? snapshot.settings?.androidApp?.agentAppName || "LotteryWinner-Agent"
+          : snapshot.settings?.androidApp?.appName || "LotteryWinner"
+      ).replace(/[^a-zA-Z0-9._-]/g, "");
+      const outFileName = `${safeApp}-${cleanVer || "v1.0.0"}.apk`;
+      res.setHeader("Content-Type", "application/vnd.android.package-archive");
+      res.setHeader("Content-Disposition", `attachment; filename="${outFileName}"`);
+      res.setHeader("Content-Length", String(diskApk.sizeBytes));
+      res.setHeader("Cache-Control", "no-store");
+      fs.createReadStream(diskApk.fullPath).pipe(res);
+      return;
+    }
+
+    if (externalUrl) {
+      res.redirect(302, externalUrl);
+    }
   });
 
   function saveUploadedDigitalFile(input: {

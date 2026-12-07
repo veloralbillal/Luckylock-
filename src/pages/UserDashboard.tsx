@@ -37,6 +37,7 @@ import {
   Settings,
   Share2,
   ShieldCheck,
+  Smartphone,
   Ticket,
   Trophy,
   User as UserIcon,
@@ -1064,6 +1065,60 @@ export function UserDashboard({
                       </button>
                     </div>
                   </section>
+
+                  {settings.androidApp?.enabled !== false && (
+                    <section className="rounded-2xl border border-amber-400/30 bg-[#0B1738] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+                          <Smartphone className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-white truncate">
+                            {settings.androidApp?.appName || settings.siteName} Android APKs
+                          </p>
+                          <p className="text-[11px] text-slate-300 truncate tabular-nums">
+                            Official {settings.androidApp?.versionName || "v1.0.0"} (
+                            {settings.androidApp?.fileSizeLabel || "14.8 MB"})
+                            {settings.androidApp?.agentEnabled !== false
+                              ? ` · Agent ${settings.androidApp?.agentVersionName || "v1.0.0"} (${
+                                  settings.androidApp?.agentFileSizeLabel || "12.4 MB"
+                                })`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a
+                          href={
+                            settings.androidApp?.hasDownloadReady &&
+                            settings.androidApp?.resolvedDownloadUrl
+                              ? settings.androidApp.resolvedDownloadUrl
+                              : "/app"
+                          }
+                          download={Boolean(settings.androidApp?.hasDownloadReady)}
+                          className="min-h-[34px] px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-[#071128] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Official APK</span>
+                        </a>
+                        {settings.androidApp?.agentEnabled !== false && (
+                          <a
+                            href={
+                              settings.androidApp?.agentHasDownloadReady &&
+                              settings.androidApp?.agentResolvedDownloadUrl
+                                ? settings.androidApp.agentResolvedDownloadUrl
+                                : "/app"
+                            }
+                            download={Boolean(settings.androidApp?.agentHasDownloadReady)}
+                            className="min-h-[34px] px-3.5 py-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Download className="w-3.5 h-3.5 text-emerald-300" />
+                            <span>Agent APK</span>
+                          </a>
+                        )}
+                      </div>
+                    </section>
+                  )}
 
                   {/* HORIZONTAL SWIPEABLE SLIDER FOR REMAINING PROFILE CARDS */}
                   <section className="space-y-3">

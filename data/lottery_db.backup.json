@@ -10371,13 +10371,44 @@
     "matchTimeoutSeconds": 300,
     "remoteSyncEnabled": true,
     "remoteViewUrl": "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
-    "lastSyncedAt": "2026-12-06T08:15:23.711Z",
-    "lastSyncStatus": "error",
-    "lastSyncMessage": "This operation was aborted",
-    "devices": [],
+    "lastSyncedAt": "2026-12-06T08:15:34.001Z",
+    "lastSyncStatus": "ok",
+    "lastSyncMessage": "Synced 2 new SMS from remote PHP (2 total on remote)",
+    "devices": [
+      {
+        "device": "25062RN2DA",
+        "lastSender": "TEST",
+        "lastMessage": "Test SMS from SMS Forwarder app",
+        "lastSeenAt": "2026-12-06 13:30:56",
+        "smsCount": 2,
+        "source": "remote_sync"
+      }
+    ],
     "updatedAt": "2026-12-06T07:39:13.151Z"
   },
   "smsLogs": [
+    {
+      "id": "sms_mxbkguwh_c963c552",
+      "receivedAt": "2026-12-06 13:30:56",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-06T08:15:34.001Z"
+    },
+    {
+      "id": "sms_mxbkguwh_60d9d6f0",
+      "receivedAt": "2026-12-06 12:33:30",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-06T08:15:34.001Z"
+    },
     {
       "id": "sms_mxbialem_656267b9",
       "receivedAt": "2026-12-06T07:14:42.521Z",

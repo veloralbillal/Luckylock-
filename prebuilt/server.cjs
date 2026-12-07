@@ -2162,6 +2162,38 @@ function computeSeoAudit(seo, db, origin) {
 }
 
 // server/db.ts
+function createDefaultAndroidAppConfig(siteName = "Lottery Winner") {
+  const cleanName = siteName || "Lottery Winner";
+  return {
+    enabled: true,
+    appName: cleanName,
+    packageName: "com.lotterywinner.app",
+    versionName: "v1.0.0",
+    versionCode: 1,
+    fileSizeLabel: "14.8 MB",
+    minAndroidVersion: "Android 7.0+",
+    headline: "Official Android App \u2014 Play & Win Faster",
+    description: "Install our native Android APK for instant 1-tap ticket entry, live draw alerts in your phone bar, and real-time bKash & Nagad deposit matching.",
+    releaseNotes: "Fast ticket checkout, instant MFS auto-verification, live 1-minute draw countdown notifications, and direct agent support.",
+    downloadUrl: null,
+    uploadedApkFileName: null,
+    uploadedApkOriginalName: null,
+    uploadedApkSizeBytes: null,
+    downloadCount: 0,
+    agentEnabled: true,
+    agentAppName: `${cleanName} Agent`,
+    agentPackageName: "com.lotterywinner.agent",
+    agentVersionName: "v1.0.0",
+    agentFileSizeLabel: "12.4 MB",
+    agentMinAndroidVersion: "Android 7.0+",
+    agentDownloadUrl: null,
+    agentUploadedApkFileName: null,
+    agentUploadedApkOriginalName: null,
+    agentUploadedApkSizeBytes: null,
+    agentDownloadCount: 0,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
 var DATA_DIR = import_path.default.resolve(process.cwd(), "data");
 var DB_FILE = import_path.default.join(DATA_DIR, "lottery_db.json");
 var DB_BACKUP_FILE = import_path.default.join(DATA_DIR, "lottery_db.backup.json");
@@ -2980,6 +3012,7 @@ function createSeedDatabase() {
       "Lottery Winner",
       "Audited Multi-Tier Lottery & MFS Wallet Platform"
     ),
+    androidApp: createDefaultAndroidAppConfig("Lottery Winner"),
     notificationFlags: {
       notificationsEnabled: true,
       agentDepositNotifications: true,
@@ -5101,6 +5134,19 @@ function loadDbFromDisk() {
       };
     } else if (typeof parsed.settings.checkoutBrand.supportEmail !== "string") {
       parsed.settings.checkoutBrand.supportEmail = "support@lotterywinner.app";
+    }
+    if (!parsed.settings.androidApp) {
+      parsed.settings.androidApp = createDefaultAndroidAppConfig(
+        parsed.settings.siteName || "Lottery Winner"
+      );
+    } else if (parsed.settings.androidApp.agentEnabled === void 0) {
+      const defaults = createDefaultAndroidAppConfig(
+        parsed.settings.siteName || "Lottery Winner"
+      );
+      parsed.settings.androidApp = {
+        ...defaults,
+        ...parsed.settings.androidApp
+      };
     }
     memoryDb = parsed;
     return memoryDb;
@@ -10174,6 +10220,18 @@ function parseRemoteSmsResponse(bodyText) {
 function buildSmsSignature(row) {
   return `${row.receivedAt.trim()}|${row.sender.trim().toLowerCase()}|${row.device.trim().toLowerCase()}|${row.message.trim()}`;
 }
+function buildSmsOccurrenceSignatures(rows) {
+  const counts = /* @__PURE__ */ new Map();
+  const out = [];
+  for (const r of rows) {
+    const base = buildSmsSignature(r);
+    const nextCount = (counts.get(base) || 0) + 1;
+    counts.set(base, nextCount);
+    const sig = nextCount === 1 ? base : `${base}##${nextCount}`;
+    out.push({ row: r, sig });
+  }
+  return out;
+}
 function appendCacheBuster(rawUrl) {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -10253,22 +10311,13 @@ async function syncRemoteSmsViewLogs(force = false) {
       lastRemoteCheckedAt = (/* @__PURE__ */ new Date()).toISOString();
       const parsedRows = parseRemoteSmsResponse(text);
       const chronological = [...parsedRows].reverse();
-      const buildOccurrenceSigSet = (rows) => {
-        const counts = /* @__PURE__ */ new Map();
-        const out = [];
-        for (const r of rows) {
-          const base = buildSmsSignature(r);
-          const nextCount = (counts.get(base) || 0) + 1;
-          counts.set(base, nextCount);
-          const sig = nextCount === 1 ? base : `${base}##${nextCount}`;
-          out.push({ row: r, sig });
-        }
-        return out;
-      };
       const existingChrono = [...snap.smsLogs || []].reverse();
-      const existingSigSet = new Set(buildOccurrenceSigSet(existingChrono).map((x) => x.sig));
-      const incomingWithSigs = buildOccurrenceSigSet(chronological);
-      const pendingNewRows = incomingWithSigs.filter((x) => !existingSigSet.has(x.sig));
+      const existingSigSet = new Set(buildSmsOccurrenceSignatures(existingChrono).map((x) => x.sig));
+      const deletedSigSet = new Set(cfg.deletedSmsSignatures || []);
+      const incomingWithSigs = buildSmsOccurrenceSignatures(chronological);
+      const pendingNewRows = incomingWithSigs.filter(
+        (x) => !existingSigSet.has(x.sig) && !deletedSigSet.has(x.sig)
+      );
       const lastSyncedTs = cfg.lastSyncedAt ? new Date(cfg.lastSyncedAt).getTime() : 0;
       const shouldPersistIdleHeartbeat = cfg.lastSyncStatus !== "ok" || force || !lastSyncedTs || Date.now() - lastSyncedTs >= 6e4;
       if (pendingNewRows.length === 0 && !shouldPersistIdleHeartbeat) {
@@ -10283,12 +10332,17 @@ async function syncRemoteSmsViewLogs(force = false) {
       const result = await withTransaction((dbState) => {
         if (!Array.isArray(dbState.smsLogs)) dbState.smsLogs = [];
         const dbChrono = [...dbState.smsLogs].reverse();
-        const existingSignatures = new Set(buildOccurrenceSigSet(dbChrono).map((x) => x.sig));
+        const existingSignatures = new Set(
+          buildSmsOccurrenceSignatures(dbChrono).map((x) => x.sig)
+        );
+        const deletedSignatures = new Set(
+          dbState.smsForwarderConfig?.deletedSmsSignatures || []
+        );
         let syncedCount = 0;
         let matchedCount = 0;
         const matchedUserIds = [];
         for (const { row, sig } of incomingWithSigs) {
-          if (existingSignatures.has(sig)) continue;
+          if (existingSignatures.has(sig) || deletedSignatures.has(sig)) continue;
           existingSignatures.add(sig);
           let matchedOrderId = null;
           let matchedAction = null;
@@ -10324,8 +10378,8 @@ async function syncRemoteSmsViewLogs(force = false) {
           });
           syncedCount += 1;
         }
-        if (dbState.smsLogs.length > 500) {
-          dbState.smsLogs = dbState.smsLogs.slice(0, 500);
+        if (dbState.smsLogs.length > 5e3) {
+          dbState.smsLogs = dbState.smsLogs.slice(0, 5e3);
         }
         if (dbState.smsForwarderConfig) {
           dbState.smsForwarderConfig.lastSyncedAt = lastRemoteCheckedAt || (/* @__PURE__ */ new Date()).toISOString();
@@ -10431,6 +10485,93 @@ function toPublicGateway(gw) {
     qrInstructionsBn: gw.qrInstructionsBn || "",
     environment: gw.environment,
     hasApiConfigured: Boolean(gw.apiKey && gw.apiKey.trim().length > 0)
+  };
+}
+var APP_RELEASES_DIR = import_path5.default.resolve(process.cwd(), "data", "app_releases");
+function findPublicDroppedApkFile(kind = "official") {
+  try {
+    const publicDir = import_path5.default.resolve(process.cwd(), "public");
+    if (!import_fs6.default.existsSync(publicDir)) return null;
+    const entries = import_fs6.default.readdirSync(publicDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isFile() && /\.apk$/i.test(entry.name)) {
+        const isAgentName = /agent/i.test(entry.name);
+        if (kind === "agent" && !isAgentName) continue;
+        if (kind === "official" && isAgentName) continue;
+        const fullPath = import_path5.default.join(publicDir, entry.name);
+        const stat = import_fs6.default.statSync(fullPath);
+        if (stat.size > 0) {
+          return { fullPath, fileName: entry.name, sizeBytes: stat.size };
+        }
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function formatApkSizeMb(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "14.8 MB";
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+function resolveUploadedApkDiskFile(db, kind = "official") {
+  const cfg = db.settings?.androidApp;
+  const rawStored = kind === "agent" ? cfg?.agentUploadedApkFileName : cfg?.uploadedApkFileName;
+  const rawOriginal = kind === "agent" ? cfg?.agentUploadedApkOriginalName : cfg?.uploadedApkOriginalName;
+  const storedName = rawStored ? import_path5.default.basename(rawStored) : "";
+  if (storedName) {
+    const fullPath = import_path5.default.resolve(APP_RELEASES_DIR, storedName);
+    if (fullPath.startsWith(APP_RELEASES_DIR + import_path5.default.sep) && import_fs6.default.existsSync(fullPath)) {
+      const stat = import_fs6.default.statSync(fullPath);
+      if (stat.size > 0) {
+        return {
+          fullPath,
+          downloadName: rawOriginal || storedName,
+          sizeBytes: stat.size
+        };
+      }
+    }
+  }
+  const publicApk = findPublicDroppedApkFile(kind);
+  if (publicApk) {
+    return {
+      fullPath: publicApk.fullPath,
+      downloadName: publicApk.fileName,
+      sizeBytes: publicApk.sizeBytes
+    };
+  }
+  return null;
+}
+function resolveAndroidAppPayload(db) {
+  const base = createDefaultAndroidAppConfig(db.settings?.siteName || "Lottery Winner");
+  const cfg = {
+    ...base,
+    ...db.settings?.androidApp || {}
+  };
+  const diskApk = resolveUploadedApkDiskFile(db, "official");
+  const externalUrl = typeof cfg.downloadUrl === "string" && (/^https?:\/\//i.test(cfg.downloadUrl.trim()) || cfg.downloadUrl.trim().startsWith("/")) ? cfg.downloadUrl.trim() : null;
+  const hasDownloadReady = Boolean(diskApk || externalUrl);
+  const agentDiskApk = resolveUploadedApkDiskFile(db, "agent");
+  const agentExternalUrl = typeof cfg.agentDownloadUrl === "string" && (/^https?:\/\//i.test(cfg.agentDownloadUrl.trim()) || cfg.agentDownloadUrl.trim().startsWith("/")) ? cfg.agentDownloadUrl.trim() : null;
+  const agentHasDownloadReady = Boolean(agentDiskApk || agentExternalUrl);
+  return {
+    ...cfg,
+    downloadUrl: externalUrl,
+    uploadedApkOriginalName: diskApk ? diskApk.downloadName : cfg.uploadedApkOriginalName || null,
+    uploadedApkSizeBytes: diskApk ? diskApk.sizeBytes : cfg.uploadedApkSizeBytes || null,
+    fileSizeLabel: diskApk ? formatApkSizeMb(diskApk.sizeBytes) : cfg.fileSizeLabel || base.fileSizeLabel,
+    hasDownloadReady,
+    resolvedDownloadUrl: hasDownloadReady ? "/api/app/download" : null,
+    agentEnabled: cfg.agentEnabled !== false,
+    agentDownloadUrl: agentExternalUrl,
+    agentUploadedApkOriginalName: agentDiskApk ? agentDiskApk.downloadName : cfg.agentUploadedApkOriginalName || null,
+    agentUploadedApkSizeBytes: agentDiskApk ? agentDiskApk.sizeBytes : cfg.agentUploadedApkSizeBytes || null,
+    agentFileSizeLabel: agentDiskApk ? formatApkSizeMb(agentDiskApk.sizeBytes) : cfg.agentFileSizeLabel || base.agentFileSizeLabel,
+    agentHasDownloadReady,
+    agentResolvedDownloadUrl: agentHasDownloadReady ? "/api/app/download?type=agent" : null,
+    agentDownloadCount: cfg.agentDownloadCount || 0
   };
 }
 function toAdminGateway(gw) {
@@ -11470,6 +11611,7 @@ function createApiRouter() {
           db.settings.siteName,
           db.settings.siteTagline
         ),
+        androidApp: resolveAndroidAppPayload(db),
         checkoutBrand: db.settings.checkoutBrand || {
           brandName: db.settings.siteName || "Lottery Winner",
           logoUrl: null,
@@ -13652,7 +13794,10 @@ function createApiRouter() {
       results: db.lotteryResults,
       winners: db.winners,
       banners: db.banners,
-      settings: db.settings,
+      settings: {
+        ...db.settings,
+        androidApp: resolveAndroidAppPayload(db)
+      },
       auditLogs: db.auditLogs.slice(0, 150)
     });
   });
@@ -14818,6 +14963,36 @@ function createApiRouter() {
             messagePushAdmin: nf.messagePushAdmin !== false,
             messagePushAgent: nf.messagePushAgent !== false,
             messagePushRepresentative: nf.messagePushRepresentative !== false
+          };
+        }
+        if (body.androidApp && typeof body.androidApp === "object") {
+          const ap = body.androidApp;
+          const prev = db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+          const rawUrl = typeof ap.downloadUrl === "string" ? ap.downloadUrl.trim() : "";
+          const cleanUrl = rawUrl && (/^https?:\/\//i.test(rawUrl) || rawUrl.startsWith("/")) ? sanitizeText(rawUrl, 500) : null;
+          const rawAgentUrl = typeof ap.agentDownloadUrl === "string" ? ap.agentDownloadUrl.trim() : "";
+          const cleanAgentUrl = rawAgentUrl && (/^https?:\/\//i.test(rawAgentUrl) || rawAgentUrl.startsWith("/")) ? sanitizeText(rawAgentUrl, 500) : null;
+          db.settings.androidApp = {
+            ...prev,
+            enabled: ap.enabled !== false,
+            appName: typeof ap.appName === "string" && ap.appName.trim() ? sanitizeText(ap.appName, 60) : prev.appName,
+            packageName: typeof ap.packageName === "string" && ap.packageName.trim() ? sanitizeText(ap.packageName, 120) : prev.packageName,
+            versionName: typeof ap.versionName === "string" && ap.versionName.trim() ? sanitizeText(ap.versionName, 32) : prev.versionName,
+            versionCode: typeof ap.versionCode === "number" && ap.versionCode >= 1 ? Math.round(ap.versionCode) : prev.versionCode,
+            fileSizeLabel: typeof ap.fileSizeLabel === "string" && ap.fileSizeLabel.trim() ? sanitizeText(ap.fileSizeLabel, 32) : prev.fileSizeLabel,
+            minAndroidVersion: typeof ap.minAndroidVersion === "string" && ap.minAndroidVersion.trim() ? sanitizeText(ap.minAndroidVersion, 40) : prev.minAndroidVersion,
+            headline: typeof ap.headline === "string" && ap.headline.trim() ? sanitizeText(ap.headline, 140) : prev.headline,
+            description: typeof ap.description === "string" && ap.description.trim() ? sanitizeText(ap.description, 420) : prev.description,
+            releaseNotes: typeof ap.releaseNotes === "string" ? sanitizeText(ap.releaseNotes, 600) : prev.releaseNotes,
+            downloadUrl: ap.downloadUrl === "" || ap.downloadUrl === null ? null : cleanUrl ?? prev.downloadUrl,
+            agentEnabled: ap.agentEnabled !== false,
+            agentAppName: typeof ap.agentAppName === "string" && ap.agentAppName.trim() ? sanitizeText(ap.agentAppName, 60) : prev.agentAppName,
+            agentPackageName: typeof ap.agentPackageName === "string" && ap.agentPackageName.trim() ? sanitizeText(ap.agentPackageName, 120) : prev.agentPackageName,
+            agentVersionName: typeof ap.agentVersionName === "string" && ap.agentVersionName.trim() ? sanitizeText(ap.agentVersionName, 32) : prev.agentVersionName,
+            agentFileSizeLabel: typeof ap.agentFileSizeLabel === "string" && ap.agentFileSizeLabel.trim() ? sanitizeText(ap.agentFileSizeLabel, 32) : prev.agentFileSizeLabel,
+            agentMinAndroidVersion: typeof ap.agentMinAndroidVersion === "string" && ap.agentMinAndroidVersion.trim() ? sanitizeText(ap.agentMinAndroidVersion, 40) : prev.agentMinAndroidVersion,
+            agentDownloadUrl: ap.agentDownloadUrl === "" || ap.agentDownloadUrl === null ? null : cleanAgentUrl ?? prev.agentDownloadUrl ?? null,
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
           };
         }
         pushAuditLog(
@@ -16984,6 +17159,189 @@ function createApiRouter() {
     res.setHeader("Content-Type", mime);
     res.setHeader("Cache-Control", "public, max-age=604800");
     import_fs6.default.createReadStream(fullPath).pipe(res);
+  });
+  router.post(
+    "/admin/app-release/upload-apk",
+    requireAuth,
+    requireAdminOnly,
+    import_express3.default.raw({
+      type: ["application/vnd.android.package-archive", "application/octet-stream"],
+      limit: "80mb"
+    }),
+    async (req, res) => {
+      try {
+        const kind = req.query.type === "agent" || req.headers["x-apk-kind"] === "agent" ? "agent" : "official";
+        const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        if (!buf.length) {
+          throw new Error("Empty APK file received. Please select a valid .apk file.");
+        }
+        if (buf.length > 80 * 1024 * 1024) {
+          throw new Error("APK file must be 80 MB or smaller.");
+        }
+        if (buf.length < 4 || buf[0] !== 80 || buf[1] !== 75) {
+          throw new Error("Invalid APK archive format. Please upload a valid signed .apk package.");
+        }
+        const defaultName = kind === "agent" ? "lottery-winner-agent.apk" : "lottery-winner.apk";
+        const rawHeaderName = String(req.headers["x-apk-filename"] || defaultName);
+        let decodedName = defaultName;
+        try {
+          decodedName = decodeURIComponent(rawHeaderName);
+        } catch {
+          decodedName = rawHeaderName;
+        }
+        const baseClean = import_path5.default.basename(sanitizeText(decodedName, 120)).replace(/[^a-zA-Z0-9._\-]/g, "-") || defaultName;
+        const originalName = baseClean.toLowerCase().endsWith(".apk") ? baseClean : `${baseClean}.apk`;
+        import_fs6.default.mkdirSync(APP_RELEASES_DIR, { recursive: true });
+        const storedFileName = `${generateId(kind === "agent" ? "apk_agent" : "apk")}.apk`;
+        const targetPath = import_path5.default.join(APP_RELEASES_DIR, storedFileName);
+        import_fs6.default.writeFileSync(targetPath, buf);
+        const sizeLabel = formatApkSizeMb(buf.length);
+        const ip = getClientIp(req);
+        const updatedConfig = await withTransaction((db) => {
+          const prev = db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+          const oldFileName = kind === "agent" ? prev.agentUploadedApkFileName : prev.uploadedApkFileName;
+          if (oldFileName) {
+            const oldPath = import_path5.default.resolve(APP_RELEASES_DIR, import_path5.default.basename(oldFileName));
+            if (oldPath.startsWith(APP_RELEASES_DIR + import_path5.default.sep) && import_fs6.default.existsSync(oldPath)) {
+              try {
+                import_fs6.default.unlinkSync(oldPath);
+              } catch {
+              }
+            }
+          }
+          db.settings.androidApp = kind === "agent" ? {
+            ...prev,
+            agentUploadedApkFileName: storedFileName,
+            agentUploadedApkOriginalName: originalName,
+            agentUploadedApkSizeBytes: buf.length,
+            agentFileSizeLabel: sizeLabel,
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          } : {
+            ...prev,
+            uploadedApkFileName: storedFileName,
+            uploadedApkOriginalName: originalName,
+            uploadedApkSizeBytes: buf.length,
+            fileSizeLabel: sizeLabel,
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          pushAuditLog(
+            db,
+            { id: req.authUser.id, username: req.authUser.username },
+            kind === "agent" ? "ANDROID_AGENT_APK_UPLOADED" : "ANDROID_APK_UPLOADED",
+            "settings",
+            "androidApp",
+            { kind, originalName, sizeBytes: buf.length, sizeLabel },
+            ip
+          );
+          return resolveAndroidAppPayload(db);
+        });
+        broadcastChatEvent("lottery:overview_updated", { reason: "android_apk_updated" });
+        res.json({
+          success: true,
+          androidApp: updatedConfig,
+          message: `Uploaded ${kind === "agent" ? "Agent" : "Official"} APK: ${originalName} (${sizeLabel}).`
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to upload APK file."
+        });
+      }
+    }
+  );
+  router.delete(
+    "/admin/app-release/apk",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const kind = req.query.type === "agent" ? "agent" : "official";
+        const ip = getClientIp(req);
+        const updatedConfig = await withTransaction((db) => {
+          const prev = db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+          const oldFileName = kind === "agent" ? prev.agentUploadedApkFileName : prev.uploadedApkFileName;
+          if (oldFileName) {
+            const oldPath = import_path5.default.resolve(APP_RELEASES_DIR, import_path5.default.basename(oldFileName));
+            if (oldPath.startsWith(APP_RELEASES_DIR + import_path5.default.sep) && import_fs6.default.existsSync(oldPath)) {
+              try {
+                import_fs6.default.unlinkSync(oldPath);
+              } catch {
+              }
+            }
+          }
+          db.settings.androidApp = kind === "agent" ? {
+            ...prev,
+            agentUploadedApkFileName: null,
+            agentUploadedApkOriginalName: null,
+            agentUploadedApkSizeBytes: null,
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          } : {
+            ...prev,
+            uploadedApkFileName: null,
+            uploadedApkOriginalName: null,
+            uploadedApkSizeBytes: null,
+            updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          pushAuditLog(
+            db,
+            { id: req.authUser.id, username: req.authUser.username },
+            kind === "agent" ? "ANDROID_AGENT_APK_REMOVED" : "ANDROID_APK_REMOVED",
+            "settings",
+            "androidApp",
+            { kind },
+            ip
+          );
+          return resolveAndroidAppPayload(db);
+        });
+        broadcastChatEvent("lottery:overview_updated", { reason: "android_apk_removed" });
+        res.json({ success: true, androidApp: updatedConfig });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to remove APK file."
+        });
+      }
+    }
+  );
+  router.get("/app/download", async (req, res) => {
+    const kind = req.query.type === "agent" ? "agent" : "official";
+    const snapshot = getDbSnapshot();
+    const diskApk = resolveUploadedApkDiskFile(snapshot, kind);
+    const externalUrl = kind === "agent" ? snapshot.settings?.androidApp?.agentDownloadUrl?.trim() || null : snapshot.settings?.androidApp?.downloadUrl?.trim() || null;
+    if (!diskApk && !externalUrl) {
+      res.status(404).json({
+        success: false,
+        message: `${kind === "agent" ? "Agent" : "Official"} Android APK file is not uploaded yet. Please check back shortly.`
+      });
+      return;
+    }
+    try {
+      await withTransaction((db) => {
+        const prev = db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
+        db.settings.androidApp = kind === "agent" ? {
+          ...prev,
+          agentDownloadCount: (prev.agentDownloadCount || 0) + 1
+        } : {
+          ...prev,
+          downloadCount: (prev.downloadCount || 0) + 1
+        };
+      });
+    } catch {
+    }
+    if (diskApk) {
+      const cleanVer = (kind === "agent" ? snapshot.settings?.androidApp?.agentVersionName || "v1.0.0" : snapshot.settings?.androidApp?.versionName || "v1.0.0").replace(/[^a-zA-Z0-9._-]/g, "");
+      const safeApp = (kind === "agent" ? snapshot.settings?.androidApp?.agentAppName || "LotteryWinner-Agent" : snapshot.settings?.androidApp?.appName || "LotteryWinner").replace(/[^a-zA-Z0-9._-]/g, "");
+      const outFileName = `${safeApp}-${cleanVer || "v1.0.0"}.apk`;
+      res.setHeader("Content-Type", "application/vnd.android.package-archive");
+      res.setHeader("Content-Disposition", `attachment; filename="${outFileName}"`);
+      res.setHeader("Content-Length", String(diskApk.sizeBytes));
+      res.setHeader("Cache-Control", "no-store");
+      import_fs6.default.createReadStream(diskApk.fullPath).pipe(res);
+      return;
+    }
+    if (externalUrl) {
+      res.redirect(302, externalUrl);
+    }
   });
   function saveUploadedDigitalFile(input) {
     const rawName = sanitizeText(input.fileName || "digital-asset.bin", 120);
@@ -27336,8 +27694,8 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             matchedAction,
             createdAt: nowIso
           });
-          if (dbState.smsLogs.length > 500) {
-            dbState.smsLogs = dbState.smsLogs.slice(0, 500);
+          if (dbState.smsLogs.length > 5e3) {
+            dbState.smsLogs = dbState.smsLogs.slice(0, 5e3);
           }
           upsertSmsDeviceInTransaction(dbState, {
             device,
@@ -27458,6 +27816,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           lastSyncStatus: prev?.lastSyncStatus || "idle",
           lastSyncMessage: prev?.lastSyncMessage || "",
           devices: prev?.devices || [],
+          deletedSmsSignatures: prev?.deletedSmsSignatures || [],
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         };
         return dbState.smsForwarderConfig;
@@ -27526,6 +27885,103 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       res.json({ success: true });
     } catch (err) {
       res.status(400).json({ success: false, message: err instanceof Error ? err.message : "Manual match failed" });
+    }
+  });
+  router.delete("/admin/sms/logs/:smsId", requireAuth, requireStaff, async (req, res) => {
+    try {
+      const smsId = sanitizeText(String(req.params.smsId || ""), 100).trim();
+      if (!smsId) {
+        res.status(400).json({ success: false, message: "Invalid SMS log ID" });
+        return;
+      }
+      const outcome = await withTransaction((dbState) => {
+        const list = Array.isArray(dbState.smsLogs) ? dbState.smsLogs : [];
+        const chronoWithSig = buildSmsOccurrenceSignatures([...list].reverse());
+        const targetEntry = chronoWithSig.find((entry) => entry.row.id === smsId);
+        if (!targetEntry) {
+          throw new Error("Stored SMS message not found.");
+        }
+        if (targetEntry.row.source === "remote_sync" && dbState.smsForwarderConfig) {
+          const prevDeleted = Array.isArray(dbState.smsForwarderConfig.deletedSmsSignatures) ? dbState.smsForwarderConfig.deletedSmsSignatures : [];
+          if (!prevDeleted.includes(targetEntry.sig)) {
+            dbState.smsForwarderConfig.deletedSmsSignatures = [
+              ...prevDeleted,
+              targetEntry.sig
+            ].slice(-1500);
+          }
+        }
+        dbState.smsLogs = list.filter((item) => item.id !== smsId);
+        return { remainingCount: dbState.smsLogs.length, dbSnapshot: dbState };
+      });
+      notifyStaffSmsUpdated(outcome.dbSnapshot, { syncedCount: 0, matchedCount: 0 });
+      res.json({
+        success: true,
+        deletedId: smsId,
+        remainingCount: outcome.remainingCount,
+        message: "SMS message deleted from store."
+      });
+    } catch (err) {
+      res.status(404).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not delete SMS log."
+      });
+    }
+  });
+  router.post("/admin/sms/logs/bulk-delete", requireAuth, requireStaff, async (req, res) => {
+    try {
+      let body = req.body;
+      if (typeof body === "string") {
+        try {
+          body = JSON.parse(body);
+        } catch {
+        }
+      }
+      body = body || {};
+      const mode = String(body.mode || "selected");
+      const ids = Array.isArray(body.ids) ? body.ids.map((id) => sanitizeText(String(id || ""), 100)).filter(Boolean) : [];
+      if (mode === "selected" && ids.length === 0) {
+        res.status(400).json({ success: false, message: "Select at least one SMS message to delete." });
+        return;
+      }
+      const idSet = new Set(ids);
+      const outcome = await withTransaction((dbState) => {
+        const list = Array.isArray(dbState.smsLogs) ? dbState.smsLogs : [];
+        const chronoWithSig = buildSmsOccurrenceSignatures([...list].reverse());
+        const toDeleteIds = /* @__PURE__ */ new Set();
+        const newDeletedSigs = [];
+        for (const entry of chronoWithSig) {
+          const shouldDelete = mode === "all" ? true : mode === "unmatched" ? !entry.row.matchedOrderId : idSet.has(entry.row.id);
+          if (shouldDelete) {
+            toDeleteIds.add(entry.row.id);
+            if (entry.row.source === "remote_sync") {
+              newDeletedSigs.push(entry.sig);
+            }
+          }
+        }
+        if (newDeletedSigs.length > 0 && dbState.smsForwarderConfig) {
+          const existingDeleted = new Set(dbState.smsForwarderConfig.deletedSmsSignatures || []);
+          for (const sig of newDeletedSigs) existingDeleted.add(sig);
+          dbState.smsForwarderConfig.deletedSmsSignatures = Array.from(existingDeleted).slice(-1500);
+        }
+        dbState.smsLogs = list.filter((item) => !toDeleteIds.has(item.id));
+        return {
+          deletedCount: toDeleteIds.size,
+          remainingCount: dbState.smsLogs.length,
+          dbSnapshot: dbState
+        };
+      });
+      notifyStaffSmsUpdated(outcome.dbSnapshot, { syncedCount: 0, matchedCount: 0 });
+      res.json({
+        success: true,
+        deletedCount: outcome.deletedCount,
+        remainingCount: outcome.remainingCount,
+        message: `Deleted ${outcome.deletedCount} SMS message(s) from store.`
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Bulk SMS delete failed."
+      });
     }
   });
   router.post("/payments/:paymentId/sms-verify", requireAuth, async (req, res) => {

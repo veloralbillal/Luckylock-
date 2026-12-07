@@ -1,11 +1,10 @@
 import { MotionConfig } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { EventPopupModal } from "./components/EventPopupModal";
 import { LiveDrawOverlay } from "./components/LiveDrawOverlay";
 import { LotteryOneMinuteAlertHost } from "./components/LotteryOneMinuteAlertHost";
 import { PluginRuntimeHost } from "./components/PluginRuntimeHost";
 import { RefundNoticeModal } from "./components/RefundNoticeModal";
-import { CustomerSupportWidget } from "./components/support/CustomerSupportWidget";
 import { ToastProvider, useToast } from "./components/ToastProvider";
 import { TopNav, type NavTarget } from "./components/TopNav";
 import { apiRequest, setStoredToken } from "./lib/api";
@@ -19,33 +18,9 @@ import {
 import { emitRealtimeEvent } from "./lib/realtime";
 import { syncClientSeoMetadata } from "./lib/seoClient";
 import { AdminDashboard } from "./pages/AdminDashboard";
-import { AdminInboxChatPage } from "./pages/admin/AdminInboxChatPage";
-import { AdminReferralUserDetailsPage } from "./pages/admin/AdminReferralUserDetailsPage";
-import { AdminSmsStorePage } from "./pages/admin/AdminSmsStorePage";
-import { AdminUserDetailsPage } from "./pages/admin/AdminUserDetailsPage";
-import { AgentDashboard } from "./pages/AgentDashboard";
 import { AuthModal } from "./pages/AuthModal";
-import { CampaignDetailsPage } from "./pages/CampaignDetailsPage";
-import { ChatPage } from "./pages/ChatPage";
-import { CommunityChatPage } from "./pages/chat/CommunityChatPage";
-import { DirectMessagePage } from "./pages/chat/DirectMessagePage";
 import { HomePage } from "./pages/HomePage";
-import { InstallerPage } from "./pages/InstallerPage";
-import { LotteryDetailsPage } from "./pages/lottery/LotteryDetailsPage";
-import { OtpSecurityPage } from "./pages/profile/OtpSecurityPage";
-import { ReferralPage } from "./pages/profile/ReferralPage";
-import { VideoPromotionPage } from "./pages/profile/VideoPromotionPage";
-import { DailyTaskPage } from "./pages/rewards/DailyTaskPage";
-import { LuckyWheelPage } from "./pages/rewards/LuckyWheelPage";
-import { ShopPage } from "./pages/shop/ShopPage";
-import { BlogPage } from "./pages/BlogPage";
-import { WinnersHallPage } from "./pages/WinnersHallPage";
-import { AgentNetworkPage } from "./pages/AgentNetworkPage";
-import { RepresentativePortalPage } from "./pages/support/RepresentativePortalPage";
 import { UserDashboard, type UserTab } from "./pages/UserDashboard";
-import { DepositPage } from "./pages/wallet/DepositPage";
-import { WalletPage } from "./pages/wallet/WalletPage";
-import { WithdrawPage } from "./pages/wallet/WithdrawPage";
 import type {
   LiveDrawCompletedPayload,
   LiveDrawCountdownPayload,
@@ -57,6 +32,135 @@ import type {
   SocialTargetType,
   TicketRecord,
 } from "./types/lottery";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyNamed<T extends ComponentType<any>>(loader: () => Promise<T>) {
+  return lazy(async () => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const mod = await loader();
+        return { default: mod };
+      } catch (err: unknown) {
+        lastErr = err;
+        const msg = (err instanceof Error ? err.message : String(err)) || "";
+        const isModuleFetchError =
+          msg.includes("Failed to fetch dynamically imported module") ||
+          msg.includes("error loading dynamically imported module") ||
+          msg.includes("Importing a module script failed") ||
+          msg.includes("Loading chunk");
+
+        if (!isModuleFetchError || attempt === 2) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 350));
+      }
+    }
+
+    const msg = (lastErr instanceof Error ? lastErr.message : String(lastErr)) || "";
+    if (
+      msg.includes("Failed to fetch dynamically imported module") ||
+      msg.includes("error loading dynamically imported module") ||
+      msg.includes("Importing a module script failed")
+    ) {
+      if (typeof window !== "undefined") {
+        const reloadKey = "lw_dyn_reload_" + window.location.pathname;
+        const last = Number(sessionStorage.getItem(reloadKey) || "0");
+        if (Date.now() - last > 8000) {
+          sessionStorage.setItem(reloadKey, String(Date.now()));
+          window.location.reload();
+          return new Promise<never>(() => {});
+        }
+      }
+    }
+
+    throw lastErr;
+  });
+}
+
+const CustomerSupportWidget = lazyNamed(
+  () => import("./components/support/CustomerSupportWidget").then((m) => m.CustomerSupportWidget)
+);
+const AdminInboxChatPage = lazyNamed(
+  () => import("./pages/admin/AdminInboxChatPage").then((m) => m.AdminInboxChatPage)
+);
+const AdminReferralUserDetailsPage = lazyNamed(
+  () =>
+    import("./pages/admin/AdminReferralUserDetailsPage").then(
+      (m) => m.AdminReferralUserDetailsPage
+    )
+);
+const AdminSmsStorePage = lazyNamed(
+  () => import("./pages/admin/AdminSmsStorePage").then((m) => m.AdminSmsStorePage)
+);
+const AdminUserDetailsPage = lazyNamed(
+  () => import("./pages/admin/AdminUserDetailsPage").then((m) => m.AdminUserDetailsPage)
+);
+const AgentDashboard = lazyNamed(
+  () => import("./pages/AgentDashboard").then((m) => m.AgentDashboard)
+);
+const CampaignDetailsPage = lazyNamed(
+  () => import("./pages/CampaignDetailsPage").then((m) => m.CampaignDetailsPage)
+);
+const ChatPage = lazyNamed(() => import("./pages/ChatPage").then((m) => m.ChatPage));
+const CommunityChatPage = lazyNamed(
+  () => import("./pages/chat/CommunityChatPage").then((m) => m.CommunityChatPage)
+);
+const DirectMessagePage = lazyNamed(
+  () => import("./pages/chat/DirectMessagePage").then((m) => m.DirectMessagePage)
+);
+const InstallerPage = lazyNamed(
+  () => import("./pages/InstallerPage").then((m) => m.InstallerPage)
+);
+const LotteryDetailsPage = lazyNamed(
+  () => import("./pages/lottery/LotteryDetailsPage").then((m) => m.LotteryDetailsPage)
+);
+const OtpSecurityPage = lazyNamed(
+  () => import("./pages/profile/OtpSecurityPage").then((m) => m.OtpSecurityPage)
+);
+const ReferralPage = lazyNamed(
+  () => import("./pages/profile/ReferralPage").then((m) => m.ReferralPage)
+);
+const VideoPromotionPage = lazyNamed(
+  () => import("./pages/profile/VideoPromotionPage").then((m) => m.VideoPromotionPage)
+);
+const DailyTaskPage = lazyNamed(
+  () => import("./pages/rewards/DailyTaskPage").then((m) => m.DailyTaskPage)
+);
+const LuckyWheelPage = lazyNamed(
+  () => import("./pages/rewards/LuckyWheelPage").then((m) => m.LuckyWheelPage)
+);
+const ShopPage = lazyNamed(() => import("./pages/shop/ShopPage").then((m) => m.ShopPage));
+const BlogPage = lazyNamed(() => import("./pages/BlogPage").then((m) => m.BlogPage));
+const WinnersHallPage = lazyNamed(
+  () => import("./pages/WinnersHallPage").then((m) => m.WinnersHallPage)
+);
+const AgentNetworkPage = lazyNamed(
+  () => import("./pages/AgentNetworkPage").then((m) => m.AgentNetworkPage)
+);
+const AndroidAppPage = lazyNamed(
+  () => import("./pages/AndroidAppPage").then((m) => m.AndroidAppPage)
+);
+const RepresentativePortalPage = lazyNamed(
+  () => import("./pages/support/RepresentativePortalPage").then((m) => m.RepresentativePortalPage)
+);
+const DepositPage = lazyNamed(
+  () => import("./pages/wallet/DepositPage").then((m) => m.DepositPage)
+);
+const WalletPage = lazyNamed(
+  () => import("./pages/wallet/WalletPage").then((m) => m.WalletPage)
+);
+const WithdrawPage = lazyNamed(
+  () => import("./pages/wallet/WithdrawPage").then((m) => m.WithdrawPage)
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-[60vh] w-full flex items-center justify-center bg-[#060D1E] text-slate-300 text-sm px-6 py-16">
+      Loading page...
+    </div>
+  );
+}
 
 type ActiveScreen =
   | "home"
@@ -88,7 +192,8 @@ type ActiveScreen =
   | "install"
   | "blog"
   | "winners"
-  | "agent-network";
+  | "agent-network"
+  | "app";
 
 interface DirectTargetRef {
   targetType: SocialTargetType;
@@ -292,6 +397,9 @@ function parseRoutePath(rawPath: string): {
   }
   if (/^\/install(?:\/|\?|$)/i.test(normalized)) {
     return { screen: "install", campaignSlug: null };
+  }
+  if (/^\/(?:app|apk|download(?:-app)?)(?:\/|\?|$)/i.test(normalized)) {
+    return { screen: "app", campaignSlug: null };
   }
   const matchLottery = normalized.match(/^\/lottery\/([^/?#]+)/i);
   if (matchLottery) {
@@ -546,7 +654,8 @@ function AppShell() {
       initial.screen === "referrals" ||
       initial.screen === "chat" ||
       initial.screen === "support-rep" ||
-      initial.screen === "install";
+      initial.screen === "install" ||
+      initial.screen === "app";
 
     if (preserveDirectDeepLink) {
       if (initial.campaignSlug) setSelectedCampaignSlug(initial.campaignSlug);
@@ -1156,7 +1265,7 @@ function AppShell() {
   }, [pushRoute]);
 
   const openFeatureRoute = useCallback(
-    (screen: "shop" | "lucky-wheel" | "daily-task" | "blog" | "winners" | "agent-network") => {
+    (screen: "shop" | "lucky-wheel" | "daily-task" | "blog" | "winners" | "agent-network" | "app") => {
       if (screen === "shop") {
         openShopPage("home");
         return;
@@ -1627,7 +1736,8 @@ function AppShell() {
   const isFullScreenFeature =
     activeScreen === "blog" ||
     activeScreen === "winners" ||
-    activeScreen === "agent-network";
+    activeScreen === "agent-network" ||
+    activeScreen === "app";
   const hideConsumerChrome =
     isFullScreenChat ||
     isFullScreenShop ||
@@ -1690,6 +1800,16 @@ function AppShell() {
           }}
           onOpenWinners={() => openFeatureRoute("winners")}
           onOpenAgentNetwork={() => openFeatureRoute("agent-network")}
+          onOpenAppPage={() => openFeatureRoute("app")}
+        />
+      )}
+
+      {activeScreen !== "home" && (
+        <Suspense fallback={<RouteLoadingFallback />}>
+      {activeScreen === "app" && (
+        <AndroidAppPage
+          overview={overview}
+          onBackHome={() => handleNavigate("home")}
         />
       )}
 
@@ -2053,7 +2173,10 @@ function AppShell() {
           }}
         />
       )}
+        </Suspense>
+      )}
 
+      <Suspense fallback={null}>
       <AuthModal
         open={authModal.open}
         initialMode={authModal.mode}
@@ -2178,6 +2301,7 @@ function AppShell() {
         !isFullScreenAdminInbox && (
           <CustomerSupportWidget user={user} siteName={overview.settings.siteName} />
         )}
+      </Suspense>
     </div>
   );
 }

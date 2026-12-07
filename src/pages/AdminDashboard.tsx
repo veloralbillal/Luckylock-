@@ -77,11 +77,12 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { formatTaka } from "../components/LotteryVisuals";
 import { useToast } from "../components/ToastProvider";
 import { UserAvatar } from "../components/UserAvatar";
-import { apiRequest } from "../lib/api";
+import { apiRequest, uploadBinaryFile } from "../lib/api";
 import { useRealtimeEvents } from "../lib/realtime";
 import type {
   AdminOverviewResponse,
   AdminReferralsResponse,
+  AndroidAppConfig,
   DrawMode,
   LotteryCampaign,
   LotteryCategory,
@@ -254,6 +255,10 @@ export function AdminDashboard({
   // Settings form
   const [settingsDraft, setSettingsDraft] = useState<SiteSettings | null>(null);
   const [settingsSaving, setSettingsSaving] = useState(false);
+  const [apkUploading, setApkUploading] = useState(false);
+  const [apkRemoving, setApkRemoving] = useState(false);
+  const [agentApkUploading, setAgentApkUploading] = useState(false);
+  const [agentApkRemoving, setAgentApkRemoving] = useState(false);
   const [referralConfigDraft, setReferralConfigDraft] = useState<ReferralProgramConfig | null>(null);
   const [referralConfigSaving, setReferralConfigSaving] = useState(false);
   const [schemaSql, setSchemaSql] = useState<string>("");
@@ -603,6 +608,74 @@ export function AdminDashboard({
       showToast(err instanceof Error ? err.message : "Failed to save settings.", "error");
     } finally {
       setSettingsSaving(false);
+    }
+  };
+
+  const handleUploadApkFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    kind: "official" | "agent" = "official"
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".apk")) {
+      showToast("Please select a valid .apk file.", "error");
+      return;
+    }
+    if (file.size > 80 * 1024 * 1024) {
+      showToast("APK file must be 80 MB or smaller.", "error");
+      return;
+    }
+    if (kind === "agent") setAgentApkUploading(true);
+    else setApkUploading(true);
+    try {
+      const endpoint =
+        kind === "agent"
+          ? "/api/admin/app-release/upload-apk?type=agent"
+          : "/api/admin/app-release/upload-apk";
+      const res = await uploadBinaryFile<{ androidApp: AndroidAppConfig; message?: string }>(
+        endpoint,
+        file,
+        {
+          "X-Apk-Filename": encodeURIComponent(file.name),
+          "X-Apk-Kind": kind,
+        }
+      );
+      setSettingsDraft((prev) => (prev ? { ...prev, androidApp: res.androidApp } : prev));
+      showToast(
+        res.message || `${kind === "agent" ? "Agent" : "Official"} APK uploaded successfully!`,
+        "success"
+      );
+      await loadAdmin();
+      onRefreshPublic();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to upload APK.", "error");
+    } finally {
+      if (kind === "agent") setAgentApkUploading(false);
+      else setApkUploading(false);
+    }
+  };
+
+  const handleRemoveUploadedApk = async (kind: "official" | "agent" = "official") => {
+    if (kind === "agent") setAgentApkRemoving(true);
+    else setApkRemoving(true);
+    try {
+      const endpoint =
+        kind === "agent"
+          ? "/api/admin/app-release/apk?type=agent"
+          : "/api/admin/app-release/apk";
+      const res = await apiRequest<{ androidApp: AndroidAppConfig }>(endpoint, {
+        method: "DELETE",
+      });
+      setSettingsDraft((prev) => (prev ? { ...prev, androidApp: res.androidApp } : prev));
+      showToast(`Uploaded ${kind === "agent" ? "Agent" : "Official"} APK removed.`, "info");
+      await loadAdmin();
+      onRefreshPublic();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to remove APK.", "error");
+    } finally {
+      if (kind === "agent") setAgentApkRemoving(false);
+      else setApkRemoving(false);
     }
   };
 
@@ -2669,6 +2742,415 @@ export function AdminDashboard({
                           {settingsSaving ? "Saving..." : "Save Website Settings"}
                         </button>
                       </div>
+                    </form>
+
+                    {/* Official Android App (APK) Release Management */}
+                    <form
+                      onSubmit={handleSaveSettings}
+                      className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-5"
+                    >
+                      {(() => {
+                        const ap: AndroidAppConfig = settingsDraft.androidApp || {
+                          enabled: true,
+                          appName: settingsDraft.siteName || "Lottery Winner",
+                          packageName: "com.lotterywinner.app",
+                          versionName: "v1.0.0",
+                          versionCode: 1,
+                          fileSizeLabel: "14.8 MB",
+                          minAndroidVersion: "Android 7.0+",
+                          headline: "Official Android App — Play & Win Faster",
+                          description:
+                            "Install our native Android APK for instant 1-tap ticket entry, live draw alerts in your phone bar, and real-time bKash & Nagad deposit matching.",
+                          releaseNotes:
+                            "Fast ticket checkout, instant MFS auto-verification, live 1-minute draw countdown notifications, and direct agent support.",
+                          downloadUrl: null,
+                          downloadCount: 0,
+                          updatedAt: new Date().toISOString(),
+                        };
+                        const updateAp = (patch: Partial<AndroidAppConfig>) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            androidApp: { ...ap, ...patch },
+                          });
+
+                        return (
+                          <>
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                              <div>
+                                <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                                  <Smartphone className="w-5 h-5 text-amber-600" />
+                                  Official &amp; Agent Android Apps (APK)
+                                </h2>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  Upload both Official Player `.apk` and Agent Desk `.apk` files (up to 80 MB each) or add direct external download URLs.
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums">
+                                  {(ap.downloadCount || 0).toLocaleString()} official · {(ap.agentDownloadCount || 0).toLocaleString()} agent
+                                </span>
+                                <a
+                                  href="/app"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="min-h-[34px] px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1"
+                                >
+                                  <span>Preview /app</span>
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              </div>
+                            </div>
+
+                            {/* Master APK Enable/Disable Toggle Card */}
+                            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 sm:p-5 space-y-3.5">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-sm font-bold text-slate-900">
+                                      Android APK Download Section on Website
+                                    </span>
+                                    <span
+                                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                                        ap.enabled !== false
+                                          ? "bg-emerald-100 text-emerald-800"
+                                          : "bg-slate-200 text-slate-600"
+                                      }`}
+                                    >
+                                      {ap.enabled !== false ? "Enabled (Live)" : "Disabled (Hidden)"}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-500 mt-1">
+                                    হোমপেজের Blog সেকশনের নিচে যে APK ডাউনলোড স্ট্রিপ দেখা যায় সেটি এবং /app পেজের দৃশ্যমানতা নিয়ন্ত্রণ করে।
+                                  </p>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={ap.enabled !== false}
+                                  onClick={() => updateAp({ enabled: ap.enabled === false })}
+                                  className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                                    ap.enabled !== false ? "bg-emerald-600" : "bg-slate-300"
+                                  }`}
+                                >
+                                  <span
+                                    className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                                      ap.enabled !== false ? "translate-x-7" : "translate-x-0"
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+
+                              <div className="pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-semibold text-slate-800">
+                                      Agent Desk APK Option
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                        ap.agentEnabled !== false
+                                          ? "bg-blue-100 text-blue-800"
+                                          : "bg-slate-200 text-slate-600"
+                                      }`}
+                                    >
+                                      {ap.agentEnabled !== false ? "Shown" : "Hidden"}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Official APK-এর পাশাপাশি Agent Desk APK বাটনটি ব্যবহারকারীদের দেখাবে কিনা।
+                                  </p>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={ap.agentEnabled !== false}
+                                  onClick={() => updateAp({ agentEnabled: ap.agentEnabled === false })}
+                                  className={`relative inline-flex h-6 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                                    ap.agentEnabled !== false ? "bg-blue-600" : "bg-slate-300"
+                                  }`}
+                                >
+                                  <span
+                                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                                      ap.agentEnabled !== false ? "translate-x-6" : "translate-x-0"
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* 1. Official User APK Upload & Config */}
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3.5">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900">
+                                    1. Official Player APK (.apk · max 80 MB)
+                                  </p>
+                                  <p className="text-xs text-slate-500 mt-0.5 truncate">
+                                    {ap.uploadedApkOriginalName
+                                      ? `Active file: ${ap.uploadedApkOriginalName} (${ap.fileSizeLabel})`
+                                      : "No official .apk uploaded yet — upload below or paste a direct URL."}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <label className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#071128] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>{apkUploading ? "Uploading..." : "Upload Official .APK"}</span>
+                                    <input
+                                      type="file"
+                                      accept=".apk,application/vnd.android.package-archive"
+                                      disabled={apkUploading || currentUser.role !== "admin"}
+                                      onChange={(e) => void handleUploadApkFile(e, "official")}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                  {ap.uploadedApkOriginalName && (
+                                    <button
+                                      type="button"
+                                      disabled={apkRemoving || currentUser.role !== "admin"}
+                                      onClick={() => void handleRemoveUploadedApk("official")}
+                                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                                    >
+                                      {apkRemoving ? "Removing..." : "Remove"}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Official App Name
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.appName}
+                                    onChange={(e) => updateAp({ appName: e.target.value })}
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Version
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.versionName}
+                                    onChange={(e) => updateAp({ versionName: e.target.value })}
+                                    placeholder="v1.0.0"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    File Size Label
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.fileSizeLabel}
+                                    onChange={(e) => updateAp({ fileSizeLabel: e.target.value })}
+                                    placeholder="14.8 MB"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Min Android
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.minAndroidVersion}
+                                    onChange={(e) => updateAp({ minAndroidVersion: e.target.value })}
+                                    placeholder="Android 7.0+"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Official External APK URL (Optional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.downloadUrl || ""}
+                                    onChange={(e) => updateAp({ downloadUrl: e.target.value || null })}
+                                    placeholder="https://example.com/downloads/official.apk"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Official Package ID
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.packageName}
+                                    onChange={(e) => updateAp({ packageName: e.target.value })}
+                                    placeholder="com.lotterywinner.app"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* 2. Agent Desk APK Upload & Config */}
+                            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3.5">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900">
+                                    2. Agent Desk APK (.apk · max 80 MB)
+                                  </p>
+                                  <p className="text-xs text-slate-600 mt-0.5 truncate">
+                                    {ap.agentUploadedApkOriginalName
+                                      ? `Active Agent file: ${ap.agentUploadedApkOriginalName} (${ap.agentFileSizeLabel || "12.4 MB"})`
+                                      : "No agent .apk uploaded yet — upload below or paste a direct URL."}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <label className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>
+                                      {agentApkUploading ? "Uploading..." : "Upload Agent .APK"}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept=".apk,application/vnd.android.package-archive"
+                                      disabled={agentApkUploading || currentUser.role !== "admin"}
+                                      onChange={(e) => void handleUploadApkFile(e, "agent")}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                  {ap.agentUploadedApkOriginalName && (
+                                    <button
+                                      type="button"
+                                      disabled={agentApkRemoving || currentUser.role !== "admin"}
+                                      onClick={() => void handleRemoveUploadedApk("agent")}
+                                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                                    >
+                                      {agentApkRemoving ? "Removing..." : "Remove"}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Agent App Name
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.agentAppName || `${settingsDraft.siteName || "Lottery Winner"} Agent`}
+                                    onChange={(e) => updateAp({ agentAppName: e.target.value })}
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Agent Version
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.agentVersionName || "v1.0.0"}
+                                    onChange={(e) => updateAp({ agentVersionName: e.target.value })}
+                                    placeholder="v1.0.0"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Agent Size Label
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.agentFileSizeLabel || "12.4 MB"}
+                                    onChange={(e) => updateAp({ agentFileSizeLabel: e.target.value })}
+                                    placeholder="12.4 MB"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Min Android
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.agentMinAndroidVersion || "Android 7.0+"}
+                                    onChange={(e) => updateAp({ agentMinAndroidVersion: e.target.value })}
+                                    placeholder="Android 7.0+"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Agent External APK URL (Optional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.agentDownloadUrl || ""}
+                                    onChange={(e) => updateAp({ agentDownloadUrl: e.target.value || null })}
+                                    placeholder="https://example.com/downloads/agent.apk"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    Agent Package ID
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={ap.agentPackageName || "com.lotterywinner.agent"}
+                                    onChange={(e) => updateAp({ agentPackageName: e.target.value })}
+                                    placeholder="com.lotterywinner.agent"
+                                    className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  Launch Headline
+                                </label>
+                                <input
+                                  type="text"
+                                  value={ap.headline}
+                                  onChange={(e) => updateAp({ headline: e.target.value })}
+                                  className="w-full min-h-[40px] rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                  Release Notes
+                                </label>
+                                <input
+                                  type="text"
+                                  value={ap.releaseNotes}
+                                  onChange={(e) => updateAp({ releaseNotes: e.target.value })}
+                                  className="w-full min-h-[40px] rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex justify-end pt-2 border-t border-slate-100">
+                              <button
+                                type="submit"
+                                disabled={settingsSaving || currentUser.role !== "admin"}
+                                className="w-full sm:w-auto min-h-[44px] rounded-xl bg-[#0D1A36] hover:bg-slate-900 px-6 py-2.5 text-sm font-bold text-amber-300 cursor-pointer disabled:opacity-60"
+                              >
+                                {settingsSaving ? "Saving..." : "Save Android App Settings"}
+                              </button>
+                            </div>
+                          </>
+                        );
+                      })()}
                     </form>
 
                     {/* Referral Commission & Deposit-Gate Policy */}

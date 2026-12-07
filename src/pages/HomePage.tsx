@@ -8,6 +8,7 @@ import {
   Crown,
   Megaphone,
   ShoppingCart,
+  Smartphone,
   Ticket,
   Trophy,
   UserCheck,
@@ -15,6 +16,9 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AndroidAppTopBanner,
+} from "../components/AndroidAppShowcase";
 import { useDetailedCountdown } from "../components/CampaignPrizeVisuals";
 import {
   GoldLaurelTrophyArt,
@@ -45,6 +49,7 @@ interface HomePageProps {
   onOpenBlog: (postId?: string) => void;
   onOpenWinners: () => void;
   onOpenAgentNetwork: () => void;
+  onOpenAppPage: () => void;
 }
 
 function getRankTone(rank: number): string {
@@ -342,6 +347,7 @@ export function HomePage({
   onOpenBlog,
   onOpenWinners,
   onOpenAgentNetwork,
+  onOpenAppPage,
 }: HomePageProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [announcementIndex, setAnnouncementIndex] = useState(0);
@@ -775,289 +781,232 @@ export function HomePage({
             </div>
           </div>
 
-          {/* 3. Three Vivid Neon-Glass Quick Feature Cards: Lucky Wheel, Shop, Daily Task */}
+          {/* 3. Unified 6-Item Quick Actions Dock (1 row on desktop, 2 compact rows on mobile) */}
           <div
-            aria-label="Player Quick Features"
-            className="grid grid-cols-3 gap-2 sm:gap-4"
+            aria-label="Platform Quick Features"
+            className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3"
           >
-            {/* Lucky Wheel Card */}
-            <motion.button
+            <button
               type="button"
               onClick={onOpenWheel}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.98 }}
-              className="group relative rounded-2xl border border-violet-400/65 bg-gradient-to-b from-[#3E1D82] via-[#221656] to-[#111335] shadow-[0_10px_26px_rgba(124,58,237,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+              className="group rounded-2xl border border-violet-400/35 bg-[#0D1940]/90 hover:border-amber-400/70 hover:bg-[#132252] px-3 py-3 sm:px-3.5 sm:py-3.5 flex flex-col justify-between text-left min-h-[88px] transition-all cursor-pointer"
             >
-              <div className="flex flex-col items-center">
-                <Ticket className="w-5 h-5 sm:w-7 sm:h-7 text-amber-400 -rotate-12 drop-shadow-[0_2px_10px_rgba(250,204,21,0.45)]" />
-                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+              <div className="flex items-center justify-between gap-2">
+                <Ticket className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 -rotate-12 shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+              <div className="mt-2.5 min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold text-white leading-tight truncate">
                   Lucky Wheel
                 </h2>
-              </div>
-              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
-                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
-                  {totalSpinsAvailable}{" "}
-                  <span className="text-slate-100 font-medium">
-                    Spin{totalSpinsAvailable === 1 ? "" : "s"}
-                  </span>
+                <p className="mt-0.5 text-[10.5px] font-medium text-amber-300/95 truncate tabular-nums">
+                  {totalSpinsAvailable} Spin{totalSpinsAvailable === 1 ? "" : "s"}
                 </p>
-                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-violet-300/70 bg-violet-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
-                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
-                </span>
               </div>
-            </motion.button>
+            </button>
 
-            {/* Shop Card */}
-            <motion.button
+            <button
               type="button"
               onClick={onOpenShop}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.98 }}
-              className="group relative rounded-2xl border border-emerald-400/65 bg-gradient-to-b from-[#0E5247] via-[#0B2E39] to-[#08172C] shadow-[0_10px_26px_rgba(16,185,129,0.2),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+              className="group rounded-2xl border border-emerald-400/35 bg-[#0B1B3B]/90 hover:border-amber-400/70 hover:bg-[#10254D] px-3 py-3 sm:px-3.5 sm:py-3.5 flex flex-col justify-between text-left min-h-[88px] transition-all cursor-pointer"
             >
-              <div className="flex flex-col items-center">
-                <ShoppingCart className="w-5 h-5 sm:w-7 sm:h-7 text-amber-400 drop-shadow-[0_2px_10px_rgba(250,204,21,0.45)]" />
-                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+              <div className="flex items-center justify-between gap-2">
+                <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-300 shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+              <div className="mt-2.5 min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold text-white leading-tight truncate">
                   Shop
                 </h2>
+                <p className="mt-0.5 text-[10.5px] font-medium text-emerald-300/95 truncate tabular-nums">
+                  {shopBundleCount} Bundles · {formatTaka(startingShopPrice, sym)}+
+                </p>
               </div>
-              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
-                <div className="min-w-0 leading-tight">
-                  <p className="text-[10px] sm:text-xs font-bold text-amber-300 truncate tabular-nums">
-                    {shopBundleCount} Bundles
-                  </p>
-                  <p className="hidden sm:block text-[11px] font-medium text-slate-200 truncate tabular-nums">
-                    From {formatTaka(startingShopPrice, sym)}
-                  </p>
-                </div>
-                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-emerald-300/70 bg-emerald-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
-                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
-                </span>
-              </div>
-            </motion.button>
+            </button>
 
-            {/* Daily Task Card */}
-            <motion.button
+            <button
               type="button"
               onClick={onOpenTasks}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.98 }}
-              className="group relative rounded-2xl border border-sky-400/65 bg-gradient-to-b from-[#0E4D8B] via-[#0B2E61] to-[#081736] shadow-[0_10px_26px_rgba(14,165,233,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+              className="group rounded-2xl border border-sky-400/35 bg-[#0B1B3F]/90 hover:border-amber-400/70 hover:bg-[#112655] px-3 py-3 sm:px-3.5 sm:py-3.5 flex flex-col justify-between text-left min-h-[88px] transition-all cursor-pointer"
             >
-              <div className="flex flex-col items-center">
-                <ClipboardCheck className="w-5 h-5 sm:w-7 sm:h-7 text-sky-300 drop-shadow-[0_2px_10px_rgba(56,189,248,0.45)]" />
-                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+              <div className="flex items-center justify-between gap-2">
+                <ClipboardCheck className="w-4 h-4 sm:w-5 sm:h-5 text-sky-300 shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+              <div className="mt-2.5 min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold text-white leading-tight truncate">
                   Daily Task
                 </h2>
-              </div>
-              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
-                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
+                <p className="mt-0.5 text-[10.5px] font-medium text-sky-300/95 truncate tabular-nums">
                   {user ? `${readyTasksCount} Ready` : "4 Missions"}
                 </p>
-                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-sky-300/70 bg-sky-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
-                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
-                </span>
               </div>
-            </motion.button>
-          </div>
+            </button>
 
-          {/* 3 More Quick Feature Cards: Blog & News, Winners Hall, Agent Network */}
-          <div
-            aria-label="Additional Features"
-            className="grid grid-cols-3 gap-2 sm:gap-4 mt-2"
-          >
-            {/* Blog & News Card */}
-            <motion.button
+            <button
               type="button"
               onClick={() => onOpenBlog()}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.98 }}
-              className="group relative rounded-2xl border border-purple-400/65 bg-gradient-to-b from-[#4C1D95] via-[#2E1065] to-[#120826] shadow-[0_10px_26px_rgba(109,40,217,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+              className="group rounded-2xl border border-purple-400/35 bg-[#121640]/90 hover:border-amber-400/70 hover:bg-[#1A1F54] px-3 py-3 sm:px-3.5 sm:py-3.5 flex flex-col justify-between text-left min-h-[88px] transition-all cursor-pointer"
             >
-              <div className="flex flex-col items-center">
-                <BookOpen className="w-5 h-5 sm:w-7 sm:h-7 text-purple-300 drop-shadow-[0_2px_10px_rgba(216,180,254,0.45)]" />
-                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+              <div className="flex items-center justify-between gap-2">
+                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-purple-300 shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+              <div className="mt-2.5 min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold text-white leading-tight truncate">
                   Blog &amp; News
                 </h2>
-              </div>
-              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
-                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
+                <p className="mt-0.5 text-[10.5px] font-medium text-purple-300/95 truncate tabular-nums">
                   {blogPosts.length > 0 ? `${blogPosts.length} Articles` : "Guides & Tips"}
                 </p>
-                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-purple-300/70 bg-purple-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
-                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
-                </span>
               </div>
-            </motion.button>
+            </button>
 
-            {/* Winners Hall Card */}
-            <motion.button
+            <button
               type="button"
               onClick={onOpenWinners}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, delay: 0.20, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.98 }}
-              className="group relative rounded-2xl border border-amber-400/65 bg-gradient-to-b from-[#78350F] via-[#451A03] to-[#1C0A00] shadow-[0_10px_26px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+              className="group rounded-2xl border border-amber-400/35 bg-[#181734]/90 hover:border-amber-400/80 hover:bg-[#221F44] px-3 py-3 sm:px-3.5 sm:py-3.5 flex flex-col justify-between text-left min-h-[88px] transition-all cursor-pointer"
             >
-              <div className="flex flex-col items-center">
-                <Trophy className="w-5 h-5 sm:w-7 sm:h-7 text-amber-400 drop-shadow-[0_2px_10px_rgba(250,204,21,0.45)]" />
-                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+              <div className="flex items-center justify-between gap-2">
+                <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+              <div className="mt-2.5 min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold text-white leading-tight truncate">
                   Winners Hall
                 </h2>
-              </div>
-              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
-                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
+                <p className="mt-0.5 text-[10.5px] font-medium text-amber-300/95 truncate">
                   Wall of Fame
                 </p>
-                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-amber-300/70 bg-amber-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
-                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
-                </span>
               </div>
-            </motion.button>
+            </button>
 
-            {/* Agent Network Card */}
-            <motion.button
+            <button
               type="button"
               onClick={onOpenAgentNetwork}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.98 }}
-              className="group relative rounded-2xl border border-emerald-400/65 bg-gradient-to-b from-[#064E3B] via-[#022C22] to-[#011C16] shadow-[0_10px_26px_rgba(16,185,129,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] px-2.5 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-between text-center min-h-[106px] sm:min-h-[126px] transition-all cursor-pointer"
+              className="group rounded-2xl border border-teal-400/35 bg-[#091C36]/90 hover:border-amber-400/70 hover:bg-[#0D274A] px-3 py-3 sm:px-3.5 sm:py-3.5 flex flex-col justify-between text-left min-h-[88px] transition-all cursor-pointer"
             >
-              <div className="flex flex-col items-center">
-                <UserCheck className="w-5 h-5 sm:w-7 sm:h-7 text-emerald-300 drop-shadow-[0_2px_10px_rgba(52,211,153,0.45)]" />
-                <h2 className="mt-1.5 text-[11.5px] sm:text-base font-extrabold text-white leading-tight whitespace-nowrap">
+              <div className="flex items-center justify-between gap-2">
+                <UserCheck className="w-4 h-4 sm:w-5 sm:h-5 text-teal-300 shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </div>
+              <div className="mt-2.5 min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold text-white leading-tight truncate">
                   Agent Network
                 </h2>
-              </div>
-              <div className="mt-2 w-full flex items-center justify-between gap-1 text-left">
-                <p className="text-[10px] sm:text-xs font-semibold text-amber-300 leading-tight truncate tabular-nums">
+                <p className="mt-0.5 text-[10.5px] font-medium text-teal-300/95 truncate">
                   Earn Commission
                 </p>
-                <span className="w-5 h-5 sm:w-7 sm:h-7 rounded-full border border-emerald-300/70 bg-emerald-500/25 group-hover:bg-amber-400 group-hover:border-amber-400 group-hover:text-[#071128] flex items-center justify-center text-white transition-colors shrink-0">
-                  <ArrowRight className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" />
-                </span>
               </div>
-            </motion.button>
+            </button>
           </div>
 
-          {/* 4. My Tickets & Profile + Featured Ticket Progress Card (No duplicate list rows below) */}
-          <div className="rounded-[20px] border border-blue-400/30 bg-gradient-to-b from-[#111E44] via-[#0B1634] to-[#081026] shadow-[0_12px_32px_rgba(0,0,0,0.45)] p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Trophy className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 shrink-0" />
-                <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
-                  My Tickets &amp; Profile
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenMyLottery}
-                className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>View All</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            {featuredCampaign && (
-              <div className="mt-3.5 pt-3.5 border-t border-white/10 flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-amber-400/12 border border-amber-400/30 flex items-center justify-center shrink-0">
-                  <Ticket className="w-5 h-5 text-amber-400 -rotate-12" />
+          {/* 4. Balanced Side-by-Side Row: My Tickets & Profile + Latest Blog & Guides */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 items-stretch">
+            <div
+              className={`${
+                blogPosts.length > 0 ? "lg:col-span-5" : "lg:col-span-12"
+              } rounded-[20px] border border-blue-400/30 bg-gradient-to-b from-[#111E44] via-[#0B1634] to-[#081026] shadow-[0_12px_32px_rgba(0,0,0,0.45)] p-4 sm:p-5 flex flex-col justify-between`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Trophy className="w-5 h-5 text-amber-400 shrink-0" />
+                  <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+                    My Tickets &amp; Profile
+                  </h2>
                 </div>
-
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs sm:text-sm font-semibold text-slate-200 tabular-nums truncate">
-                    {featuredCampaign.soldTickets.toLocaleString()} /{" "}
-                    {featuredCampaign.totalTickets.toLocaleString()} tickets issued
-                  </p>
-                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90 border border-white/5">
-                    <div
-                      style={{ width: `${featuredProgress}%` }}
-                      className="h-full rounded-full bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] shadow-[0_0_10px_rgba(250,204,21,0.45)] transition-all duration-500"
-                    />
-                  </div>
-                </div>
-
-                <span className="font-mono text-sm sm:text-base font-extrabold text-amber-400 tabular-nums shrink-0">
-                  {featuredProgress}%
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* 5. Live Blog & Guides Showcase (Single Latest Post — keeps Lottery Draws visible) */}
-          {blogPosts.length > 0 && (() => {
-            const latestPost = blogPosts[0];
-            return (
-              <div className="rounded-[20px] border border-purple-400/35 bg-gradient-to-b from-[#171242]/95 via-[#0E1436] to-[#081026] shadow-[0_12px_32px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-purple-300 shrink-0" />
-                    <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
-                      Latest Blog &amp; Guides
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenBlog()}
-                    className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <span>All ({blogPosts.length})</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
                 <button
                   type="button"
-                  onClick={() => onOpenBlog(latestPost.id)}
-                  className="group w-full text-left rounded-2xl border border-white/10 hover:border-amber-400/60 bg-[#070E23]/90 p-3 flex items-center gap-3.5 transition-all cursor-pointer"
+                  onClick={onOpenMyLottery}
+                  className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <div className="w-20 h-20 sm:w-28 sm:h-24 rounded-xl overflow-hidden border border-white/10 bg-slate-900 shrink-0">
-                    <img
-                      src={latestPost.imageUrl}
-                      alt={latestPost.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-300">
-                      <span className="font-bold text-purple-300 truncate">{latestPost.category}</span>
-                      <span className="text-slate-400 shrink-0">{latestPost.date}</span>
-                    </div>
-                    <h3 className="text-xs sm:text-sm font-bold text-white group-hover:text-amber-300 line-clamp-2 leading-snug">
-                      {latestPost.title}
-                    </h3>
-                    <div className="flex items-center justify-between pt-1 text-[11px]">
-                      <span className="text-slate-400 font-mono tabular-nums truncate">
-                        {latestPost.readTime}
-                      </span>
-                      <span className="font-bold text-amber-300 inline-flex items-center gap-1 shrink-0">
-                        Read <ArrowRight className="w-3 h-3" />
-                      </span>
-                    </div>
-                  </div>
+                  <span>View All</span>
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-            );
-          })()}
+
+              {featuredCampaign && (
+                <div className="mt-3.5 pt-3.5 border-t border-white/10 flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-xl bg-amber-400/12 border border-amber-400/30 flex items-center justify-center shrink-0">
+                    <Ticket className="w-5 h-5 text-amber-400 -rotate-12" />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-slate-200 tabular-nums truncate">
+                      {featuredCampaign.soldTickets.toLocaleString()} /{" "}
+                      {featuredCampaign.totalTickets.toLocaleString()} tickets issued
+                    </p>
+                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90 border border-white/5">
+                      <div
+                        style={{ width: `${featuredProgress}%` }}
+                        className="h-full rounded-full bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] shadow-[0_0_10px_rgba(250,204,21,0.45)] transition-all duration-500"
+                      />
+                    </div>
+                  </div>
+
+                  <span className="font-mono text-sm sm:text-base font-extrabold text-amber-400 tabular-nums shrink-0">
+                    {featuredProgress}%
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {blogPosts.length > 0 && (() => {
+              const latestPost = blogPosts[0];
+              return (
+                <div className="lg:col-span-7 rounded-[20px] border border-purple-400/30 bg-gradient-to-b from-[#171242]/95 via-[#0E1436] to-[#081026] shadow-[0_12px_32px_rgba(0,0,0,0.45)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-purple-300 shrink-0" />
+                      <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+                        Latest Blog &amp; Guides
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenBlog()}
+                      className="inline-flex items-center gap-0.5 text-xs sm:text-sm font-bold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <span>All ({blogPosts.length})</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenBlog(latestPost.id)}
+                    className="group w-full text-left rounded-xl border border-white/10 hover:border-amber-400/60 bg-[#070E23]/90 p-2.5 flex items-center gap-3 transition-all cursor-pointer"
+                  >
+                    <div className="w-16 h-16 sm:w-20 sm:h-16 rounded-lg overflow-hidden border border-white/10 bg-slate-900 shrink-0">
+                      <img
+                        src={latestPost.imageUrl}
+                        alt={latestPost.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-300">
+                        <span className="font-semibold text-purple-300 truncate">{latestPost.category}</span>
+                        <span className="text-slate-400 shrink-0">{latestPost.date}</span>
+                      </div>
+                      <h3 className="text-xs sm:text-sm font-bold text-white group-hover:text-amber-300 line-clamp-1 leading-snug">
+                        {latestPost.title}
+                      </h3>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-400 font-mono tabular-nums truncate">
+                          {latestPost.readTime}
+                        </span>
+                        <span className="font-bold text-amber-300 inline-flex items-center gap-1 shrink-0">
+                          Read <ArrowRight className="w-3 h-3" />
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
         </div>
       </section>
 
@@ -1065,14 +1014,22 @@ export function HomePage({
       <section
         id="campaigns"
         aria-label="Lottery Draws"
-        className="max-w-7xl mx-auto w-full px-3.5 sm:px-6 lg:px-8 pt-4 pb-12 sm:pt-7 sm:pb-16 flex-1"
+        className="max-w-7xl mx-auto w-full px-3.5 sm:px-6 lg:px-8 pt-4 pb-10 sm:pt-6 sm:pb-12 flex-1"
       >
-        <MobileNotificationBarStrip
-          variant="dark"
-          className="mb-5"
-          sampleLotteryName={featuredCampaign?.name || "Live Lottery Draw"}
-          sampleLotterySlug={featuredCampaign?.slug}
-        />
+        <div className="space-y-3 mb-5">
+          {overview.settings.androidApp?.enabled !== false && (
+            <AndroidAppTopBanner
+              config={overview.settings.androidApp}
+              siteName={overview.settings.siteName}
+              onOpenAppPage={onOpenAppPage}
+            />
+          )}
+          <MobileNotificationBarStrip
+            variant="dark"
+            sampleLotteryName={featuredCampaign?.name || "Live Lottery Draw"}
+            sampleLotterySlug={featuredCampaign?.slug}
+          />
+        </div>
 
         {/* Minimal Hairline Category Bar (Only when categories exist) */}
         {overview.categories.length > 0 && (

@@ -569,6 +569,40 @@ export interface SeoAuditResult {
   robotsUrl: string;
 }
 
+export interface AndroidAppConfig {
+  enabled: boolean;
+  appName: string;
+  packageName: string;
+  versionName: string;
+  versionCode: number;
+  fileSizeLabel: string;
+  minAndroidVersion: string;
+  headline: string;
+  description: string;
+  releaseNotes: string;
+  downloadUrl: string | null;
+  uploadedApkFileName?: string | null;
+  uploadedApkOriginalName?: string | null;
+  uploadedApkSizeBytes?: number | null;
+  hasDownloadReady?: boolean;
+  resolvedDownloadUrl?: string | null;
+  downloadCount: number;
+  agentEnabled?: boolean;
+  agentAppName?: string;
+  agentPackageName?: string;
+  agentVersionName?: string;
+  agentFileSizeLabel?: string;
+  agentMinAndroidVersion?: string;
+  agentDownloadUrl?: string | null;
+  agentUploadedApkFileName?: string | null;
+  agentUploadedApkOriginalName?: string | null;
+  agentUploadedApkSizeBytes?: number | null;
+  agentHasDownloadReady?: boolean;
+  agentResolvedDownloadUrl?: string | null;
+  agentDownloadCount?: number;
+  updatedAt: string;
+}
+
 export interface SiteSettings {
   siteName: string;
   siteTagline: string;
@@ -595,6 +629,7 @@ export interface SiteSettings {
   popupEvent?: PopupEventConfig;
   checkoutBrand?: CheckoutBrandConfig;
   seoConfig?: SeoConfig;
+  androidApp?: AndroidAppConfig;
   notificationFlags?: {
     notificationsEnabled: boolean;
     agentDepositNotifications: boolean;

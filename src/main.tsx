@@ -22,22 +22,75 @@ class AppErrorBoundary extends React.Component<
     return { error };
   }
 
+  componentDidCatch(error: Error) {
+    const msg = error?.message || "";
+    if (
+      msg.includes("Failed to fetch dynamically imported module") ||
+      msg.includes("error loading dynamically imported module") ||
+      msg.includes("Importing a module script failed") ||
+      msg.includes("Loading chunk")
+    ) {
+      if (typeof window !== "undefined") {
+        const key = "lw_boundary_dyn_retry";
+        const last = Number(sessionStorage.getItem(key) || "0");
+        if (Date.now() - last > 6000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      }
+    }
+  }
+
+  handleReload = () => {
+    if (typeof window !== "undefined") {
+      try {
+        if ("caches" in window && window.caches && typeof window.caches.keys === "function") {
+          window.caches.keys().then((keys) => {
+            keys.forEach((k) => window.caches.delete(k));
+          });
+        }
+      } catch {}
+      window.location.reload();
+    }
+  };
+
+  handleReset = () => {
+    this.setState({ error: null });
+  };
+
   render() {
     if (this.state.error) {
+      const isDyn =
+        this.state.error.message?.includes("Failed to fetch dynamically imported module") ||
+        this.state.error.message?.includes("dynamically imported module");
+
       return (
         <div className="min-h-screen flex items-center justify-center bg-[#060D1E] text-slate-100 p-6">
           <div className="max-w-md w-full rounded-2xl border border-amber-400/30 bg-[#0F172A] p-6 text-center space-y-4">
-            <h2 className="text-lg font-bold text-amber-400">Something went wrong</h2>
-            <p className="text-xs text-slate-300 break-words">
-              {this.state.error.message || "Unexpected application error."}
+            <h2 className="text-lg font-bold text-amber-400">
+              {isDyn ? "Updating Application..." : "Something went wrong"}
+            </h2>
+            <p className="text-xs text-slate-300 break-words leading-relaxed">
+              {isDyn
+                ? "The application was updated or reloaded on the server. Click Reload to load the latest version."
+                : this.state.error.message || "Unexpected application error."}
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-xl bg-amber-400 text-[#060D1E] text-xs font-bold cursor-pointer"
-            >
-              Reload Page
-            </button>
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={this.handleReload}
+                className="px-4 py-2 rounded-xl bg-amber-400 text-[#060D1E] text-xs font-bold cursor-pointer hover:bg-amber-300 transition-colors"
+              >
+                Reload Page
+              </button>
+              <button
+                type="button"
+                onClick={this.handleReset}
+                className="px-4 py-2 rounded-xl border border-white/20 bg-white/10 text-white text-xs font-semibold cursor-pointer hover:bg-white/15 transition-colors"
+              >
+                Try Again
+              </button>
+            </div>
           </div>
         </div>
       );
