@@ -1,0 +1,21 @@
+# Lottery Winner - cPanel / LiteSpeed / Apache Root Configuration
+# Note: cPanel "Setup Node.js App" automatically appends its CloudLinux Passenger
+# directives below when you link your domain/subdomain and click Save/Restart.
+
+Options -Indexes
+
+# Protect sensitive config, source, and database directories from direct web access
+<FilesMatch "^(\.env.*|app\.cjs|package\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|server\.ts|ecosystem\.config\.cjs|install\.sh|Dockerfile|composer\.json|artisan)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(data|server|node_modules|\.git|\.aistudio)(/|$) - [F,L,NC]
+</IfModule>

@@ -6,8 +6,151 @@ import net from "net";
 import os from "os";
 import path from "path";
 import express, { type NextFunction, type Request, type Response } from "express";
+
+function isPrivateOrLocalIp(rawIp: string): boolean {
+  const ip = (rawIp || "").trim().toLowerCase().replace(/^::ffff:/, "");
+  if (!ip || ip === "unknown" || ip === "::1" || ip === "localhost") return true;
+  if (
+    ip.startsWith("127.") ||
+    ip.startsWith("10.") ||
+    ip.startsWith("192.168.") ||
+    ip.startsWith("169.254.") ||
+    ip.startsWith("fc") ||
+    ip.startsWith("fd") ||
+    ip.startsWith("fe80:")
+  ) {
+    return true;
+  }
+  const m172 = ip.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+function parseUserAgentSummary(ua: string): {
+  browser: string;
+  os: string;
+  deviceType: "Mobile" | "Tablet" | "Desktop" | "Bot" | "Unknown";
+} {
+  const src = ua || "";
+  if (!src) return { browser: "Unknown", os: "Unknown", deviceType: "Unknown" };
+  let browser = "Unknown";
+  if (/Edg\//i.test(src)) browser = "Microsoft Edge";
+  else if (/OPR\/|Opera/i.test(src)) browser = "Opera";
+  else if (/Brave/i.test(src)) browser = "Brave";
+  else if (/SamsungBrowser/i.test(src)) browser = "Samsung Internet";
+  else if (/Chrome\//i.test(src) && !/Chromium/i.test(src)) browser = "Chrome";
+  else if (/Firefox\//i.test(src)) browser = "Firefox";
+  else if (/Safari\//i.test(src) && !/Chrome\//i.test(src)) browser = "Safari";
+  else if (/curl\//i.test(src)) browser = "cURL";
+
+  let osName = "Unknown";
+  if (/Android/i.test(src)) {
+    const v = src.match(/Android\s+([\d.]+)/i)?.[1];
+    osName = v ? `Android ${v}` : "Android";
+  } else if (/iPhone|iPad|iPod/i.test(src)) {
+    const v = src.match(/OS\s+([\d_]+)/i)?.[1]?.replace(/_/g, ".");
+    osName = v ? `iOS ${v}` : "iOS";
+  } else if (/Windows NT/i.test(src)) {
+    osName = "Windows";
+  } else if (/Mac OS X/i.test(src)) {
+    osName = "macOS";
+  } else if (/Linux/i.test(src)) {
+    osName = "Linux";
+  }
+
+  let deviceType: "Mobile" | "Tablet" | "Desktop" | "Bot" | "Unknown" = "Desktop";
+  if (/bot|crawler|spider|curl|wget/i.test(src)) deviceType = "Bot";
+  else if (/iPad|Tablet|PlayBook|Silk/i.test(src) || (/Android/i.test(src) && !/Mobile/i.test(src))) {
+    deviceType = "Tablet";
+  } else if (/Mobile|iPhone|iPod|Android.*Mobile|BlackBerry|IEMobile/i.test(src)) {
+    deviceType = "Mobile";
+  }
+
+  return { browser, os: osName, deviceType };
+}
+
+async function lookupIpGeolocation(
+  ip: string,
+  req: Request
+): Promise<{
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  isp: string | null;
+  timezone: string | null;
+  lat: number | null;
+  lon: number | null;
+}> {
+  const cfCountry = String(req.headers["cf-ipcountry"] || "").trim() || null;
+  const cfCity = String(req.headers["cf-ipcity"] || "").trim() || null;
+  const cfRegion = String(req.headers["cf-region"] || "").trim() || null;
+  const cfTz = String(req.headers["cf-timezone"] || "").trim() || null;
+
+  const cleanIp = (ip || "").trim().replace(/^::ffff:/i, "");
+  if (isPrivateOrLocalIp(cleanIp)) {
+    return {
+      country: cfCountry || "Local / Private Network",
+      region: cfRegion,
+      city: cfCity || "Localhost",
+      isp: "Private LAN / Loopback",
+      timezone: cfTz,
+      lat: null,
+      lon: null,
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2400);
+  try {
+    const resp = await fetch(
+      `https://ipwho.is/${encodeURIComponent(cleanIp)}?fields=success,country,region,city,latitude,longitude,connection,timezone`,
+      { signal: controller.signal }
+    );
+    if (resp.ok) {
+      const json = (await resp.json()) as {
+        success?: boolean;
+        country?: string;
+        region?: string;
+        city?: string;
+        latitude?: number;
+        longitude?: number;
+        connection?: { isp?: string; org?: string };
+        timezone?: { id?: string };
+      };
+      if (json && json.success !== false) {
+        return {
+          country: json.country || cfCountry || null,
+          region: json.region || cfRegion || null,
+          city: json.city || cfCity || null,
+          isp: json.connection?.isp || json.connection?.org || null,
+          timezone: json.timezone?.id || cfTz || null,
+          lat: typeof json.latitude === "number" && Number.isFinite(json.latitude) ? json.latitude : null,
+          lon: typeof json.longitude === "number" && Number.isFinite(json.longitude) ? json.longitude : null,
+        };
+      }
+    }
+  } catch {
+    // Graceful non-blocking fallback below
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return {
+    country: cfCountry,
+    region: cfRegion,
+    city: cfCity,
+    isp: null,
+    timezone: cfTz,
+    lat: null,
+    lon: null,
+  };
+}
 import {
   buildSvgAvatar,
+  createDefaultAgentProgramConfig,
   createDefaultAndroidAppConfig,
   getDbSnapshot,
   pushAuditLog,
@@ -127,14 +270,24 @@ import {
   type TelegramUpdate,
 } from "../services/telegramBotService";
 import {
+  AGENT_MOBILE_BRANDS,
+  approveAgentCashInPaymentInTransaction,
   buildSmsDeviceList,
   buildSmsOccurrenceSignatures,
+  detectMobileBrandAndModel,
+  ensureAgentSmsConfigInTransaction,
+  generateAgentSmsRandomKey,
+  isPaymentAssignedToAgentScope,
   isValidRemoteSmsUrl,
+  notifyAgentSmsUpdated,
   notifyStaffSmsUpdated,
   syncRemoteSmsViewLogs,
+  timingSafeEqualSmsKey,
+  tryAutoMatchAgentSmsInTransaction,
   tryAutoMatchSmsInTransaction,
   tryMatchExistingSmsForPaymentInTransaction,
   tryMatchExistingSmsForShopOrderInTransaction,
+  upsertAgentSmsDeviceInTransaction,
   upsertSmsDeviceInTransaction,
 } from "../services/smsForwarderService";
 import type {
@@ -877,6 +1030,13 @@ export function createApiRouter() {
         return;
       }
 
+      if (outcome.user.referredByUserId) {
+        sendChatEventToUsers([outcome.user.referredByUserId], "user:referrals_updated", {
+          trigger: "signup",
+          referredUserId: outcome.user.id,
+        });
+      }
+
       const token = signSessionToken(outcome.user.id, outcome.user.role);
       setHttpOnlyCookie(req, res, "lw_session", token, 7 * 86400);
       res.status(201).json({
@@ -1072,6 +1232,13 @@ export function createApiRouter() {
       if (!outcome.ok) {
         res.status(outcome.status).json({ success: false, message: outcome.message });
         return;
+      }
+
+      if (outcome.user.referredByUserId) {
+        sendChatEventToUsers([outcome.user.referredByUserId], "user:referrals_updated", {
+          trigger: "signup",
+          referredUserId: outcome.user.id,
+        });
       }
 
       const token = signSessionToken(outcome.user.id, outcome.user.role);
@@ -1648,6 +1815,7 @@ export function createApiRouter() {
       winners: publicWinners.slice(0, 30),
       paymentGateways: (db.paymentGateways || []).filter((g) => g.enabled).map(toPublicGateway),
       activePlugins: (db.plugins || []).filter((p) => p.enabled).map(toPublicPlugin),
+      agentProgram: db.agentProgram || createDefaultAgentProgramConfig(),
       stats: {
         activeCampaigns: db.lotteries.filter((l) => l.status === "active").length,
         totalTicketsIssued: db.lotteries.reduce((s, l) => s + l.soldTickets, 0),
@@ -2980,9 +3148,17 @@ export function createApiRouter() {
         return {
           ...resPurchase,
           user: toPublicUser(updatedUser),
+          referrerUserId: updatedUser.referredByUserId || null,
           slots,
         };
       });
+
+      if (outcome.referrerUserId) {
+        sendChatEventToUsers([outcome.referrerUserId], "user:referrals_updated", {
+          trigger: "ticket_purchase",
+          referredUserId: req.authUser!.id,
+        });
+      }
 
       res.status(201).json({
         success: true,
@@ -3741,6 +3917,7 @@ export function createApiRouter() {
           found: true as const,
           newlyApproved: !result.alreadyProcessed,
           userId: pay.userId,
+          referrerUserId: result.user?.referredByUserId || null,
           payment: result.payment,
         };
       });
@@ -3754,6 +3931,12 @@ export function createApiRouter() {
           url: "/wallet",
           tag: `pay_approved_${txOutcome.payment.id}`,
         });
+        if (txOutcome.referrerUserId) {
+          sendChatEventToUsers([txOutcome.referrerUserId], "user:referrals_updated", {
+            trigger: "deposit",
+            referredUserId: txOutcome.userId,
+          });
+        }
       }
 
       res.json({
@@ -3928,8 +4111,17 @@ export function createApiRouter() {
         return {
           payment: resApprove.payment,
           user: u ? toPublicUser(u) : undefined,
+          referrerUserId: u?.referredByUserId || null,
+          referredUserId: targetPay.userId,
         };
       });
+
+      if (verifiedOutcome.referrerUserId) {
+        sendChatEventToUsers([verifiedOutcome.referrerUserId], "user:referrals_updated", {
+          trigger: "deposit",
+          referredUserId: verifiedOutcome.referredUserId,
+        });
+      }
 
       res.json({
         success: true,
@@ -4192,9 +4384,16 @@ export function createApiRouter() {
         pendingShopApprovalCount: (db.shopItems || []).filter(
           (p) => p.approvalStatus === "pending_approval"
         ).length,
+        pendingAgentApplications: (db.agentApplications || []).filter(
+          (a) => a.status === "pending"
+        ).length,
       },
       users: db.users.map(toPublicUser),
       agents: db.agents,
+      agentApplications: [...(db.agentApplications || [])].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ),
+      agentProgram: db.agentProgram || createDefaultAgentProgramConfig(),
       videoPromotions: db.videoPromotions || [],
       paymentGateways: (db.paymentGateways || []).map(toAdminGateway),
       plugins: db.plugins || [],
@@ -4981,8 +5180,19 @@ export function createApiRouter() {
         const notifyDeposit =
           db.settings.notificationFlags?.notificationsEnabled !== false &&
           db.settings.notificationFlags?.depositApprovedNotifications !== false;
-        return { payment: pay, notifyDeposit };
+        return {
+          payment: pay,
+          notifyDeposit,
+          referrerUserId: action === "approve" ? user.referredByUserId || null : null,
+        };
       });
+
+      if (updated.referrerUserId && updated.payment.status === "approved") {
+        sendChatEventToUsers([updated.referrerUserId], "user:referrals_updated", {
+          trigger: "deposit",
+          referredUserId: updated.payment.userId,
+        });
+      }
 
       if (updated.notifyDeposit && updated.payment.status === "approved" && updated.payment.userId) {
         sendChatEventToUsers([updated.payment.userId], "notification:new", {
@@ -6919,6 +7129,668 @@ export function createApiRouter() {
   });
 
   // =========================================================================
+  // USER AGENT PROGRAM APPLICATION & ADMIN AGENT APPLY REVIEW ROUTES
+  // =========================================================================
+
+  router.get("/user/agent-applications", requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const db = getDbSnapshot();
+      const userId = req.authUser!.id;
+      const user = db.users.find((u) => u.id === userId);
+      const apps = (db.agentApplications || [])
+        .filter((a) => a.userId === userId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const linkedAgent =
+        (user?.agentId ? db.agents.find((ag) => ag.id === user.agentId) : null) ||
+        db.agents.find((ag) => ag.userId === userId) ||
+        null;
+      const program = db.agentProgram || createDefaultAgentProgramConfig();
+
+      res.json({
+        success: true,
+        applications: apps,
+        linkedAgent,
+        program: {
+          ...program,
+          currencySymbol: db.settings.currencySymbol || "৳",
+        },
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to load agent applications.",
+      });
+    }
+  });
+
+  router.post("/user/agent-applications", requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const userId = req.authUser!.id;
+      const desiredTier: "agent" | "sub_agent" =
+        String(req.body?.desiredTier || "agent").toLowerCase() === "sub_agent"
+          ? "sub_agent"
+          : "agent";
+      const fullName = sanitizeText(req.body?.fullName, 80);
+      const rawDesiredUsername = sanitizeText(
+        req.body?.desiredUsername || req.authUser!.username,
+        40
+      )
+        .replace(/^@+/, "")
+        .replace(/[^a-zA-Z0-9_]/g, "")
+        .toLowerCase();
+      const businessName = sanitizeText(req.body?.businessName, 100);
+      const phone = sanitizeText(req.body?.phone, 32);
+      const whatsapp = sanitizeText(req.body?.whatsapp || phone, 32);
+      const contactEmail = sanitizeText(req.body?.contactEmail, 140).toLowerCase();
+      const division = sanitizeText(req.body?.division || "Dhaka", 60);
+      const district = sanitizeText(req.body?.district, 80);
+      const address = sanitizeText(req.body?.address, 240);
+      const experienceNote = sanitizeText(req.body?.experienceNote, 600);
+      const estimatedDailyVolume = Math.max(0, Number(req.body?.estimatedDailyVolume || 0) || 0);
+      const initialCapital = Math.max(0, Number(req.body?.initialCapital || 0) || 0);
+
+      const allowedChannels = ["bKash", "Nagad", "Rocket", "Upay", "Bank"];
+      const rawChannels = Array.isArray(req.body?.channels) ? req.body.channels : [];
+      const channels = Array.from(
+        new Set(
+          rawChannels
+            .map((c: unknown) => String(c || "").trim())
+            .filter((c: string) => allowedChannels.includes(c))
+        )
+      ) as string[];
+      if (channels.length === 0) {
+        throw new Error("Please select at least one payment channel (bKash, Nagad, Rocket, Upay, or Bank).");
+      }
+
+      if (!fullName || fullName.length < 2) {
+        throw new Error("Please enter your full name.");
+      }
+      if (!rawDesiredUsername || rawDesiredUsername.length < 3) {
+        throw new Error("Desired agent username must be at least 3 letters or numbers.");
+      }
+      if (!phone || phone.length < 6) {
+        throw new Error("Please enter a valid mobile phone number.");
+      }
+      if (!district) {
+        throw new Error("Please enter your district or operating area.");
+      }
+      if (!address) {
+        throw new Error("Please enter your full address or shop location.");
+      }
+
+      // Parse optional client GPS coordinates
+      const rawGpsLat = req.body?.gpsLat;
+      const rawGpsLon = req.body?.gpsLon;
+      const rawGpsAcc = req.body?.gpsAccuracy;
+      const gpsLat =
+        typeof rawGpsLat === "number" && Number.isFinite(rawGpsLat) && rawGpsLat >= -90 && rawGpsLat <= 90
+          ? Math.round(rawGpsLat * 1e6) / 1e6
+          : null;
+      const gpsLon =
+        typeof rawGpsLon === "number" && Number.isFinite(rawGpsLon) && rawGpsLon >= -180 && rawGpsLon <= 180
+          ? Math.round(rawGpsLon * 1e6) / 1e6
+          : null;
+      const gpsAccuracy =
+        typeof rawGpsAcc === "number" && Number.isFinite(rawGpsAcc) && rawGpsAcc >= 0
+          ? Math.round(rawGpsAcc)
+          : null;
+
+      // Collect network, IP, geo, and device telemetry before transaction
+      const ipAddress = getClientIp(req);
+      const forwardedHeader = req.headers["x-forwarded-for"];
+      const forwardedFor = Array.isArray(forwardedHeader)
+        ? forwardedHeader.join(", ")
+        : String(forwardedHeader || ipAddress);
+      const userAgent = String(req.headers["user-agent"] || "Unknown").slice(0, 400);
+      const uaSummary = parseUserAgentSummary(userAgent);
+      const headerLang = String(req.headers["accept-language"] || "").split(",")[0]?.trim() || "";
+      const language = sanitizeText(req.body?.language || headerLang || "Unknown", 40);
+      const screenResolution = sanitizeText(req.body?.screenResolution || "Unknown", 40);
+      const clientTimezone = sanitizeText(req.body?.clientTimezone || "Unknown", 80);
+      const deviceFingerprint =
+        sanitizeText(req.headers["x-device-fingerprint"] || req.body?.deviceFingerprint || "", 80) ||
+        null;
+      const deviceToken =
+        sanitizeText(req.headers["x-device-token"] || req.body?.deviceToken || "", 80) || null;
+
+      const geo = await lookupIpGeolocation(ipAddress, req);
+
+      const created = await withTransaction((db) => {
+        const program = db.agentProgram || createDefaultAgentProgramConfig();
+        if (!program.applicationsOpen) {
+          throw new Error("Agent applications are currently paused by Admin.");
+        }
+        const user = db.users.find((u) => u.id === userId);
+        if (!user) throw new Error("Account not found.");
+        if (user.role === "agent" || user.role === "sub_agent") {
+          throw new Error("Your account is already an active Official Agent.");
+        }
+        if (!db.agentApplications) db.agentApplications = [];
+        const hasPending = db.agentApplications.some(
+          (a) => a.userId === userId && a.status === "pending"
+        );
+        if (hasPending) {
+          throw new Error(
+            "You already have a pending Agent application under review. Please wait for Admin decision."
+          );
+        }
+
+        const nowIso = new Date().toISOString();
+        const appRecord = {
+          id: generateId("agapp"),
+          userId: user.id,
+          username: user.username,
+          userFullName: user.fullName,
+          userEmail: user.email,
+          userPhone: user.phone,
+          userAvatarUrl: user.avatarUrl,
+          userCreatedAt: user.createdAt,
+          userBalance: user.balance,
+          userTotalDeposited: user.totalDeposited,
+          userTotalWithdrawn: user.totalWithdrawn,
+          userWinsCount: user.winsCount,
+          userReferralCount: user.referralCount || 0,
+          desiredTier,
+          fullName,
+          desiredUsername: rawDesiredUsername,
+          businessName: businessName || `${fullName} Desk`,
+          phone,
+          whatsapp,
+          contactEmail: contactEmail || user.email,
+          division,
+          district,
+          address,
+          channels,
+          estimatedDailyVolume,
+          initialCapital,
+          experienceNote,
+          ipAddress,
+          forwardedFor,
+          registeredIp: user.registeredIp || null,
+          lastLoginIp: user.lastLoginIp || null,
+          geoCountry: geo.country,
+          geoRegion: geo.region,
+          geoCity: geo.city,
+          geoIsp: geo.isp,
+          geoTimezone: geo.timezone,
+          geoLat: geo.lat,
+          geoLon: geo.lon,
+          gpsLat,
+          gpsLon,
+          gpsAccuracy,
+          userAgent,
+          browser: uaSummary.browser,
+          os: uaSummary.os,
+          deviceType: uaSummary.deviceType,
+          screenResolution,
+          language,
+          clientTimezone,
+          deviceFingerprint: deviceFingerprint || user.deviceFingerprint || null,
+          deviceToken: deviceToken || user.deviceToken || null,
+          status: "pending" as const,
+          adminNote: "",
+          approvedAgentId: null,
+          approvedTier: null,
+          approvedCommissionRate: null,
+          reviewedBy: null,
+          reviewedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        db.agentApplications.unshift(appRecord);
+        pushAuditLog(
+          db,
+          { id: user.id, username: user.username },
+          "AGENT_APPLICATION_SUBMITTED",
+          "agent_application",
+          appRecord.id,
+          {
+            desiredTier,
+            desiredUsername: rawDesiredUsername,
+            division,
+            district,
+            ipAddress,
+            geoCity: geo.city,
+            geoCountry: geo.country,
+          },
+          ipAddress
+        );
+        return appRecord;
+      });
+
+      broadcastChatEvent("admin:agent_applications_updated", {
+        action: "submitted",
+        applicationId: created.id,
+        updatedAt: created.createdAt,
+      });
+
+      res.status(201).json({ success: true, application: created });
+    } catch (err: unknown) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to submit agent application.",
+      });
+    }
+  });
+
+  router.get("/admin/agent-applications", requireAuth, requireStaff, async (_req, res) => {
+    try {
+      const db = getDbSnapshot();
+      const applications = [...(db.agentApplications || [])].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      res.json({ success: true, applications });
+    } catch (err: unknown) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to load agent applications.",
+      });
+    }
+  });
+
+  router.post(
+    "/admin/agent-applications/:id/approve",
+    requireAuth,
+    requireStaff,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const appId = req.params.id;
+        const ip = getClientIp(req);
+        const requestedTier: "agent" | "sub_agent" | null =
+          req.body?.tier === "sub_agent"
+            ? "sub_agent"
+            : req.body?.tier === "agent"
+              ? "agent"
+              : null;
+        const requestedRate =
+          req.body?.commissionRate !== undefined && req.body?.commissionRate !== ""
+            ? Math.max(0, Math.min(50, Number(req.body.commissionRate)))
+            : null;
+        const requestedParentAgentId =
+          typeof req.body?.parentAgentId === "string" && req.body.parentAgentId.trim()
+            ? req.body.parentAgentId.trim()
+            : null;
+        const adminNote = sanitizeText(req.body?.adminNote || "", 400);
+
+        const result = await withTransaction((db) => {
+          if (!db.agentApplications) db.agentApplications = [];
+          const application = db.agentApplications.find((a) => a.id === appId);
+          if (!application) throw new Error("Agent application not found.");
+          if (application.status === "approved") {
+            throw new Error("This application has already been approved.");
+          }
+
+          const user = db.users.find((u) => u.id === application.userId);
+          if (!user) throw new Error("Applicant user account no longer exists.");
+
+          const program = db.agentProgram || createDefaultAgentProgramConfig();
+          const finalTier = requestedTier || application.desiredTier || "agent";
+          const finalRate =
+            requestedRate !== null && Number.isFinite(requestedRate)
+              ? Math.round(requestedRate * 100) / 100
+              : finalTier === "sub_agent"
+                ? program.subAgentCommissionRate
+                : program.masterCommissionRate;
+
+          let parentAgentId: string | null = null;
+          let parentAgentName: string | null = null;
+          if (finalTier === "sub_agent" && requestedParentAgentId) {
+            const parent = db.agents.find((ag) => ag.id === requestedParentAgentId);
+            if (parent) {
+              parentAgentId = parent.id;
+              parentAgentName = `${parent.fullName} (@${parent.username})`;
+            }
+          }
+
+          // Determine unique agent username
+          let agentUsername = application.desiredUsername || user.username;
+          if (db.agents.some((ag) => ag.username.toLowerCase() === agentUsername.toLowerCase())) {
+            agentUsername = `${agentUsername}_${Math.floor(100 + Math.random() * 899)}`;
+          }
+
+          const newAgentId = generateId(finalTier === "sub_agent" ? "subag" : "agt");
+          const nowIso = new Date().toISOString();
+          const initials =
+            application.fullName
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((w) => w[0].toUpperCase())
+              .join("") || "AG";
+          const bg1 = finalTier === "sub_agent" ? "#1E3A8A" : "#065F46";
+          const bg2 = finalTier === "sub_agent" ? "#3B82F6" : "#10B981";
+          const fallbackAvatar = `data:image/svg+xml;utf8,${encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="120" height="120" rx="60" fill="url(#g)"/><text x="60" y="72" text-anchor="middle" font-family="system-ui, sans-serif" font-size="40" font-weight="700" fill="#ffffff">${initials}</text></svg>`
+          )}`;
+
+          const newAgent = {
+            id: newAgentId,
+            username: agentUsername,
+            fullName: application.fullName,
+            avatarUrl: user.avatarUrl || fallbackAvatar,
+            district: application.district,
+            division: application.division,
+            phone: application.phone,
+            channels: application.channels.length > 0 ? application.channels : ["bKash", "Nagad"],
+            totalOrders: 0,
+            cashInOrders: 0,
+            cashOutOrders: 0,
+            isOnline: true,
+            isVerified: true,
+            tier: finalTier,
+            parentAgentId,
+            parentAgentName,
+            commissionRate: finalRate,
+            commissionEarned: 0,
+            userId: user.id,
+            loginEmail: user.email,
+            status: "active" as const,
+            createdAt: nowIso,
+          };
+
+          db.agents.unshift(newAgent);
+          user.role = finalTier;
+          user.agentId = newAgentId;
+          user.updatedAt = nowIso;
+
+          application.status = "approved";
+          application.adminNote =
+            adminNote || `Approved as ${finalTier === "sub_agent" ? "Sub-Agent" : "Master Agent"} (${finalRate}% commission).`;
+          application.approvedAgentId = newAgentId;
+          application.approvedTier = finalTier;
+          application.approvedCommissionRate = finalRate;
+          application.reviewedBy = req.authUser!.username;
+          application.reviewedAt = nowIso;
+          application.updatedAt = nowIso;
+
+          db.notifications.unshift({
+            id: generateId("notif"),
+            userId: user.id,
+            title: "Agent Application Approved",
+            message: `Congratulations! Your ${finalTier === "sub_agent" ? "Sub-Agent" : "Official Agent"} application (@${agentUsername}, ${finalRate}% commission) is approved. Open the Agent Portal from your header menu.`,
+            type: "success",
+            isRead: false,
+            createdAt: nowIso,
+          });
+
+          pushAuditLog(
+            db,
+            { id: req.authUser!.id, username: req.authUser!.username },
+            "AGENT_APPLICATION_APPROVED",
+            "agent_application",
+            application.id,
+            {
+              userId: user.id,
+              agentId: newAgentId,
+              agentUsername,
+              tier: finalTier,
+              commissionRate: finalRate,
+            },
+            ip
+          );
+
+          return { application, agent: newAgent };
+        });
+
+        broadcastChatEvent("admin:agent_applications_updated", {
+          action: "approved",
+          applicationId: result.application.id,
+          updatedAt: result.application.updatedAt,
+        });
+        broadcastChatEvent("shop:catalog_updated", {
+          action: "admin_agent_created_from_application",
+          agentId: result.agent.id,
+          updatedAt: result.application.updatedAt,
+        });
+
+        res.json({ success: true, ...result });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to approve application.",
+        });
+      }
+    }
+  );
+
+  router.post(
+    "/admin/agent-applications/:id/reject",
+    requireAuth,
+    requireStaff,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const appId = req.params.id;
+        const ip = getClientIp(req);
+        const adminNote = sanitizeText(
+          req.body?.adminNote || "Application declined after review.",
+          400
+        );
+
+        const updated = await withTransaction((db) => {
+          if (!db.agentApplications) db.agentApplications = [];
+          const application = db.agentApplications.find((a) => a.id === appId);
+          if (!application) throw new Error("Agent application not found.");
+          if (application.status === "approved") {
+            throw new Error("Approved applications cannot be rejected.");
+          }
+
+          const nowIso = new Date().toISOString();
+          application.status = "rejected";
+          application.adminNote = adminNote;
+          application.reviewedBy = req.authUser!.username;
+          application.reviewedAt = nowIso;
+          application.updatedAt = nowIso;
+
+          db.notifications.unshift({
+            id: generateId("notif"),
+            userId: application.userId,
+            title: "Agent Application Update",
+            message: `Your agent application could not be approved at this time. Note: ${adminNote}`,
+            type: "warning",
+            isRead: false,
+            createdAt: nowIso,
+          });
+
+          pushAuditLog(
+            db,
+            { id: req.authUser!.id, username: req.authUser!.username },
+            "AGENT_APPLICATION_REJECTED",
+            "agent_application",
+            application.id,
+            { userId: application.userId, adminNote },
+            ip
+          );
+
+          return application;
+        });
+
+        broadcastChatEvent("admin:agent_applications_updated", {
+          action: "rejected",
+          applicationId: updated.id,
+          updatedAt: updated.updatedAt,
+        });
+
+        res.json({ success: true, application: updated });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to reject application.",
+        });
+      }
+    }
+  );
+
+  router.delete(
+    "/admin/agent-applications/:id",
+    requireAuth,
+    requireStaff,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const appId = req.params.id;
+        const ip = getClientIp(req);
+        await withTransaction((db) => {
+          if (!db.agentApplications) db.agentApplications = [];
+          const idx = db.agentApplications.findIndex((a) => a.id === appId);
+          if (idx === -1) throw new Error("Agent application not found.");
+          const [removed] = db.agentApplications.splice(idx, 1);
+          pushAuditLog(
+            db,
+            { id: req.authUser!.id, username: req.authUser!.username },
+            "AGENT_APPLICATION_DELETED",
+            "agent_application",
+            appId,
+            { username: removed.username, status: removed.status },
+            ip
+          );
+        });
+
+        broadcastChatEvent("admin:agent_applications_updated", {
+          action: "deleted",
+          applicationId: appId,
+          updatedAt: new Date().toISOString(),
+        });
+
+        res.json({ success: true, message: "Application deleted." });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to delete application.",
+        });
+      }
+    }
+  );
+
+  router.put(
+    "/admin/agent-program",
+    requireAuth,
+    requireStaff,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const ip = getClientIp(req);
+        const clamp = (val: unknown, min: number, max: number, fallback: number) => {
+          const n = Number(val);
+          if (!Number.isFinite(n)) return fallback;
+          return Math.round(Math.max(min, Math.min(max, n)) * 100) / 100;
+        };
+
+        const updated = await withTransaction((db) => {
+          const current = db.agentProgram || createDefaultAgentProgramConfig();
+          const b = req.body || {};
+          const next = {
+            applicationsOpen:
+              typeof b.applicationsOpen === "boolean"
+                ? b.applicationsOpen
+                : current.applicationsOpen,
+            masterCommissionRate: clamp(
+              b.masterCommissionRate,
+              0,
+              50,
+              current.masterCommissionRate
+            ),
+            subAgentCommissionRate: clamp(
+              b.subAgentCommissionRate,
+              0,
+              50,
+              current.subAgentCommissionRate
+            ),
+            masterOverrideRate: clamp(
+              b.masterOverrideRate,
+              0,
+              25,
+              current.masterOverrideRate
+            ),
+            accountCreateBonusEnabled:
+              typeof b.accountCreateBonusEnabled === "boolean"
+                ? b.accountCreateBonusEnabled
+                : current.accountCreateBonusEnabled,
+            accountCreateBonusAmount: clamp(
+              b.accountCreateBonusAmount,
+              0,
+              50000,
+              current.accountCreateBonusAmount
+            ),
+            referralBonusEnabled:
+              typeof b.referralBonusEnabled === "boolean"
+                ? b.referralBonusEnabled
+                : current.referralBonusEnabled,
+            referralFixedBonus: clamp(
+              b.referralFixedBonus,
+              0,
+              50000,
+              current.referralFixedBonus
+            ),
+            referralDepositPercent: clamp(
+              b.referralDepositPercent,
+              0,
+              50,
+              current.referralDepositPercent
+            ),
+            referralTicketPercent: clamp(
+              b.referralTicketPercent,
+              0,
+              50,
+              current.referralTicketPercent
+            ),
+            lifetimeIncomeEnabled:
+              typeof b.lifetimeIncomeEnabled === "boolean"
+                ? b.lifetimeIncomeEnabled
+                : current.lifetimeIncomeEnabled,
+            lifetimeIncomePercent: clamp(
+              b.lifetimeIncomePercent,
+              0,
+              50,
+              current.lifetimeIncomePercent
+            ),
+            lifetimeIncomeNote:
+              typeof b.lifetimeIncomeNote === "string"
+                ? sanitizeText(b.lifetimeIncomeNote, 300)
+                : current.lifetimeIncomeNote,
+            minCapitalRecommended: clamp(
+              b.minCapitalRecommended,
+              0,
+              10000000,
+              current.minCapitalRecommended
+            ),
+            programHeadline:
+              typeof b.programHeadline === "string" && sanitizeText(b.programHeadline, 140)
+                ? sanitizeText(b.programHeadline, 140)
+                : current.programHeadline,
+            programRules:
+              typeof b.programRules === "string"
+                ? sanitizeText(b.programRules, 800)
+                : current.programRules,
+            updatedAt: new Date().toISOString(),
+          };
+          db.agentProgram = next;
+          pushAuditLog(
+            db,
+            { id: req.authUser!.id, username: req.authUser!.username },
+            "AGENT_PROGRAM_CONFIG_UPDATED",
+            "settings",
+            "agent_program",
+            next,
+            ip
+          );
+          return next;
+        });
+
+        broadcastChatEvent("admin:agent_applications_updated", {
+          action: "program_updated",
+          updatedAt: updated.updatedAt,
+        });
+
+        res.json({ success: true, agentProgram: updated });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to save agent program settings.",
+        });
+      }
+    }
+  );
+
+  // =========================================================================
   // USER 30-SECOND ROTATING OTP & VIDEO PROMOTION ROUTES + ADMIN CONTROL
   // =========================================================================
 
@@ -8633,10 +9505,7 @@ export function createApiRouter() {
         : snapshot.settings?.androidApp?.downloadUrl?.trim() || null;
 
     if (!diskApk && !externalUrl) {
-      res.status(404).json({
-        success: false,
-        message: `${kind === "agent" ? "Agent" : "Official"} Android APK file is not uploaded yet. Please check back shortly.`,
-      });
+      res.redirect(302, `/app?status=apk_pending&type=${kind}`);
       return;
     }
 
@@ -16101,7 +16970,7 @@ try {
         const zip = new AdmZip();
         const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4)$/i;
         const rootFiles = [
-          "app.cjs","package.json","bun.lock",".npmrc",".env.example",
+          ".htaccess","app.cjs","package.json","bun.lock",".npmrc",".env.example",
           "ecosystem.config.cjs","install.sh","Dockerfile","HOSTING_INSTALL_GUIDE.md",
           "index.html","server.ts","tsconfig.json","vite.config.ts","metadata.json"
         ];
@@ -16203,6 +17072,8 @@ try {
       return;
     }
 
+    const actualInvitedCount = db.users.filter((u) => u.referredByUserId === referrer.id).length;
+
     res.json({
       success: true,
       valid: true,
@@ -16210,7 +17081,18 @@ try {
       referralCode: referrer.referralCode || code,
       referrerUsername: referrer.username,
       referrerName: referrer.fullName,
+      referrerAvatarUrl: referrer.avatarUrl || buildSvgAvatar(referrer.fullName || referrer.username),
+      referrerRole: referrer.role,
+      referrerJoinedAt: referrer.createdAt,
+      referrerTotalInvited: Math.max(actualInvitedCount, Number(referrer.referralCount) || 0),
+      siteName: db.settings.siteName || "Lottery Winner",
       inviteeBonus: state.config.enabled ? state.config.signupBonusForInvitee : 0,
+      referrerBonus: state.config.enabled ? state.config.signupBonusForReferrer : 0,
+      signupBonus: db.settings.signupBonusEnabled ? Number(db.settings.signupBonus) || 0 : 0,
+      requireDepositForCommission: Boolean(state.config.requireDepositForCommission),
+      minDepositForCommission: Number(state.config.minDepositForCommission) || 0,
+      depositCommissionPercent: Number(state.config.depositCommissionPercent) || 0,
+      ticketCommissionPercent: Number(state.config.ticketCommissionPercent) || 0,
       currencySymbol: db.settings.currencySymbol || "৳",
     });
   });
@@ -16243,6 +17125,7 @@ try {
 
     const myCommissions = state.commissions.filter((c) => c.referrerUserId === uid);
     const commissionByInvitee = new Map<string, number>();
+    const signupCommissionByInvitee = new Map<string, number>();
     let signupEarned = 0;
     let depositEarned = 0;
     let ticketEarned = 0;
@@ -16253,8 +17136,14 @@ try {
         Math.round(((commissionByInvitee.get(c.referredUserId) || 0) + c.commissionAmount) * 100) /
           100
       );
-      if (c.trigger === "signup") signupEarned += c.commissionAmount;
-      else if (c.trigger === "deposit") depositEarned += c.commissionAmount;
+      if (c.trigger === "signup") {
+        signupEarned += c.commissionAmount;
+        signupCommissionByInvitee.set(
+          c.referredUserId,
+          Math.round(((signupCommissionByInvitee.get(c.referredUserId) || 0) + c.commissionAmount) * 100) /
+            100
+        );
+      } else if (c.trigger === "deposit") depositEarned += c.commissionAmount;
       else if (c.trigger === "ticket_purchase") ticketEarned += c.commissionAmount;
     }
 
@@ -16265,17 +17154,42 @@ try {
       }
     }
 
-    const invitedFriends = invitedUsers.map((u) => ({
-      id: u.id,
-      username: u.username,
-      fullName: u.fullName,
-      avatarUrl: u.avatarUrl || buildSvgAvatar(u.fullName || u.username),
-      status: u.status,
-      totalDeposited: Number(u.totalDeposited) || 0,
-      ticketsBought: ticketsCountByUser.get(u.id) || 0,
-      commissionGenerated: commissionByInvitee.get(u.id) || 0,
-      joinedAt: u.createdAt,
-    }));
+    const depositThreshold =
+      Number(state.config.minDepositForCommission) > 0
+        ? Number(state.config.minDepositForCommission)
+        : 0.01;
+
+    const invitedFriends = invitedUsers.map((u) => {
+      const totalDeposited = Number(u.totalDeposited) || 0;
+      const depositQualified = totalDeposited >= depositThreshold;
+      const signupBonusCreditedAmount = signupCommissionByInvitee.get(u.id) || 0;
+      const signupBonusCredited = signupBonusCreditedAmount > 0;
+      const bonusStatus = signupBonusCredited
+        ? ("credited" as const)
+        : !state.config.enabled
+          ? ("program_paused" as const)
+          : state.config.signupBonusForReferrer <= 0
+            ? ("no_bonus_configured" as const)
+            : state.config.requireDepositForCommission && !depositQualified
+              ? ("waiting_deposit" as const)
+              : ("no_bonus_configured" as const);
+
+      return {
+        id: u.id,
+        username: u.username,
+        fullName: u.fullName,
+        avatarUrl: u.avatarUrl || buildSvgAvatar(u.fullName || u.username),
+        status: u.status,
+        totalDeposited,
+        ticketsBought: ticketsCountByUser.get(u.id) || 0,
+        commissionGenerated: commissionByInvitee.get(u.id) || 0,
+        signupBonusCredited,
+        signupBonusCreditedAmount,
+        depositQualified,
+        bonusStatus,
+        joinedAt: u.createdAt,
+      };
+    });
 
     const totalEarned = Math.round((signupEarned + depositEarned + ticketEarned) * 100) / 100;
 
@@ -16552,6 +17466,8 @@ try {
 
         return state.config;
       });
+
+      broadcastChatEvent("user:referrals_updated", { trigger: "config_updated" });
 
       res.json({
         success: true,
@@ -17803,8 +18719,20 @@ try {
           const notifyDeposit =
             db.settings.notificationFlags?.notificationsEnabled !== false &&
             db.settings.notificationFlags?.depositApprovedNotifications !== false;
-          return { payment: pay, commissionEarned, notifyDeposit };
+          return {
+            payment: pay,
+            commissionEarned,
+            notifyDeposit,
+            referrerUserId: action === "approve" ? player.referredByUserId || null : null,
+          };
         });
+
+        if (result.referrerUserId && result.payment.status === "approved") {
+          sendChatEventToUsers([result.referrerUserId], "user:referrals_updated", {
+            trigger: "deposit",
+            referredUserId: result.payment.userId,
+          });
+        }
 
         if (result.notifyDeposit && result.payment.status === "approved" && result.payment.userId) {
           sendChatEventToUsers([result.payment.userId], "notification:new", {
@@ -18161,11 +19089,20 @@ try {
 
           return {
             playerUsername: player.username,
+            playerId: player.id,
+            referrerUserId: player.referredByUserId || null,
             amount,
             commission,
             newFloatBalance: agentUser.balance,
           };
         });
+
+        if (outcome.referrerUserId) {
+          sendChatEventToUsers([outcome.referrerUserId], "user:referrals_updated", {
+            trigger: "deposit",
+            referredUserId: outcome.playerId,
+          });
+        }
 
         res.json({
           success: true,
@@ -18176,6 +19113,418 @@ try {
         res.status(400).json({
           success: false,
           message: err instanceof Error ? err.message : "Transfer failed.",
+        });
+      }
+    }
+  );
+
+  // --- Isolated Agent SMS Forwarder Workspace (Random Key + Mobile Brand Pairing) ---
+  router.get("/agent/sms/data", requireAuth, requireAgent, async (req: AuthenticatedRequest, res) => {
+    try {
+      const outcome = await withTransaction((db) => {
+        const agentUser = db.users.find((u) => u.id === req.authUser!.id);
+        if (!agentUser) throw new Error("Agent account not found.");
+        const agent = resolveLinkedAgent(db, agentUser);
+        if (!agent) throw new Error("Agent profile not found.");
+
+        const config = ensureAgentSmsConfigInTransaction(db, agent);
+        const logs = (db.agentSmsLogs || [])
+          .filter((l) => l.agentId === agent.id)
+          .slice(0, 300);
+
+        const pendingOrders = (db.payments || [])
+          .filter((p) => p.status === "pending" && isPaymentAssignedToAgentScope(db, agent, p))
+          .map((p) => ({
+            id: p.id,
+            username: p.username,
+            amount: p.amount,
+            gateway: p.gateway,
+            senderNumber: p.senderNumber,
+            trxId: p.trxId,
+            createdAt: p.createdAt,
+          }));
+
+        return {
+          config: { ...config, devices: [...(config.devices || [])] },
+          logs,
+          devices: [...(config.devices || [])],
+          pendingOrders,
+        };
+      });
+
+      res.json({
+        success: true,
+        ...outcome,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Could not load Agent SMS data.",
+      });
+    }
+  });
+
+  router.put(
+    "/agent/sms/config",
+    requireAuth,
+    requireAgent,
+    agentDeskLimiter,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const body = req.body && typeof req.body === "object" ? req.body : {};
+        const rawBrand = sanitizeText(String(body.mobileBrand ?? "Auto-Detect"), 40) || "Auto-Detect";
+        const mobileBrand =
+          AGENT_MOBILE_BRANDS.find((b) => b.toLowerCase() === rawBrand.toLowerCase()) ||
+          rawBrand;
+        const deviceModel = sanitizeText(String(body.deviceModel ?? ""), 60);
+        const simLabel = sanitizeText(String(body.simLabel ?? "SIM 1"), 24) || "SIM 1";
+
+        const updatedConfig = await withTransaction((db) => {
+          const agentUser = db.users.find((u) => u.id === req.authUser!.id);
+          if (!agentUser) throw new Error("Agent account not found.");
+          const agent = resolveLinkedAgent(db, agentUser);
+          if (!agent) throw new Error("Agent profile not found.");
+          if (agent.status === "suspended") {
+            throw new Error("Your agent account is currently suspended.");
+          }
+
+          const config = ensureAgentSmsConfigInTransaction(db, agent);
+          if (typeof body.enabled === "boolean") config.enabled = body.enabled;
+          if (typeof body.autoMatchOrders === "boolean") {
+            config.autoMatchOrders = body.autoMatchOrders;
+          }
+          if (body.matchTimeoutSeconds !== undefined) {
+            config.matchTimeoutSeconds = Math.min(
+              1800,
+              Math.max(60, Number(body.matchTimeoutSeconds) || 300)
+            );
+          }
+          config.mobileBrand = mobileBrand;
+          config.deviceModel = deviceModel;
+          config.simLabel = simLabel;
+          config.updatedAt = new Date().toISOString();
+          return { ...config, devices: [...(config.devices || [])] };
+        });
+
+        res.json({
+          success: true,
+          config: updatedConfig,
+          message: "Agent SMS Forwarder & mobile brand settings saved.",
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not update Agent SMS settings.",
+        });
+      }
+    }
+  );
+
+  router.post(
+    "/agent/sms/regenerate-key",
+    requireAuth,
+    requireAgent,
+    agentDeskLimiter,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await withTransaction((db) => {
+          const agentUser = db.users.find((u) => u.id === req.authUser!.id);
+          if (!agentUser) throw new Error("Agent account not found.");
+          const agent = resolveLinkedAgent(db, agentUser);
+          if (!agent) throw new Error("Agent profile not found.");
+          if (agent.status === "suspended") {
+            throw new Error("Your agent account is currently suspended.");
+          }
+
+          const config = ensureAgentSmsConfigInTransaction(db, agent);
+          const otherAgentKeys = (db.agentSmsConfigs || [])
+            .filter((c) => c.agentId !== agent.id)
+            .map((c) => c.secretKey);
+          config.secretKey = generateAgentSmsRandomKey(
+            otherAgentKeys,
+            db.smsForwarderConfig?.secretKey || ""
+          );
+          config.updatedAt = new Date().toISOString();
+
+          pushAuditLog(
+            db,
+            { id: agentUser.id, username: agentUser.username },
+            "AGENT_SMS_KEY_REGENERATED",
+            "agent",
+            agent.id,
+            { mobileBrand: config.mobileBrand },
+            getClientIp(req)
+          );
+
+          return { config: { ...config, devices: [...(config.devices || [])] }, agent, db };
+        });
+
+        notifyAgentSmsUpdated(result.db, result.agent, { reason: "key_regenerated" });
+        res.json({
+          success: true,
+          config: result.config,
+          message: "New random connection key generated. Update your mobile app with this key.",
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not generate new random key.",
+        });
+      }
+    }
+  );
+
+  router.post(
+    "/agent/sms/test",
+    requireAuth,
+    requireAgent,
+    agentDeskLimiter,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const body = req.body && typeof req.body === "object" ? req.body : {};
+        const sender = sanitizeText(String(body.sender || "bKash"), 50) || "bKash";
+        const message = sanitizeText(String(body.message || ""), 500);
+        if (!message) {
+          res.status(400).json({ success: false, message: "Test SMS message is required." });
+          return;
+        }
+
+        const outcome = await withTransaction((db) => {
+          const agentUser = db.users.find((u) => u.id === req.authUser!.id);
+          if (!agentUser) throw new Error("Agent account not found.");
+          const agent = resolveLinkedAgent(db, agentUser);
+          if (!agent) throw new Error("Agent profile not found.");
+          if (agent.status === "suspended") {
+            throw new Error("Your agent account is currently suspended.");
+          }
+
+          const config = ensureAgentSmsConfigInTransaction(db, agent);
+          if (!Array.isArray(db.agentSmsLogs)) db.agentSmsLogs = [];
+
+          const reqBrand = sanitizeText(String(body.mobileBrand || ""), 40);
+          const reqModel = sanitizeText(String(body.deviceModel || ""), 60);
+          const mobileBrand =
+            reqBrand && reqBrand !== "Auto-Detect"
+              ? reqBrand
+              : config.mobileBrand && config.mobileBrand !== "Auto-Detect"
+              ? config.mobileBrand
+              : "Samsung";
+          const deviceModel = reqModel || config.deviceModel || "Simulator";
+          const device = `${mobileBrand} ${deviceModel}`.trim();
+
+          let matchedOrderId: string | null = null;
+          let matchedAction: string | null = null;
+          let matchedUserId: string | null = null;
+          let matchedAmount: number | undefined;
+          let referrerUserId: string | null = null;
+
+          if (config.autoMatchOrders) {
+            const m = tryAutoMatchAgentSmsInTransaction(db, agent, {
+              sender,
+              message,
+              timeoutSeconds: config.matchTimeoutSeconds || 300,
+            });
+            matchedOrderId = m.matchedOrderId;
+            matchedAction = m.matchedAction;
+            matchedUserId = m.matchedUserId;
+            matchedAmount = m.matchedAmount;
+            referrerUserId = m.referrerUserId || null;
+          }
+
+          const nowIso = new Date().toISOString();
+          db.agentSmsLogs.unshift({
+            id: generateId("agsms"),
+            agentId: agent.id,
+            agentUsername: agent.username,
+            receivedAt: nowIso,
+            sender,
+            device,
+            mobileBrand,
+            deviceModel,
+            message,
+            matchedOrderId,
+            matchedAction,
+            createdAt: nowIso,
+          });
+          if (db.agentSmsLogs.length > 4000) {
+            db.agentSmsLogs = db.agentSmsLogs.slice(0, 4000);
+          }
+
+          upsertAgentSmsDeviceInTransaction(config, {
+            device,
+            mobileBrand,
+            deviceModel,
+            sender,
+            message,
+            seenAt: nowIso,
+            detectedFromRequest: false,
+          });
+
+          return {
+            agent,
+            db,
+            matched: Boolean(matchedOrderId),
+            matchedOrderId,
+            matchedUserId,
+            matchedAmount,
+            referrerUserId,
+            device,
+            mobileBrand,
+          };
+        });
+
+        notifyAgentSmsUpdated(outcome.db, outcome.agent, {
+          sender,
+          device: outcome.device,
+          mobileBrand: outcome.mobileBrand,
+          matchedOrderId: outcome.matchedOrderId,
+          matchedUserId: outcome.matchedUserId,
+          matchedAmount: outcome.matchedAmount,
+          referrerUserId: outcome.referrerUserId,
+        });
+
+        res.json({
+          success: true,
+          matched: outcome.matched,
+          matchedOrderId: outcome.matchedOrderId,
+          message: outcome.matched
+            ? "Test SMS received & automatically approved matching Cash-In order!"
+            : "Test SMS logged into your Agent SMS Inbox.",
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not process test SMS.",
+        });
+      }
+    }
+  );
+
+  router.post(
+    "/agent/sms/manual-match",
+    requireAuth,
+    requireAgent,
+    agentDeskLimiter,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const body = req.body && typeof req.body === "object" ? req.body : {};
+        const smsId = sanitizeText(String(body.smsId || ""), 80);
+        const orderId = sanitizeText(String(body.orderId || ""), 80);
+        if (!smsId || !orderId) {
+          res.status(400).json({ success: false, message: "smsId and orderId are required." });
+          return;
+        }
+
+        const outcome = await withTransaction((db) => {
+          const agentUser = db.users.find((u) => u.id === req.authUser!.id);
+          if (!agentUser) throw new Error("Agent account not found.");
+          const agent = resolveLinkedAgent(db, agentUser);
+          if (!agent) throw new Error("Agent profile not found.");
+          if (agent.status === "suspended") {
+            throw new Error("Your agent account is currently suspended.");
+          }
+
+          const log = (db.agentSmsLogs || []).find(
+            (l) => l.id === smsId && l.agentId === agent.id
+          );
+          if (!log) throw new Error("SMS log entry not found in your Agent Desk.");
+
+          const pay = (db.payments || []).find(
+            (p) =>
+              p.id === orderId &&
+              p.status === "pending" &&
+              isPaymentAssignedToAgentScope(db, agent, p)
+          );
+          if (!pay) {
+            throw new Error("Pending Cash-In order assigned to your desk was not found.");
+          }
+
+          const approval = approveAgentCashInPaymentInTransaction(
+            db,
+            agent,
+            pay,
+            `Manually matched by Agent @${agent.username} via SMS from ${log.sender}`,
+            agentUser.id
+          );
+          log.matchedOrderId = pay.id;
+          log.matchedAction = "manual_approved_agent_cashin";
+
+          pushAuditLog(
+            db,
+            { id: agentUser.id, username: agentUser.username },
+            "AGENT_SMS_MANUAL_MATCH",
+            "payment",
+            pay.id,
+            { smsId, trxId: pay.trxId, amount: pay.amount, commissionEarned: approval.commissionEarned },
+            getClientIp(req)
+          );
+
+          return {
+            agent,
+            db,
+            matchedOrderId: pay.id,
+            matchedUserId: approval.playerId,
+            matchedAmount: pay.amount,
+            referrerUserId: approval.referrerUserId,
+          };
+        });
+
+        notifyAgentSmsUpdated(outcome.db, outcome.agent, {
+          matchedOrderId: outcome.matchedOrderId,
+          matchedUserId: outcome.matchedUserId,
+          matchedAmount: outcome.matchedAmount,
+          referrerUserId: outcome.referrerUserId,
+          reason: "manual_match",
+        });
+
+        res.json({
+          success: true,
+          matchedOrderId: outcome.matchedOrderId,
+          message: "Cash-In order verified & credited via Agent SMS log.",
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Manual match failed.",
+        });
+      }
+    }
+  );
+
+  router.delete(
+    "/agent/sms/logs/:smsId",
+    requireAuth,
+    requireAgent,
+    agentDeskLimiter,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const smsId = sanitizeText(String(req.params.smsId || ""), 80);
+        if (!smsId) {
+          res.status(400).json({ success: false, message: "Invalid SMS log ID." });
+          return;
+        }
+
+        const outcome = await withTransaction((db) => {
+          const agentUser = db.users.find((u) => u.id === req.authUser!.id);
+          if (!agentUser) throw new Error("Agent account not found.");
+          const agent = resolveLinkedAgent(db, agentUser);
+          if (!agent) throw new Error("Agent profile not found.");
+
+          const list = Array.isArray(db.agentSmsLogs) ? db.agentSmsLogs : [];
+          const target = list.find((l) => l.id === smsId && l.agentId === agent.id);
+          if (!target) {
+            throw new Error("SMS log entry not found in your Agent Desk.");
+          }
+          db.agentSmsLogs = list.filter((l) => !(l.id === smsId && l.agentId === agent.id));
+          return { agent, db };
+        });
+
+        notifyAgentSmsUpdated(outcome.db, outcome.agent, { reason: "log_deleted" });
+        res.json({ success: true, deletedId: smsId });
+      } catch (err: unknown) {
+        res.status(404).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not delete SMS log.",
         });
       }
     }
@@ -18406,6 +19755,26 @@ try {
             createdAt: nowIso,
           };
           db.agents.unshift(sub);
+
+          const program = db.agentProgram || createDefaultAgentProgramConfig();
+          if (program.accountCreateBonusEnabled && program.accountCreateBonusAmount > 0) {
+            const bonusAmt = Math.round(program.accountCreateBonusAmount * 100) / 100;
+            agentUser.balance = Math.round((agentUser.balance + bonusAmt) * 100) / 100;
+            parent.commissionEarned = Math.round(((parent.commissionEarned || 0) + bonusAmt) * 100) / 100;
+            db.transactions.unshift({
+              id: generateId("txn"),
+              userId: agentUser.id,
+              username: agentUser.username,
+              direction: "credit",
+              category: "agent_commission",
+              amount: bonusAmt,
+              balanceAfter: agentUser.balance,
+              referenceId: sub.id,
+              gateway: null,
+              description: `Account creation bonus for onboarding Sub-Agent @${sub.username}`,
+              createdAt: nowIso,
+            });
+          }
 
           pushAuditLog(
             db,
@@ -21111,7 +22480,14 @@ try {
 
   // --- SMS Forwarder & Auto-Match Payment Endpoints ---
   router.all(
-    ["/sms/receiver", "/sms-receiver.php", "/api/sms/receiver", "/api/sms-receiver.php"],
+    [
+      "/sms/receiver",
+      "/sms-receiver.php",
+      "/api/sms/receiver",
+      "/api/sms-receiver.php",
+      "/sms/agent-receiver",
+      "/api/sms/agent-receiver",
+    ],
     express.text({ type: ["text/plain", "application/octet-stream"], limit: "2mb" }),
     publicWriteLimiter,
     async (req, res) => {
@@ -21146,6 +22522,7 @@ try {
             bearerKey ||
             req.query.key ||
             req.query.secret_key ||
+            req.query.api_key ||
             body.key ||
             body.secret_key ||
             body.api_key ||
@@ -21161,11 +22538,15 @@ try {
           updatedAt: new Date().toISOString(),
         };
 
-        if (!config.enabled) {
-          res.status(403).json({ success: false, error: "SMS Forwarder is currently disabled by admin" });
-          return;
-        }
-        if (apiKey !== config.secretKey) {
+        const isAgentOnlyEndpoint = req.path.includes("agent-receiver");
+        const isAdminKey =
+          !isAgentOnlyEndpoint && timingSafeEqualSmsKey(apiKey, config.secretKey || "");
+
+        const matchedAgentConfig = !isAdminKey
+          ? (db.agentSmsConfigs || []).find((c) => timingSafeEqualSmsKey(apiKey, c.secretKey || ""))
+          : undefined;
+
+        if (!isAdminKey && !matchedAgentConfig) {
           res.status(403).json({ success: false, error: "Wrong secret key" });
           return;
         }
@@ -21190,6 +22571,154 @@ try {
           req.query.msg ??
           req.query.text ??
           "";
+        const rawReceivedAt =
+          body.received_at ??
+          body.receivedAt ??
+          body.time ??
+          body.timestamp ??
+          req.query.received_at ??
+          new Date().toISOString();
+
+        const message =
+          String(rawMessage || "").trim() || (body.test ? "Test SMS from SMS Forwarder app" : "");
+        const sender = sanitizeText(String(rawSender || (message ? "TEST" : "")), 50);
+        const receivedAt = sanitizeText(String(rawReceivedAt || new Date().toISOString()), 60);
+
+        // --- Agent-Isolated Random Key & Mobile Brand Path ---
+        if (matchedAgentConfig) {
+          if (!matchedAgentConfig.enabled) {
+            res.status(403).json({
+              success: false,
+              error: "Agent SMS Forwarder is currently paused by this agent.",
+            });
+            return;
+          }
+
+          const linkedAgentPre = (db.agents || []).find((a) => a.id === matchedAgentConfig.agentId);
+          if (!linkedAgentPre || linkedAgentPre.status === "suspended") {
+            res.status(403).json({
+              success: false,
+              error: "Agent account is inactive or suspended.",
+            });
+            return;
+          }
+
+          if (!message) {
+            res.status(400).json({ success: false, error: "sender and message are required" });
+            return;
+          }
+
+          const userAgentHeader = String(req.headers["user-agent"] || "");
+          const detected = detectMobileBrandAndModel({
+            body,
+            query: req.query as Record<string, unknown>,
+            userAgent: userAgentHeader,
+            fallbackBrand: matchedAgentConfig.mobileBrand,
+            fallbackModel: matchedAgentConfig.deviceModel,
+            simLabel: matchedAgentConfig.simLabel,
+          });
+
+          const agentOutcome = await withTransaction((dbState) => {
+            if (!Array.isArray(dbState.agentSmsLogs)) dbState.agentSmsLogs = [];
+            if (!Array.isArray(dbState.agentSmsConfigs)) dbState.agentSmsConfigs = [];
+
+            const liveConfig = dbState.agentSmsConfigs.find(
+              (c) => c.agentId === matchedAgentConfig.agentId
+            );
+            const liveAgent = (dbState.agents || []).find(
+              (a) => a.id === matchedAgentConfig.agentId
+            );
+            if (!liveConfig || !liveAgent || liveAgent.status === "suspended" || !liveConfig.enabled) {
+              throw new Error("Agent SMS Forwarder is currently unavailable.");
+            }
+
+            let matchedOrderId: string | null = null;
+            let matchedAction: string | null = null;
+            let matchedUserId: string | null = null;
+            let matchedAmount: number | undefined;
+            let referrerUserId: string | null = null;
+
+            if (liveConfig.autoMatchOrders) {
+              const m = tryAutoMatchAgentSmsInTransaction(dbState, liveAgent, {
+                sender,
+                message,
+                timeoutSeconds: liveConfig.matchTimeoutSeconds || 300,
+              });
+              matchedOrderId = m.matchedOrderId;
+              matchedAction = m.matchedAction;
+              matchedUserId = m.matchedUserId;
+              matchedAmount = m.matchedAmount;
+              referrerUserId = m.referrerUserId || null;
+            }
+
+            const nowIso = new Date().toISOString();
+            dbState.agentSmsLogs.unshift({
+              id: generateId("agsms"),
+              agentId: liveAgent.id,
+              agentUsername: liveAgent.username,
+              receivedAt,
+              sender,
+              device: detected.device,
+              mobileBrand: detected.mobileBrand,
+              deviceModel: detected.deviceModel,
+              message,
+              matchedOrderId,
+              matchedAction,
+              createdAt: nowIso,
+            });
+            if (dbState.agentSmsLogs.length > 4000) {
+              dbState.agentSmsLogs = dbState.agentSmsLogs.slice(0, 4000);
+            }
+
+            upsertAgentSmsDeviceInTransaction(liveConfig, {
+              device: detected.device,
+              mobileBrand: detected.mobileBrand,
+              deviceModel: detected.deviceModel,
+              sender,
+              message,
+              seenAt: nowIso,
+              detectedFromRequest: detected.detectedFromRequest,
+            });
+
+            return {
+              agent: liveAgent,
+              dbSnapshot: dbState,
+              matchedOrderId,
+              matchedUserId,
+              matchedAmount,
+              referrerUserId,
+            };
+          });
+
+          notifyAgentSmsUpdated(agentOutcome.dbSnapshot, agentOutcome.agent, {
+            sender,
+            device: detected.device,
+            mobileBrand: detected.mobileBrand,
+            matchedOrderId: agentOutcome.matchedOrderId,
+            matchedUserId: agentOutcome.matchedUserId,
+            matchedAmount: agentOutcome.matchedAmount,
+            referrerUserId: agentOutcome.referrerUserId,
+          });
+
+          res.json({
+            success: true,
+            saved: true,
+            scope: "agent",
+            agentUsername: agentOutcome.agent.username,
+            matched: !!agentOutcome.matchedOrderId,
+            device: detected.device,
+            mobileBrand: detected.mobileBrand,
+            deviceModel: detected.deviceModel,
+          });
+          return;
+        }
+
+        // --- Admin Global SMS Forwarder Path ---
+        if (!config.enabled) {
+          res.status(403).json({ success: false, error: "SMS Forwarder is currently disabled by admin" });
+          return;
+        }
+
         const rawDevice =
           body.device ??
           body.device_name ??
@@ -21199,18 +22728,7 @@ try {
           body.sim ??
           req.query.device ??
           "Android Device";
-        const rawReceivedAt =
-          body.received_at ??
-          body.receivedAt ??
-          body.time ??
-          body.timestamp ??
-          req.query.received_at ??
-          new Date().toISOString();
-
-        const message = String(rawMessage || "").trim() || (body.test ? "Test SMS from SMS Forwarder app" : "");
-        const sender = sanitizeText(String(rawSender || (message ? "TEST" : "")), 50);
         const device = sanitizeText(String(rawDevice || "Android Device"), 80) || "Android Device";
-        const receivedAt = sanitizeText(String(rawReceivedAt || new Date().toISOString()), 60);
 
         if (!message) {
           res.status(400).json({ success: false, error: "sender and message are required" });
@@ -21414,7 +22932,7 @@ try {
         return;
       }
 
-      await withTransaction((dbState) => {
+      const matchOutcome = await withTransaction((dbState) => {
         const log = (dbState.smsLogs || []).find(l => l.id === smsId);
         if (!log) throw new Error("SMS log not found");
 
@@ -21443,10 +22961,15 @@ try {
               description: `${pay.gateway} deposit manually approved via SMS log`,
               createdAt: new Date().toISOString(),
             });
+
+            creditDepositReferralCommission(dbState, user, pay.amount, pay.id);
           }
           log.matchedOrderId = pay.id;
           log.matchedAction = "manual_approved_deposit";
-          return;
+          return {
+            referrerUserId: user?.referredByUserId || null,
+            referredUserId: user?.id || null,
+          };
         }
 
         const ord = (dbState.shopOrders || []).find(o => o.id === orderId);
@@ -21457,11 +22980,18 @@ try {
 
           log.matchedOrderId = ord.id;
           log.matchedAction = "manual_approved_shop_order";
-          return;
+          return { referrerUserId: null, referredUserId: null };
         }
 
         throw new Error("Pending order not found or already approved.");
       });
+
+      if (matchOutcome.referrerUserId && matchOutcome.referredUserId) {
+        sendChatEventToUsers([matchOutcome.referrerUserId], "user:referrals_updated", {
+          trigger: "deposit",
+          referredUserId: matchOutcome.referredUserId,
+        });
+      }
 
       res.json({ success: true });
     } catch (err: unknown) {

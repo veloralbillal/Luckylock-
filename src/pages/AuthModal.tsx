@@ -28,6 +28,8 @@ import type { PublicUser, SiteSettings } from "../types/lottery";
 interface AuthModalProps {
   open: boolean;
   initialMode: "login" | "register";
+  initialRegisterMethod?: "one_click" | "manual";
+  lockedReferralCode?: string | null;
   siteName?: string;
   signupBonusEnabled?: boolean;
   signupBonus?: number;
@@ -65,6 +67,8 @@ function BackdropAurora() {
 export function AuthModal({
   open,
   initialMode,
+  initialRegisterMethod,
+  lockedReferralCode,
   siteName = "Lottery Winner",
   signupBonusEnabled,
   signupBonus,
@@ -107,6 +111,7 @@ export function AuthModal({
 
   // Referral Code state
   const [referralCode, setReferralCode] = useState("");
+  const [referralLocked, setReferralLocked] = useState(false);
   const [referralStatus, setReferralStatus] = useState<{
     state: "idle" | "checking" | "valid" | "invalid";
     message: string;
@@ -139,7 +144,13 @@ export function AuthModal({
   useEffect(() => {
     if (open) {
       setMode(initialMode);
-      setRegisterMethod(oneClickAllowed ? "one_click" : "manual");
+      const preferredMethod =
+        !oneClickAllowed
+          ? "manual"
+          : initialRegisterMethod === "manual"
+            ? "manual"
+            : "one_click";
+      setRegisterMethod(preferredMethod);
       setShowPassword(false);
       setErrorMsg("");
       setPrivacyAccepted(false);
@@ -148,14 +159,33 @@ export function AuthModal({
       setCreatedUser(null);
       setDownloadedTxt(false);
       try {
-        const pendingRef = localStorage.getItem("lw_pending_ref_code") || "";
-        setReferralCode(pendingRef);
+        const cleanPropCode = (lockedReferralCode || "")
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, "")
+          .slice(0, 24);
+        const pendingRef = (localStorage.getItem("lw_pending_ref_code") || "")
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, "")
+          .slice(0, 24);
+        const pendingLocked = localStorage.getItem("lw_pending_ref_locked") === "1";
+        const resolvedCode = cleanPropCode || pendingRef;
+        const shouldLock = Boolean(cleanPropCode || (pendingLocked && pendingRef));
+        setReferralCode(resolvedCode);
+        setReferralLocked(shouldLock);
       } catch {
-        setReferralCode("");
+        const cleanPropCode = (lockedReferralCode || "")
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, "")
+          .slice(0, 24);
+        setReferralCode(cleanPropCode);
+        setReferralLocked(Boolean(cleanPropCode));
       }
       void loadCaptcha();
     }
-  }, [open, initialMode, oneClickAllowed, loadCaptcha]);
+  }, [open, initialMode, initialRegisterMethod, lockedReferralCode, oneClickAllowed, loadCaptcha]);
 
   useEffect(() => {
     if (!open || mode !== "register" || !referralProgramEnabled) return;
@@ -316,6 +346,7 @@ export function AuthModal({
       setStoredToken(res.token);
       try {
         localStorage.removeItem("lw_pending_ref_code");
+        localStorage.removeItem("lw_pending_ref_locked");
       } catch {
         // ignore
       }
@@ -360,6 +391,7 @@ export function AuthModal({
       setStoredToken(res.token);
       try {
         localStorage.removeItem("lw_pending_ref_code");
+        localStorage.removeItem("lw_pending_ref_locked");
       } catch {
         // ignore
       }
@@ -590,15 +622,33 @@ export function AuthModal({
   );
 
   const renderReferralCodeBlock = () => {
-    if (!referralProgramEnabled) return null;
+    if (!referralProgramEnabled && !referralLocked) return null;
+    const isLocked = referralLocked && Boolean(referralCode);
     return (
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <label className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
-            <span className="w-5 h-5 rounded-md bg-violet-500/25 border border-violet-400/40 flex items-center justify-center">
-              <Gift className="w-3 h-3 text-amber-300" />
+            <span
+              className={`w-5 h-5 rounded-md flex items-center justify-center border ${
+                isLocked
+                  ? "bg-emerald-500/20 border-emerald-400/50"
+                  : "bg-violet-500/25 border-violet-400/40"
+              }`}
+            >
+              {isLocked ? (
+                <Lock className="w-3 h-3 text-emerald-300" />
+              ) : (
+                <Gift className="w-3 h-3 text-amber-300" />
+              )}
             </span>
-            Referral Code <span className="font-normal text-indigo-300/75">(Optional)</span>
+            Referral Code{" "}
+            <span
+              className={
+                isLocked ? "font-semibold text-emerald-300" : "font-normal text-indigo-300/75"
+              }
+            >
+              {isLocked ? "(Locked from Invite)" : "(Optional)"}
+            </span>
           </label>
           {referralFlags?.signupBonusForInvitee ? (
             <span className="text-[11px] font-bold text-emerald-300 font-mono">
@@ -607,15 +657,44 @@ export function AuthModal({
             </span>
           ) : null}
         </div>
-        <input
-          type="text"
-          value={referralCode}
-          onChange={(e) =>
-            setReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24))
-          }
-          placeholder="Enter friend's referral code (e.g. LWPLAY9A2B)"
-          className="w-full min-h-[42px] rounded-xl border border-indigo-400/35 bg-[#070B30]/95 px-3.5 py-2 text-xs font-mono font-semibold text-white uppercase placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:text-indigo-300/55 focus:border-cyan-400/80 focus:ring-2 focus:ring-violet-500/25 focus:outline-none"
-        />
+        <div className="relative">
+          <input
+            type="text"
+            value={referralCode}
+            readOnly={isLocked}
+            aria-readonly={isLocked}
+            onChange={(e) => {
+              if (isLocked) return;
+              setReferralCode(
+                e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24)
+              );
+            }}
+            onKeyDown={(e) => {
+              if (isLocked && (e.key === "Backspace" || e.key === "Delete")) {
+                e.preventDefault();
+              }
+            }}
+            placeholder="Enter friend's referral code (e.g. LWPLAY9A2B)"
+            className={`w-full min-h-[42px] rounded-xl px-3.5 py-2 text-xs font-mono font-semibold uppercase focus:outline-none ${
+              isLocked
+                ? "border border-emerald-400/55 bg-emerald-950/35 pr-10 text-[#FACC15] cursor-not-allowed select-none"
+                : "border border-indigo-400/35 bg-[#070B30]/95 text-white placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:text-indigo-300/55 focus:border-cyan-400/80 focus:ring-2 focus:ring-violet-500/25"
+            }`}
+          />
+          {isLocked && (
+            <span
+              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-emerald-300"
+              title="Referral code is locked from your invite link"
+            >
+              <Lock className="w-4 h-4" />
+            </span>
+          )}
+        </div>
+        {isLocked && (
+          <p className="text-[11px] text-emerald-300/90 font-medium">
+            Auto-applied from your referral link and locked for signup bonus eligibility.
+          </p>
+        )}
         {referralStatus.message && (
           <p
             className={`text-[11px] font-medium ${

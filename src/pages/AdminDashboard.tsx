@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bell,
   Bot,
+  Briefcase,
   CheckCircle2,
   ClipboardCheck,
   CreditCard,
@@ -47,6 +48,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
+import { AdminAgentApplyWorkspace } from "../components/admin/AdminAgentApplyWorkspace";
 import { AdminAgentWorkspace } from "../components/admin/AdminAgentWorkspace";
 import { AdminBlogWorkspace } from "../components/admin/AdminBlogWorkspace";
 import { AdminBrandWorkspace } from "../components/admin/AdminBrandWorkspace";
@@ -114,6 +116,7 @@ type AdminTab =
   | "withdrawals"
   | "agents"
   | "sub-agents"
+  | "agent-apply"
   | "users"
   | "results"
   | "popup-event"
@@ -293,7 +296,12 @@ export function AdminDashboard({
   }, [loadAdmin]);
 
   useRealtimeEvents(
-    ["shop:catalog_updated", "shop:orders_updated", "ws:reconnected"],
+    [
+      "shop:catalog_updated",
+      "shop:orders_updated",
+      "admin:agent_applications_updated",
+      "ws:reconnected",
+    ],
     () => {
       void loadAdmin(true);
     }
@@ -788,6 +796,7 @@ export function AdminDashboard({
     { id: "withdrawals", label: "Withdrawals", icon: Award, badge: data?.stats.pendingWithdrawals },
     { id: "agents", label: "Agent", icon: UserCheck, badge: data?.stats.totalAgents },
     { id: "sub-agents", label: "Sub Agent", icon: UserCog, badge: data?.stats.totalSubAgents },
+    { id: "agent-apply", label: "Agent Apply", icon: Briefcase, badge: data?.stats.pendingAgentApplications },
     { id: "users", label: "Users", icon: Users },
     { id: "referrals", label: "Referrals", icon: Gift },
     { id: "results", label: "Results & Winners", icon: Trophy },
@@ -834,7 +843,7 @@ export function AdminDashboard({
 
   const navGroups: Array<{ title: string; ids: AdminTab[] }> = [
     { title: "Operations", ids: ["overview", "inbox", "live-support", "micro-tasks", "shop-orders", "shop-add-product", "shop-coupons", "smtp", "tg-bot", "sms-forwarder", "campaigns", "categories", "tickets", "results"] },
-    { title: "Payment & Agents", ids: ["payments", "gateways", "brand", "withdrawals", "agents", "sub-agents", "users"] },
+    { title: "Payment & Agents", ids: ["payments", "gateways", "brand", "withdrawals", "agents", "sub-agents", "agent-apply", "users"] },
     {
       title: "Reports & Website",
       ids: ["blog", "referrals", "security-room", "popup-event", "banners", "notifications", "plugins", "server", "video-promotions", "reports", "seo", "settings"],
@@ -1762,6 +1771,20 @@ export function AdminDashboard({
                   <AdminAgentWorkspace
                     mode="sub_agent"
                     allAgents={data.agents || []}
+                    onReload={async () => {
+                      await loadAdmin();
+                      onRefreshPublic();
+                    }}
+                    onConfirmAction={openConfirm}
+                  />
+                )}
+
+                {tab === "agent-apply" && (
+                  <AdminAgentApplyWorkspace
+                    applications={data.agentApplications || []}
+                    allAgents={data.agents || []}
+                    agentProgram={data.agentProgram}
+                    currencySymbol={sym}
                     onReload={async () => {
                       await loadAdmin();
                       onRefreshPublic();

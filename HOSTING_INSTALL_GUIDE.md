@@ -6,21 +6,23 @@
 
 ## Method 1: cPanel Shared Hosting (Setup Node.js App)
 
-1. প্রজেক্টের ফাইলগুলো ZIP করে cPanel File Manager-এ আপনার ফোল্ডারে Upload ও Extract করুন (`node_modules` বাদে)।
+1. প্রজেক্টের ফাইলগুলো ZIP করে cPanel File Manager-এ একটি ফোল্ডারে Upload ও Extract করুন (`node_modules` বাদে)। নিশ্চিত করুন যেন ফাইলগুলো কোনো ডাবল সাব-ফোল্ডারের ভেতর না থেকে সরাসরি অ্যাপ ফোল্ডারেই থাকে (অর্থাৎ সরাসরি `app.cjs`, `package.json`, `prebuilt/` দেখা যায়)।
 2. cPanel-এ **Setup Node.js App** ওপেন করে **Create Application** ক্লিক করুন:
    - **Node.js version**: `18` বা `20` বা `22`
    - **Application mode**: `Production`
-   - **Application root**: আপনার ফোল্ডারের নাম
+   - **Application root**: আপনার আপলোড করা ফোল্ডারের নাম (যেখানে `app.cjs` আছে)
+   - **Application URL**: আপনার ডোমেইন/সাবডোমেইন (যেমন `luckylock.veloralbillal.top`)
    - **Application startup file**: `app.cjs`
 3. **Environment variables** এ নিচের ভ্যারিয়েবলগুলো যোগ করুন:
    - `NODE_ENV` = `production`
    - `SESSION_SECRET` = যেকোনো 32+ ক্যারেক্টারের র‍্যান্ডম কী
    - `FORCE_INSTALL_REDIRECT` = `true` (প্রথমবার `/install` অটো-ওপেন করার জন্য)
-4. **Run NPM Install** বাটনে একবার ক্লিক করুন।
-5. প্রজেক্টের ভেতরে আগে থেকেই তৈরি করা **`prebuilt/`** ফোল্ডার আছে, তাই cPanel-এ আর **`Run JS script -> build` চালানোর দরকার নেই** (`app.cjs` অটোমেটিক `prebuilt/` থেকে সাইট চালাবে)।
-6. অ্যাপের Document Root আর Application Root একই ফোল্ডার হলে `.htaccess`-এর নিচে `DirectoryIndex disabled` যোগ করুন।
-7. অ্যাপটি **Start / Restart** করুন।
-8. ব্রাউজারে `https://yourdomain.com/install` ওপেন করে ৩ ধাপে আপনার Site Name ও Admin Account সেট করে নিন। ইনস্টল শেষ হলে `/install` অটোমেটিক লক হয়ে যাবে।
+4. **`prebuilt/` ফোল্ডারের ভেতরে সার্ভার ও ফ্রন্টএন্ড সম্পূর্ণ বিল্ড করা আছে** — তাই **Run NPM Install** বা **Run JS script -> build** না চালালেও `app.cjs` সরাসরি চলবে এবং আর `503 Service Unavailable` এরর হবে না।
+5. যদি ডোমেইন ওপেন করলে **`Index of /`** দেখায়:
+   - এর মানে হলো আপনার ডোমেইন/সাবডোমেইনের ফোল্ডার (যেমন `luckylock.veloralbillal.top/`) খালি বা Node.js App-এর সাথে লিংক করা হয়নি।
+   - **সমাধান**: cPanel -> **Setup Node.js App**-এ গিয়ে **Application URL** হিসেবে আপনার ডোমেইন (`luckylock.veloralbillal.top`) সিলেক্ট করে **Save / Restart** দিন (এতে cPanel অটোমেটিক `.htaccess` তৈরি করে দেবে)। আর যদি একই ফোল্ডারে `index.html` থাকে, তাহলে `.htaccess`-এর নিচে `DirectoryIndex disabled` লাইনটি যোগ করুন।
+6. অ্যাপটি **Start / Restart** করুন।
+7. ব্রাউজারে `https://yourdomain.com/install` ওপেন করে ৩ ধাপে আপনার Site Name ও Admin Account সেট করে নিন। ইনস্টল শেষ হলে `/install` অটোমেটিক লক হয়ে যাবে।
 
 ---
 

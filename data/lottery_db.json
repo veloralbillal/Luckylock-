@@ -10400,10 +10400,18 @@
     "matchTimeoutSeconds": 300,
     "remoteSyncEnabled": true,
     "remoteViewUrl": "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
-    "lastSyncedAt": "2026-12-06T15:55:24.548Z",
-    "lastSyncStatus": "ok",
-    "lastSyncMessage": "Synced 3 new SMS from remote PHP (5 total on remote)",
+    "lastSyncedAt": "2026-12-09T16:42:14.463Z",
+    "lastSyncStatus": "error",
+    "lastSyncMessage": "fetch failed",
     "devices": [
+      {
+        "device": "Android Device",
+        "lastSender": "bKash",
+        "lastMessage": "Test PHP Receiver",
+        "lastSeenAt": "2026-12-07T05:30:57.435Z",
+        "smsCount": 2,
+        "source": "direct"
+      },
       {
         "device": "25062RN2DA",
         "lastSender": "bKash",
@@ -10416,6 +10424,28 @@
     "updatedAt": "2026-12-06T07:39:13.151Z"
   },
   "smsLogs": [
+    {
+      "id": "sms_mxcu10rf_3e8f46fa",
+      "receivedAt": "2026-12-07T05:30:57.432Z",
+      "sender": "bKash",
+      "device": "Android Device",
+      "message": "Test PHP Receiver",
+      "source": "direct",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-07T05:30:57.435Z"
+    },
+    {
+      "id": "sms_mxcu0t1c_cd0c4b67",
+      "receivedAt": "2026-12-07T05:30:47.419Z",
+      "sender": "bKash",
+      "device": "Android Device",
+      "message": "Test SMS",
+      "source": "direct",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-07T05:30:47.424Z"
+    },
     {
       "id": "sms_mxc0w7wt_64b048f2",
       "receivedAt": "2026-12-06 16:19:43",
@@ -10541,5 +10571,25 @@
       "matchedAction": null,
       "createdAt": "2026-12-06T07:09:21.332Z"
     }
-  ]
+  ],
+  "agentApplications": [],
+  "agentProgram": {
+    "applicationsOpen": true,
+    "masterCommissionRate": 4.5,
+    "subAgentCommissionRate": 2.5,
+    "masterOverrideRate": 1,
+    "accountCreateBonusEnabled": true,
+    "accountCreateBonusAmount": 50,
+    "referralBonusEnabled": true,
+    "referralFixedBonus": 100,
+    "referralDepositPercent": 2,
+    "referralTicketPercent": 1.5,
+    "lifetimeIncomeEnabled": true,
+    "lifetimeIncomePercent": 1.5,
+    "lifetimeIncomeNote": "Agents earn lifetime recurring revenue share from every active player & sub-agent they onboard.",
+    "minCapitalRecommended": 10000,
+    "programHeadline": "Become an Official Agent & Earn Commission + Lifetime Income",
+    "programRules": "Keep your agent desk active with verified MFS numbers, process orders promptly, and maintain transparent player support.",
+    "updatedAt": "2026-12-09T16:30:38.266Z"
+  }
 }

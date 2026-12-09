@@ -6,6 +6,7 @@ import {
   BarChart2,
   Bell,
   BookOpen,
+  Briefcase,
   Calendar,
   Camera,
   Check,
@@ -54,6 +55,7 @@ import {
   GoldWalletArt,
   VipAvatarFrame,
 } from "../components/user/ProfileVipVisuals";
+import { UserAgentApplyTab } from "../components/user/UserAgentApplyTab";
 import { UserReferralTab } from "../components/user/UserReferralTab";
 import { WalletWorkspace } from "../components/WalletWorkspace";
 import { apiRequest } from "../lib/api";
@@ -75,6 +77,7 @@ export type UserTab =
   | "draws"
   | "tickets"
   | "referrals"
+  | "agent-apply"
   | "wallet"
   | "transactions"
   | "results"
@@ -255,6 +258,9 @@ export function UserDashboard({
     onTabChange?.(next);
     if (next === "blog" || next === "overview") {
       void loadBlogPosts(true);
+    }
+    if (next === "agent-apply") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
@@ -611,6 +617,7 @@ export function UserDashboard({
     { id: "draws", label: "Draws", icon: Layers },
     { id: "results", label: "Wins", icon: Trophy },
     { id: "transactions", label: "History", icon: History },
+    { id: "agent-apply", label: "Agent", icon: Briefcase },
     { id: "blog", label: "Blog", icon: BookOpen },
   ];
 
@@ -987,12 +994,41 @@ export function UserDashboard({
               <ChevronRight className="w-4 h-4" />
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => selectTab("agent-apply")}
+            className={`col-span-2 group rounded-2xl bg-gradient-to-r from-[#0A2E26]/95 via-[#0E2448] to-[#081533] border p-3.5 sm:p-4 text-left flex items-center justify-between gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_18px_rgba(0,0,0,0.3)] cursor-pointer active:scale-[0.99] transition-all ${
+              tab === "agent-apply"
+                ? "border-amber-400 shadow-[0_0_20px_rgba(16,185,129,0.28)]"
+                : "border-emerald-400/45 hover:border-amber-400/80"
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                <Briefcase className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm sm:text-base font-extrabold text-white truncate">
+                  {user.role === "agent" || user.role === "sub_agent"
+                    ? "Official Agent Program"
+                    : "Become an Official Agent"}
+                </p>
+                <p className="text-[11px] sm:text-xs text-emerald-200/90 truncate">
+                  Learn profit rates (up to 4.5% commission), estimate monthly earnings &amp; apply
+                </p>
+              </div>
+            </div>
+            <span className="w-7 h-7 rounded-full bg-emerald-400/20 group-hover:bg-amber-400 group-hover:text-[#071128] text-emerald-200 flex items-center justify-center shrink-0 transition-colors">
+              <ChevronRight className="w-4 h-4" />
+            </span>
+          </button>
         </section>
 
-        {/* 5. GOLD SEGMENTED TAB BAR (Overview | Draws | Wins | History | Blog) */}
+        {/* 5. GOLD SEGMENTED TAB BAR (Overview | Draws | Wins | History | Agent | Blog) */}
         <nav
           aria-label="Profile sections"
-          className="rounded-full bg-[#0C193B]/95 border border-blue-400/25 p-1 flex items-center shadow-lg"
+          className="rounded-full bg-[#0C193B]/95 border border-blue-400/25 p-1 flex items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shadow-lg"
         >
           {primaryPillTabs.map((item, idx) => {
             const Icon = item.icon;
@@ -2470,6 +2506,15 @@ export function UserDashboard({
 
               {tab === "referrals" && (
                 <UserReferralTab currencySymbol={sym} siteName={settings.siteName} />
+              )}
+
+              {tab === "agent-apply" && (
+                <UserAgentApplyTab
+                  user={user}
+                  currencySymbol={sym}
+                  siteName={settings.siteName}
+                  onApplicationSubmitted={() => void loadDashboard()}
+                />
               )}
 
               {/* TAB 8: USER PANEL BLOG & GUIDES SECTION */}

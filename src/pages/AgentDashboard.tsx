@@ -30,6 +30,7 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   TicketPercent,
   UserCheck,
   Users,
@@ -47,6 +48,7 @@ import { AgentDirectTransferTab } from "../components/agent/AgentDirectTransferT
 import { AgentHistoryTab } from "../components/agent/AgentHistoryTab";
 import { AgentInboxTab } from "../components/agent/AgentInboxTab";
 import { AgentShopPanelWorkspace } from "../components/agent/AgentShopPanelWorkspace";
+import { AgentSmsForwarderTab } from "../components/agent/AgentSmsForwarderTab";
 import { ShopCouponsWorkspace } from "../components/shop/ShopCouponsWorkspace";
 import { formatTaka } from "../components/LotteryVisuals";
 import { useToast } from "../components/ToastProvider";
@@ -72,6 +74,7 @@ type AgentTab =
   | "cash-in"
   | "cash-out"
   | "transfer"
+  | "sms-forwarder"
   | "history"
   | "inbox"
   | "add-product"
@@ -382,7 +385,13 @@ export function AgentDashboard({
   }, [loadAgentPortal]);
 
   useRealtimeEvents(
-    ["shop:catalog_updated", "shop:orders_updated", "ws:reconnected"],
+    [
+      "shop:catalog_updated",
+      "shop:orders_updated",
+      "agent:sms_updated",
+      "agent:portal_updated",
+      "ws:reconnected",
+    ],
     () => {
       void loadAgentPortal(true);
     }
@@ -992,6 +1001,7 @@ export function AgentDashboard({
       badge: stats?.pendingCashOut,
     },
     { id: "transfer", label: "Direct Cash-In", icon: Wallet },
+    { id: "sms-forwarder", label: "SMS Forwarder", icon: Smartphone },
     {
       id: "history",
       label: "History",
@@ -1968,6 +1978,14 @@ export function AgentDashboard({
 
               {tab === "shop-coupons" && (
                 <ShopCouponsWorkspace mode="agent" currencySymbol={sym} />
+              )}
+
+              {tab === "sms-forwarder" && (
+                <AgentSmsForwarderTab
+                  currencySymbol={sym}
+                  agentUsername={agent?.username || currentUser.username}
+                  onOrdersChanged={() => void loadAgentPortal(true)}
+                />
               )}
 
               {/* ==================== DESK SETTINGS TAB ==================== */}

@@ -49,13 +49,72 @@ const RAW_PORT = process.env.PORT?.trim();
 const PORT: number | string =
   RAW_PORT && /^\d+$/.test(RAW_PORT) ? Number(RAW_PORT) : RAW_PORT || 3000;
 
+function anchorWorkingDirectory() {
+  try {
+    if (typeof __dirname === "string") {
+      const base = path.basename(__dirname);
+      if (
+        (base === "dist" || base === "prebuilt") &&
+        fs.existsSync(path.join(__dirname, "index.html"))
+      ) {
+        const parent = path.resolve(__dirname, "..");
+        if (
+          fs.existsSync(path.join(parent, "package.json")) ||
+          fs.existsSync(path.join(parent, "app.cjs"))
+        ) {
+          process.chdir(parent);
+        }
+      }
+    }
+  } catch {
+    // Ignore chdir restrictions
+  }
+}
+
 function startServer() {
+  anchorWorkingDirectory();
   loadFallbackEnvFile();
 
   const app = express();
 
   app.disable("x-powered-by");
   app.set("trust proxy", true);
+
+  // Normalize LiteSpeed / cPanel .htaccess /__node_entry__ rewrite target back to "/"
+  app.use((req, _res, next) => {
+    if (req.url === "/__node_entry__" || req.url.startsWith("/__node_entry__?")) {
+      const nextUrl = "/" + req.url.slice("/__node_entry__".length);
+      req.url = nextUrl;
+      req.originalUrl = nextUrl;
+    } else if (req.url.startsWith("/__node_entry__/")) {
+      const nextUrl = req.url.slice("/__node_entry__".length);
+      req.url = nextUrl;
+      req.originalUrl = nextUrl;
+    }
+    next();
+  });
+
+  // Strip Passenger / LiteSpeed subpath prefix if hosted under a subdirectory
+  const rawBaseUri = (
+    process.env.PASSENGER_BASE_URI ||
+    process.env.LSNODE_BASE_URI ||
+    process.env.BASE_URI ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  if (rawBaseUri && rawBaseUri !== "/") {
+    app.use((req, _res, next) => {
+      if (
+        req.url === rawBaseUri ||
+        req.url.startsWith(rawBaseUri + "/") ||
+        req.url.startsWith(rawBaseUri + "?")
+      ) {
+        req.url = req.url.slice(rawBaseUri.length) || "/";
+      }
+      next();
+    });
+  }
 
   // Baseline security headers (iframe-compatible for AI Studio preview)
   app.use((req, res, next) => {
@@ -85,6 +144,13 @@ function startServer() {
 
   app.use(express.json({ limit: "25mb" }));
   app.use(express.urlencoded({ extended: true, limit: "25mb" }));
+
+  // 503 Service Unavailable error route
+  app.get("/503", (_req, res) => {
+    res.status(503).setHeader("Content-Type", "text/html; charset=utf-8").send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>503 Service Unavailable — The server is temporarily busy</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#060D1E;color:#F8FAFC;margin:0;padding:24px;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center}.card{max-width:440px;background:#0F172A;border:1px solid rgba(251,191,36,0.35);border-radius:20px;padding:32px 24px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.5)}h1{font-size:48px;font-weight:900;color:#FBBF24;margin:0 0 8px}h2{font-size:20px;font-weight:800;color:#FFFFFF;margin:0 0 12px}p{color:#CBD5E1;font-size:14px;line-height:1.6;margin:0 0 24px}.btn{display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(to right,#FDE047,#FACC15,#EAB308);color:#071128;font-weight:800;font-size:14px;padding:12px 28px;border-radius:9999px;text-decoration:none;cursor:pointer;border:none;transition:filter 0.2s}.btn:hover{filter:brightness(1.05)}</style></head><body><div class="card"><h1>503</h1><h2>Service Unavailable</h2><p>The server is temporarily busy, try again later!</p><button class="btn" onclick="window.location.reload()">Try Again</button></div><script>setTimeout(()=>{window.location.reload();},6000);</script></body></html>`
+    );
+  });
 
   // Health check endpoint to verify the new server is live on hosting (zero DB blocking)
   app.get("/api/health", (_req, res) => {
@@ -169,13 +235,15 @@ function startServer() {
       _next: express.NextFunction
     ) => {
       console.error("[API Middleware Error]", err);
-      const status =
+      const rawStatus =
         typeof (err as { status?: unknown })?.status === "number"
           ? ((err as { status: number }).status)
           : 500;
-      res.status(status >= 400 && status < 600 ? status : 500).json({
+      const errMessage = err instanceof Error ? err.message : "Internal server error.";
+      const status = rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+      res.status(status).json({
         success: false,
-        message: err instanceof Error ? err.message : "Internal server error.",
+        message: errMessage,
       });
     }
   );
@@ -258,7 +326,7 @@ function startServer() {
 
     let retriedEphemeral = false;
     httpServer.on("error", (err: NodeJS.ErrnoException) => {
-      if (err.code === "EADDRINUSE" && !retriedEphemeral && typeof PORT === "number" && !isManagedHost) {
+      if (err.code === "EADDRINUSE" && !retriedEphemeral && typeof PORT === "number") {
         retriedEphemeral = true;
         console.warn(`[Lottery Winner] Port ${PORT} busy; falling back to dynamic port.`);
         httpServer.listen(0);
@@ -413,6 +481,7 @@ function startServer() {
     app.use(
       express.static(staticDir, {
         index: false,
+        redirect: false,
         setHeaders: (res, filePath) => {
           if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest")) {
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");

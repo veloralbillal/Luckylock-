@@ -1540,6 +1540,10 @@ export interface LotteryDatabase {
   blogComments?: BlogComment[];
   smsForwarderConfig?: SmsForwarderConfig;
   smsLogs?: SmsLogRecord[];
+  agentSmsConfigs?: AgentSmsForwarderConfig[];
+  agentSmsLogs?: AgentSmsLogRecord[];
+  agentApplications?: AgentApplication[];
+  agentProgram?: AgentProgramConfig;
 }
 
 export interface SmsDeviceRecord {
@@ -1577,5 +1581,132 @@ export interface SmsLogRecord {
   matchedAction: string | null;
   createdAt: string;
 }
+
+export interface AgentSmsDeviceRecord {
+  device: string;
+  mobileBrand: string;
+  deviceModel: string;
+  lastSender: string;
+  lastMessage: string;
+  lastSeenAt: string;
+  smsCount: number;
+}
+
+export interface AgentSmsForwarderConfig {
+  agentId: string;
+  agentUsername: string;
+  enabled: boolean;
+  secretKey: string;
+  mobileBrand: string;
+  deviceModel: string;
+  simLabel: string;
+  autoMatchOrders: boolean;
+  matchTimeoutSeconds: number;
+  devices: AgentSmsDeviceRecord[];
+  lastConnectedAt: string | null;
+  lastConnectedDevice: string | null;
+  updatedAt: string;
+}
+
+export interface AgentSmsLogRecord {
+  id: string;
+  agentId: string;
+  agentUsername: string;
+  receivedAt: string;
+  sender: string;
+  device: string;
+  mobileBrand: string;
+  deviceModel: string;
+  message: string;
+  matchedOrderId: string | null;
+  matchedAction: string | null;
+  createdAt: string;
+}
+
+export type AgentApplicationStatus = "pending" | "approved" | "rejected";
+
+export interface AgentApplication {
+  id: string;
+  userId: string;
+  username: string;
+  userFullName: string;
+  userEmail: string;
+  userPhone: string;
+  userAvatarUrl: string;
+  userCreatedAt: string;
+  userBalance: number;
+  userTotalDeposited: number;
+  userTotalWithdrawn: number;
+  userWinsCount: number;
+  userReferralCount: number;
+  desiredTier: "agent" | "sub_agent";
+  fullName: string;
+  desiredUsername: string;
+  businessName: string;
+  phone: string;
+  whatsapp: string;
+  contactEmail: string;
+  division: string;
+  district: string;
+  address: string;
+  channels: string[];
+  estimatedDailyVolume: number;
+  initialCapital: number;
+  experienceNote: string;
+  ipAddress: string;
+  forwardedFor: string;
+  registeredIp: string | null;
+  lastLoginIp: string | null;
+  geoCountry: string | null;
+  geoRegion: string | null;
+  geoCity: string | null;
+  geoIsp: string | null;
+  geoTimezone: string | null;
+  geoLat: number | null;
+  geoLon: number | null;
+  gpsLat: number | null;
+  gpsLon: number | null;
+  gpsAccuracy: number | null;
+  userAgent: string;
+  browser: string;
+  os: string;
+  deviceType: "Mobile" | "Tablet" | "Desktop" | "Bot" | "Unknown";
+  screenResolution: string;
+  language: string;
+  clientTimezone: string;
+  deviceFingerprint: string | null;
+  deviceToken: string | null;
+  status: AgentApplicationStatus;
+  adminNote: string;
+  approvedAgentId: string | null;
+  approvedTier: "agent" | "sub_agent" | null;
+  approvedCommissionRate: number | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentProgramConfig {
+  applicationsOpen: boolean;
+  masterCommissionRate: number;
+  subAgentCommissionRate: number;
+  masterOverrideRate: number;
+  accountCreateBonusEnabled: boolean;
+  accountCreateBonusAmount: number;
+  referralBonusEnabled: boolean;
+  referralFixedBonus: number;
+  referralDepositPercent: number;
+  referralTicketPercent: number;
+  lifetimeIncomeEnabled: boolean;
+  lifetimeIncomePercent: number;
+  lifetimeIncomeNote: string;
+  minCapitalRecommended: number;
+  programHeadline: string;
+  programRules: string;
+  updatedAt: string;
+}
+
+
 
 

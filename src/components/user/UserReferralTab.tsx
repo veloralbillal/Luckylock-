@@ -1,10 +1,13 @@
 import {
   Check,
+  CheckCircle2,
+  Clock3,
   Copy,
   Gift,
   Link2,
   Megaphone,
   RefreshCw,
+  ShieldCheck,
   Ticket,
   Trophy,
   Users,
@@ -14,8 +17,10 @@ import {
 import { motion } from "motion/react";
 import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
+import { useRealtimeEvents } from "../../lib/realtime";
 import type {
   ReferralCommissionTrigger,
+  ReferralInvitedFriend,
   UserReferralsResponse,
 } from "../../types/lottery";
 import { formatTaka } from "../LotteryVisuals";
@@ -76,11 +81,15 @@ export function UserReferralTab({
     void loadReferrals();
   }, [loadReferrals]);
 
+  useRealtimeEvents(["user:referrals_updated", "ws:reconnected", "tab:visible"], () => {
+    void loadReferrals();
+  });
+
   const sym = data?.currencySymbol || currencySymbol || "৳";
   const referralCode = data?.referralCode || "";
   const origin =
     typeof window !== "undefined" ? window.location.origin : "https://lotterywinner.app";
-  const referralLink = referralCode ? `${origin}/?ref=${encodeURIComponent(referralCode)}` : "";
+  const referralLink = referralCode ? `${origin}/invite/${encodeURIComponent(referralCode)}` : "";
 
   const handleCopy = async (kind: "link" | "code", value: string) => {
     if (!value) return;
@@ -480,6 +489,68 @@ export function UserReferralTab({
         </div>
       </section>
 
+      {/* Admin Rule Sync Banner */}
+      <section
+        className={`rounded-[22px] border p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_10px_28px_rgba(4,7,32,0.45)] ${
+          !config.enabled
+            ? "border-rose-400/35 bg-rose-950/35"
+            : config.requireDepositForCommission
+              ? "border-amber-400/40 bg-amber-950/25"
+              : "border-emerald-400/40 bg-emerald-950/25"
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${
+              !config.enabled
+                ? "bg-rose-500/20 border-rose-400/40 text-rose-300"
+                : config.requireDepositForCommission
+                  ? "bg-amber-400/20 border-amber-400/40 text-[#FACC15]"
+                  : "bg-emerald-500/20 border-emerald-400/40 text-emerald-300"
+            }`}
+          >
+            {config.requireDepositForCommission ? (
+              <ShieldCheck className="w-4 h-4" />
+            ) : (
+              <Zap className="w-4 h-4" />
+            )}
+          </div>
+          <div className="space-y-0.5">
+            <div className="text-xs sm:text-sm font-extrabold text-white">
+              {!config.enabled
+                ? "Referral Program Paused by Admin"
+                : config.requireDepositForCommission
+                  ? "Deposit Required Before Referral Bonus"
+                  : "Instant Signup Bonus Mode Active"}
+            </div>
+            <p className="text-xs text-indigo-100/80 leading-relaxed">
+              {!config.enabled
+                ? "Admin has temporarily paused referral payouts. New signups still appear in your invited list."
+                : config.requireDepositForCommission
+                  ? `Invited accounts appear live below, but bonus (${formatTaka(config.signupBonusForReferrer, sym)}) is NOT added until they make a qualifying deposit${
+                      config.minDepositForCommission > 0
+                        ? ` of ${formatTaka(config.minDepositForCommission, sym)}+`
+                        : ""
+                    }.`
+                  : `Every friend who opens an account via your link triggers your ${formatTaka(config.signupBonusForReferrer, sym)} bonus immediately on registration.`}
+            </p>
+          </div>
+        </div>
+
+        <div className="text-xs font-mono text-indigo-200/85 shrink-0 sm:text-right">
+          <div>
+            Live Sync:{" "}
+            <span className="font-bold text-[#34D399]">Auto-Updating</span>
+          </div>
+          <div className="text-[11px] text-indigo-300/75">
+            Min Deposit:{" "}
+            {config.minDepositForCommission > 0
+              ? formatTaka(config.minDepositForCommission, sym)
+              : "Any approved"}
+          </div>
+        </div>
+      </section>
+
       {/* Main Segmented Workspace */}
       <section className="rounded-[24px] border border-indigo-400/25 bg-[#0B103B]/95 overflow-hidden shadow-[0_12px_32px_rgba(4,7,32,0.5)]">
         <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
@@ -525,7 +596,7 @@ export function UserReferralTab({
         </div>
 
         {subTab === "friends" && (
-          <div className="overflow-x-auto">
+          <div>
             {invitedFriends.length === 0 ? (
               <div className="p-10 text-center space-y-2.5">
                 <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center mx-auto">
@@ -534,84 +605,224 @@ export function UserReferralTab({
                 <div className="text-sm font-bold text-white">No invited friends yet</div>
                 <p className="text-xs text-indigo-200/75 max-w-md mx-auto leading-relaxed">
                   Copy your referral link above and share it on WhatsApp or Telegram. Every friend
-                  who registers appears here automatically.
+                  who opens an account appears here live with deposit and bonus status.
                 </p>
               </div>
             ) : (
-              <table className="w-full text-left text-sm">
-                <thead className="bg-[#070B2B] border-b border-white/10 text-xs font-semibold text-indigo-200/75">
-                  <tr>
-                    <th className="px-4 py-3">Player</th>
-                    <th className="px-4 py-3">Joined</th>
-                    <th className="px-4 py-3 text-right">Deposited</th>
-                    <th className="px-4 py-3 text-right">Tickets</th>
-                    <th className="px-4 py-3 text-right">Your Commission</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {invitedFriends.map((friend) => (
-                    <tr key={friend.id} className="hover:bg-white/5 transition-colors">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <UserAvatar
-                            src={friend.avatarUrl}
-                            name={friend.fullName || friend.username}
-                            size="sm"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-white truncate">
-                              {friend.fullName}
-                            </div>
-                            <div className="text-xs text-indigo-200/75 font-mono">
-                              @{friend.username} ·{" "}
-                              <span
-                                className={
-                                  friend.status === "active"
-                                    ? "text-[#34D399] font-medium"
-                                    : "text-rose-400 font-medium"
-                                }
-                              >
-                                {friend.status}
-                              </span>
-                            </div>
-                          </div>
+              (() => {
+                const renderBonusSummary = (friend: ReferralInvitedFriend) => {
+                  const threshold =
+                    config.minDepositForCommission > 0 ? config.minDepositForCommission : 0.01;
+                  const qualified =
+                    typeof friend.depositQualified === "boolean"
+                      ? friend.depositQualified
+                      : friend.totalDeposited >= threshold;
+                  const bonusCredited =
+                    typeof friend.signupBonusCredited === "boolean"
+                      ? friend.signupBonusCredited
+                      : friend.bonusStatus === "credited";
+                  const status =
+                    friend.bonusStatus ||
+                    (bonusCredited
+                      ? "credited"
+                      : !config.enabled
+                        ? "program_paused"
+                        : config.signupBonusForReferrer <= 0
+                          ? "no_bonus_configured"
+                          : config.requireDepositForCommission && !qualified
+                            ? "waiting_deposit"
+                            : "no_bonus_configured");
+
+                  if (status === "credited") {
+                    const amt =
+                      friend.signupBonusCreditedAmount && friend.signupBonusCreditedAmount > 0
+                        ? friend.signupBonusCreditedAmount
+                        : config.signupBonusForReferrer;
+                    return (
+                      <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#34D399]">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Bonus Added{amt > 0 ? ` (+${formatTaka(amt, sym)})` : ""}
+                        </span>
+                      </div>
+                    );
+                  }
+                  if (status === "waiting_deposit") {
+                    return (
+                      <div className="space-y-0.5">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                          <Clock3 className="w-3.5 h-3.5 shrink-0" />
+                          <span>No Bonus Yet (Waiting Deposit)</span>
                         </div>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-indigo-200/80 font-mono whitespace-nowrap">
-                        {new Date(friend.joinedAt).toLocaleDateString()}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-indigo-100">
-                        <div>{formatTaka(friend.totalDeposited, sym)}</div>
-                        {config.requireDepositForCommission && (
-                          <div
-                            className={`text-[10px] font-sans font-semibold ${
-                              friend.totalDeposited >=
-                              (config.minDepositForCommission > 0
+                        <div className="text-[11px] text-indigo-300/75">
+                          Requires{" "}
+                          {config.minDepositForCommission > 0
+                            ? `${formatTaka(config.minDepositForCommission, sym)}+`
+                            : "qualifying"}{" "}
+                          deposit
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (status === "program_paused") {
+                    return (
+                      <div className="text-xs font-semibold text-rose-300">
+                        Account Opened · Program Paused
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="text-xs font-semibold text-indigo-200/85">
+                      {friend.commissionGenerated > 0
+                        ? "Commission Active"
+                        : "Account Opened · Ready for Activity"}
+                    </div>
+                  );
+                };
+
+                return (
+                  <>
+                    {/* Desktop / Tablet Table */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-[#070B2B] border-b border-white/10 text-xs font-semibold text-indigo-200/75">
+                          <tr>
+                            <th className="px-4 py-3">Player &amp; Account</th>
+                            <th className="px-4 py-3">Joined</th>
+                            <th className="px-4 py-3">Deposit &amp; Bonus Status</th>
+                            <th className="px-4 py-3 text-right">Deposited</th>
+                            <th className="px-4 py-3 text-right">Tickets</th>
+                            <th className="px-4 py-3 text-right">Total Earned</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/10">
+                          {invitedFriends.map((friend) => {
+                            const threshold =
+                              config.minDepositForCommission > 0
                                 ? config.minDepositForCommission
-                                : 0.01)
-                                ? "text-[#34D399]"
-                                : "text-amber-300"
-                            }`}
-                          >
-                            {friend.totalDeposited >=
-                            (config.minDepositForCommission > 0
-                              ? config.minDepositForCommission
-                              : 0.01)
-                              ? "Deposit Qualified"
-                              : "Deposit Pending"}
+                                : 0.01;
+                            const depositQualified =
+                              typeof friend.depositQualified === "boolean"
+                                ? friend.depositQualified
+                                : friend.totalDeposited >= threshold;
+                            return (
+                              <tr key={friend.id} className="hover:bg-white/5 transition-colors">
+                                <td className="px-4 py-3">
+                                  <div className="flex items-center gap-2.5">
+                                    <UserAvatar
+                                      src={friend.avatarUrl}
+                                      name={friend.fullName || friend.username}
+                                      size="sm"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-white truncate">
+                                        {friend.fullName}
+                                      </div>
+                                      <div className="text-xs text-indigo-200/75 font-mono">
+                                        @{friend.username} · Account Created ·{" "}
+                                        <span
+                                          className={
+                                            friend.status === "active"
+                                              ? "text-[#34D399] font-medium"
+                                              : "text-rose-400 font-medium"
+                                          }
+                                        >
+                                          {friend.status}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-xs text-indigo-200/80 font-mono whitespace-nowrap">
+                                  {new Date(friend.joinedAt).toLocaleDateString()}
+                                </td>
+                                <td className="px-4 py-3">{renderBonusSummary(friend)}</td>
+                                <td className="px-4 py-3 text-right font-mono tabular-nums text-indigo-100">
+                                  <div>{formatTaka(friend.totalDeposited, sym)}</div>
+                                  <div
+                                    className={`text-[10px] font-sans font-semibold ${
+                                      depositQualified ? "text-[#34D399]" : "text-indigo-300/70"
+                                    }`}
+                                  >
+                                    {depositQualified ? "Deposit Qualified" : "No Deposit Yet"}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-right font-mono tabular-nums text-indigo-100">
+                                  {friend.ticketsBought}
+                                </td>
+                                <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-[#34D399]">
+                                  +{formatTaka(friend.commissionGenerated, sym)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Mobile Cards */}
+                    <div className="md:hidden divide-y divide-white/10">
+                      {invitedFriends.map((friend) => {
+                        const threshold =
+                          config.minDepositForCommission > 0
+                            ? config.minDepositForCommission
+                            : 0.01;
+                        const depositQualified =
+                          typeof friend.depositQualified === "boolean"
+                            ? friend.depositQualified
+                            : friend.totalDeposited >= threshold;
+                        return (
+                          <div key={friend.id} className="p-4 space-y-3">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <UserAvatar
+                                  src={friend.avatarUrl}
+                                  name={friend.fullName || friend.username}
+                                  size="sm"
+                                />
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-white text-sm truncate">
+                                    {friend.fullName}
+                                  </div>
+                                  <div className="text-xs text-indigo-200/75 font-mono truncate">
+                                    @{friend.username} · {new Date(friend.joinedAt).toLocaleDateString()}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="text-right font-mono font-bold text-sm text-[#34D399] tabular-nums shrink-0">
+                                +{formatTaka(friend.commissionGenerated, sym)}
+                              </div>
+                            </div>
+
+                            <div className="rounded-xl border border-white/10 bg-[#070B2B]/85 p-3 space-y-2">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-indigo-300/75">Account Status</span>
+                                <span className="font-semibold text-white">
+                                  Opened ({friend.status})
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-indigo-300/75">Total Deposited</span>
+                                <span
+                                  className={`font-mono font-semibold ${
+                                    depositQualified ? "text-[#34D399]" : "text-indigo-200"
+                                  }`}
+                                >
+                                  {formatTaka(friend.totalDeposited, sym)} ·{" "}
+                                  {depositQualified ? "Qualified" : "No Deposit"}
+                                </span>
+                              </div>
+                              <div className="pt-1 border-t border-white/10">
+                                {renderBonusSummary(friend)}
+                              </div>
+                            </div>
                           </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-indigo-100">
-                        {friend.ticketsBought}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-[#34D399]">
-                        +{formatTaka(friend.commissionGenerated, sym)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()
             )}
           </div>
         )}

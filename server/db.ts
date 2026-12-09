@@ -10,6 +10,7 @@ import {
 import { createDefaultSecurityRoom, DEFAULT_SECURITY_POLICY } from "./services/securityRoomService";
 import { createDefaultSeoConfig, normalizeSeoConfig } from "./services/seoService";
 import type {
+  AgentProgramConfig,
   AndroidAppConfig,
   BlogComment,
   BlogPost,
@@ -1303,8 +1304,36 @@ function createSeedDatabase(): LotteryDatabase {
     telegramBotLogs: [],
     smsForwarderConfig: createDefaultSmsForwarderConfig(),
     smsLogs: [],
+    agentSmsConfigs: [],
+    agentSmsLogs: [],
     blogPosts: createSeedBlogPosts(),
     blogComments: createSeedBlogComments(),
+    agentApplications: [],
+    agentProgram: createDefaultAgentProgramConfig(),
+  };
+}
+
+export function createDefaultAgentProgramConfig(): AgentProgramConfig {
+  return {
+    applicationsOpen: true,
+    masterCommissionRate: 4.5,
+    subAgentCommissionRate: 2.5,
+    masterOverrideRate: 1.0,
+    accountCreateBonusEnabled: true,
+    accountCreateBonusAmount: 50,
+    referralBonusEnabled: true,
+    referralFixedBonus: 100,
+    referralDepositPercent: 2.0,
+    referralTicketPercent: 1.5,
+    lifetimeIncomeEnabled: true,
+    lifetimeIncomePercent: 1.5,
+    lifetimeIncomeNote:
+      "Agents earn lifetime recurring revenue share from every active player & sub-agent they onboard.",
+    minCapitalRecommended: 10000,
+    programHeadline: "Become an Official Agent & Earn Commission + Lifetime Income",
+    programRules:
+      "Keep your agent desk active with verified MFS numbers, process orders promptly, and maintain transparent player support.",
+    updatedAt: new Date().toISOString(),
   };
 }
 
@@ -2679,6 +2708,17 @@ function loadDbFromDisk(): LotteryDatabase {
     if (!Array.isArray(parsed.blogComments)) {
       parsed.blogComments = createSeedBlogComments();
     }
+    if (!Array.isArray(parsed.agentApplications)) {
+      parsed.agentApplications = [];
+    }
+    if (!parsed.agentProgram || typeof parsed.agentProgram !== "object") {
+      parsed.agentProgram = createDefaultAgentProgramConfig();
+    } else {
+      parsed.agentProgram = {
+        ...createDefaultAgentProgramConfig(),
+        ...parsed.agentProgram,
+      };
+    }
     if (!parsed.telegramBotConfig || typeof parsed.telegramBotConfig !== "object") {
       parsed.telegramBotConfig = createDefaultTelegramBotConfig();
     } else {
@@ -2706,6 +2746,12 @@ function loadDbFromDisk(): LotteryDatabase {
     }
     if (!Array.isArray(parsed.smsLogs)) {
       parsed.smsLogs = [];
+    }
+    if (!Array.isArray(parsed.agentSmsConfigs)) {
+      parsed.agentSmsConfigs = [];
+    }
+    if (!Array.isArray(parsed.agentSmsLogs)) {
+      parsed.agentSmsLogs = [];
     }
     if (!parsed.liveSupport || typeof parsed.liveSupport !== "object") {
       parsed.liveSupport = createDefaultLiveSupportState();

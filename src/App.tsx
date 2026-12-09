@@ -121,6 +121,9 @@ const OtpSecurityPage = lazyNamed(
 const ReferralPage = lazyNamed(
   () => import("./pages/profile/ReferralPage").then((m) => m.ReferralPage)
 );
+const ReferralInvitePage = lazyNamed(
+  () => import("./pages/ReferralInvitePage").then((m) => m.ReferralInvitePage)
+);
 const VideoPromotionPage = lazyNamed(
   () => import("./pages/profile/VideoPromotionPage").then((m) => m.VideoPromotionPage)
 );
@@ -193,7 +196,8 @@ type ActiveScreen =
   | "blog"
   | "winners"
   | "agent-network"
-  | "app";
+  | "app"
+  | "referral-invite";
 
 interface DirectTargetRef {
   targetType: SocialTargetType;
@@ -209,6 +213,7 @@ interface RouteState {
   screen: ActiveScreen;
   nav: NavTarget;
   campaignSlug: string | null;
+  inviteCode?: string | null;
   shopProductId?: string | null;
   directTarget?: DirectTargetRef | null;
   adminInboxTarget?: AdminInboxTargetRef | null;
@@ -255,6 +260,7 @@ function getDefaultNavForScreen(screen: ActiveScreen): NavTarget {
 function parseRoutePath(rawPath: string): {
   screen: ActiveScreen;
   campaignSlug: string | null;
+  inviteCode?: string | null;
   shopProductId?: string | null;
   directTarget?: DirectTargetRef | null;
   adminInboxTarget?: AdminInboxTargetRef | null;
@@ -401,6 +407,18 @@ function parseRoutePath(rawPath: string): {
   if (/^\/(?:app|apk|download(?:-app)?)(?:\/|\?|$)/i.test(normalized)) {
     return { screen: "app", campaignSlug: null };
   }
+  const matchInvite = normalized.match(/^\/(?:invite|ref|join)\/([^/?#]+)/i);
+  if (matchInvite) {
+    return {
+      screen: "referral-invite",
+      campaignSlug: null,
+      inviteCode: decodeURIComponent(matchInvite[1])
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, "")
+        .slice(0, 24),
+    };
+  }
   const matchLottery = normalized.match(/^\/lottery\/([^/?#]+)/i);
   if (matchLottery) {
     return { screen: "lottery-details", campaignSlug: decodeURIComponent(matchLottery[1]) };
@@ -412,6 +430,23 @@ function parseRoutePath(rawPath: string): {
   return { screen: "home", campaignSlug: null };
 }
 
+function extractRefQueryParam(): string {
+  try {
+    if ((window.location.pathname || "").startsWith("/wallet/deposit")) {
+      return "";
+    }
+    const searchParams = new URLSearchParams(window.location.search || "");
+    let refParam = searchParams.get("ref") || "";
+    if (!refParam && window.location.hash.includes("?")) {
+      const hashQuery = window.location.hash.slice(window.location.hash.indexOf("?") + 1);
+      refParam = new URLSearchParams(hashQuery).get("ref") || "";
+    }
+    return refParam.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+  } catch {
+    return "";
+  }
+}
+
 function parseCurrentRoute(historyState?: unknown): RouteState {
   const hash = window.location.hash || "";
   if (hash.startsWith("#/")) {
@@ -420,6 +455,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       screen: parsed.screen,
       nav: getDefaultNavForScreen(parsed.screen),
       campaignSlug: parsed.campaignSlug,
+      inviteCode: parsed.inviteCode || null,
       shopProductId: parsed.shopProductId || null,
       directTarget: parsed.directTarget || null,
       adminInboxTarget: parsed.adminInboxTarget || null,
@@ -435,11 +471,27 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       screen: parsed.screen,
       nav: getDefaultNavForScreen(parsed.screen),
       campaignSlug: parsed.campaignSlug,
+      inviteCode: parsed.inviteCode || null,
       shopProductId: parsed.shopProductId || null,
       directTarget: parsed.directTarget || null,
       adminInboxTarget: parsed.adminInboxTarget || null,
       adminReferralUserId: parsed.adminReferralUserId || null,
       adminUserDetailsId: parsed.adminUserDetailsId || null,
+    };
+  }
+
+  const queryRef = extractRefQueryParam();
+  if (queryRef) {
+    return {
+      screen: "referral-invite",
+      nav: "home",
+      campaignSlug: null,
+      inviteCode: queryRef,
+      shopProductId: null,
+      directTarget: null,
+      adminInboxTarget: null,
+      adminReferralUserId: null,
+      adminUserDetailsId: null,
     };
   }
 
@@ -454,6 +506,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       screen: st.screen,
       nav: st.nav || getDefaultNavForScreen(st.screen),
       campaignSlug: st.campaignSlug || null,
+      inviteCode: st.inviteCode || null,
       shopProductId: st.shopProductId || null,
       directTarget: st.directTarget || null,
       adminInboxTarget: st.adminInboxTarget || null,
@@ -467,6 +520,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
     screen: "home",
     nav: "home",
     campaignSlug: null,
+    inviteCode: null,
     shopProductId: null,
     directTarget: null,
     adminInboxTarget: null,
@@ -513,7 +567,13 @@ function AppShell() {
     targetType: SocialTargetType;
     targetId: string;
   } | null>(null);
-  const [authModal, setAuthModal] = useState<{ open: boolean; mode: "login" | "register" }>({
+  const [activeInviteCode, setActiveInviteCode] = useState<string | null>(null);
+  const [authModal, setAuthModal] = useState<{
+    open: boolean;
+    mode: "login" | "register";
+    registerMethod?: "one_click" | "manual";
+    lockedReferralCode?: string | null;
+  }>({
     open: false,
     mode: "login",
   });
@@ -570,7 +630,7 @@ function AppShell() {
     []
   );
 
-  // Capture ?ref=CODE from referral links and persist for registration auto-fill
+  // Capture ?ref=CODE or /invite/:code from referral links and persist locked referral code
   useEffect(() => {
     if (!sessionChecked || referralPromptHandledRef.current) return;
     try {
@@ -579,25 +639,32 @@ function AppShell() {
         referralPromptHandledRef.current = true;
         return;
       }
-      const searchParams = new URLSearchParams(window.location.search || "");
-      let refParam = searchParams.get("ref") || "";
-      if (!refParam && window.location.hash.includes("?")) {
-        const hashQuery = window.location.hash.slice(window.location.hash.indexOf("?") + 1);
-        refParam = new URLSearchParams(hashQuery).get("ref") || "";
-      }
-      const cleanRef = refParam.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+      const parsed = parseCurrentRoute(window.history.state);
+      const cleanRef = parsed.inviteCode || extractRefQueryParam();
       referralPromptHandledRef.current = true;
       if (cleanRef) {
         localStorage.setItem("lw_pending_ref_code", cleanRef);
-        if (!user) {
-          showToast(`Referral code ${cleanRef} applied! Create an account to claim your bonus.`, "success");
-          setAuthModal({ open: true, mode: "register" });
+        localStorage.setItem("lw_pending_ref_locked", "1");
+        setActiveInviteCode(cleanRef);
+        if (activeScreenRef.current !== "referral-invite") {
+          setActiveScreen("referral-invite");
+          setActiveNav("home");
+          window.history.replaceState(
+            {
+              screen: "referral-invite",
+              nav: "home",
+              campaignSlug: null,
+              inviteCode: cleanRef,
+            },
+            "",
+            `/invite/${encodeURIComponent(cleanRef)}`
+          );
         }
       }
     } catch {
       // Ignore storage or URL parse issues
     }
-  }, [sessionChecked, user, showToast]);
+  }, [sessionChecked]);
 
   const pushRoute = useCallback(
     (
@@ -608,6 +675,7 @@ function AppShell() {
         replace?: boolean;
         inAppParent?: boolean;
         campaignSlug?: string | null;
+        inviteCode?: string | null;
         shopProductId?: string | null;
         directTarget?: DirectTargetRef | null;
         adminInboxTarget?: AdminInboxTargetRef | null;
@@ -620,6 +688,7 @@ function AppShell() {
         screen,
         nav,
         campaignSlug: options?.campaignSlug ?? null,
+        inviteCode: options?.inviteCode ?? null,
         shopProductId: options?.shopProductId ?? null,
         directTarget: options?.directTarget ?? null,
         adminInboxTarget: options?.adminInboxTarget ?? null,
@@ -639,7 +708,7 @@ function AppShell() {
     []
   );
 
-  // Hydrate initial route on launch so direct product links (/shop/product/:id) & public deep links work immediately
+  // Hydrate initial route on launch so direct product links (/shop/product/:id), invite links (/invite/:code), & public deep links work immediately
   useEffect(() => {
     const initial = parseCurrentRoute(window.history.state);
     const preserveDirectDeepLink =
@@ -652,6 +721,7 @@ function AppShell() {
       initial.screen === "lucky-wheel" ||
       initial.screen === "daily-task" ||
       initial.screen === "referrals" ||
+      initial.screen === "referral-invite" ||
       initial.screen === "chat" ||
       initial.screen === "support-rep" ||
       initial.screen === "install" ||
@@ -659,6 +729,15 @@ function AppShell() {
 
     if (preserveDirectDeepLink) {
       if (initial.campaignSlug) setSelectedCampaignSlug(initial.campaignSlug);
+      if (initial.inviteCode) {
+        setActiveInviteCode(initial.inviteCode);
+        try {
+          localStorage.setItem("lw_pending_ref_code", initial.inviteCode);
+          localStorage.setItem("lw_pending_ref_locked", "1");
+        } catch {
+          // ignore storage failure
+        }
+      }
       if (initial.shopProductId) setSelectedShopProductId(initial.shopProductId);
       if (initial.directTarget) setPendingDirectPartner(initial.directTarget);
       setActiveScreen(initial.screen);
@@ -666,7 +745,9 @@ function AppShell() {
       window.history.replaceState(
         initial,
         "",
-        `${window.location.pathname}${window.location.search}`
+        initial.screen === "referral-invite" && initial.inviteCode
+          ? `/invite/${encodeURIComponent(initial.inviteCode)}`
+          : `${window.location.pathname}${window.location.search}`
       );
       return;
     }
@@ -997,6 +1078,7 @@ function AppShell() {
       if (parsed.campaignSlug) {
         setSelectedCampaignSlug(parsed.campaignSlug);
       }
+      setActiveInviteCode(parsed.inviteCode || null);
       setSelectedShopProductId(parsed.shopProductId || null);
       if (parsed.directTarget) {
         setPendingDirectPartner(parsed.directTarget);
@@ -1507,6 +1589,7 @@ function AppShell() {
       activeScreen === "shop-checkout" ||
       activeScreen === "chat-direct" ||
       activeScreen === "chat-community" ||
+      activeScreen === "referral-invite" ||
       authModal.open ||
       Boolean(liveDrawCountdown) ||
       Boolean(liveDrawCompleted) ||
@@ -1737,7 +1820,8 @@ function AppShell() {
     activeScreen === "blog" ||
     activeScreen === "winners" ||
     activeScreen === "agent-network" ||
-    activeScreen === "app";
+    activeScreen === "app" ||
+    activeScreen === "referral-invite";
   const hideConsumerChrome =
     isFullScreenChat ||
     isFullScreenShop ||
@@ -1813,6 +1897,47 @@ function AppShell() {
         />
       )}
 
+      {activeScreen === "referral-invite" && (
+        <ReferralInvitePage
+          inviteCode={activeInviteCode || ""}
+          user={user}
+          settings={overview.settings}
+          onSignUpWithCode={(code) => {
+            if (code) {
+              try {
+                localStorage.setItem("lw_pending_ref_code", code);
+                localStorage.setItem("lw_pending_ref_locked", "1");
+              } catch {
+                // ignore
+              }
+            }
+            setAuthModal({
+              open: true,
+              mode: "register",
+              registerMethod: "manual",
+              lockedReferralCode: code || null,
+            });
+          }}
+          onSignIn={() => {
+            setAuthModal({
+              open: true,
+              mode: "login",
+            });
+          }}
+          onBackHome={() => {
+            window.history.replaceState({ screen: "home", nav: "home", campaignSlug: null }, "", "/");
+            setActiveScreen("home");
+            setActiveNav("home");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onOpenDashboard={() => {
+            setDashboardTab("overview");
+            pushRoute("dashboard", "profile", "/profile");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
+      )}
+
       {activeScreen === "blog" && (
         <BlogPage
           currencySymbol={overview.settings.currencySymbol}
@@ -1839,9 +1964,13 @@ function AppShell() {
       {activeScreen === "agent-network" && (
         <AgentNetworkPage
           currencySymbol={overview.settings.currencySymbol}
+          siteName={overview.settings.siteName}
           user={user}
+          agentProgram={overview.agentProgram}
           onBackHome={() => handleNavigate("home")}
           onOpenAgentPortal={() => handleNavigate("agent")}
+          onRequireAuth={() => setAuthModal({ open: true, mode: "login" })}
+          onRefreshPublic={loadPublicOverview}
         />
       )}
 
@@ -2180,6 +2309,8 @@ function AppShell() {
       <AuthModal
         open={authModal.open}
         initialMode={authModal.mode}
+        initialRegisterMethod={authModal.registerMethod}
+        lockedReferralCode={authModal.lockedReferralCode}
         siteName={overview.settings.siteName}
         signupBonusEnabled={overview.settings.signupBonusEnabled}
         signupBonus={overview.settings.signupBonus}
@@ -2189,7 +2320,12 @@ function AppShell() {
         onClose={() => {
           setPendingNavTarget(null);
           setPendingShopCheckoutAuth(false);
-          setAuthModal((prev) => ({ ...prev, open: false }));
+          setAuthModal((prev) => ({
+            ...prev,
+            open: false,
+            registerMethod: undefined,
+            lockedReferralCode: undefined,
+          }));
         }}
         onAuthenticated={(loggedUser) => {
           setUser(loggedUser);

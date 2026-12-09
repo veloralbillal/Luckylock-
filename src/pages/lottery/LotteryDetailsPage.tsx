@@ -15,7 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { motion } from "motion/react";
-import React, { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useDetailedCountdown } from "../../components/CampaignPrizeVisuals";
 import { MobileNotificationBarStrip } from "../../components/LotteryOneMinuteAlertHost";
 import { formatTaka } from "../../components/LotteryVisuals";
@@ -55,7 +55,7 @@ function splitHeadlineGold(title: string): { lead: string; accent: string } {
   };
 }
 
-function renderHighlightedDetails(text: string): React.ReactNode {
+function renderHighlightedDetails(text: string): ReactNode {
   if (!text) return null;
   const regex = /(\b\d[\d,]*(?:\.\d+)?\s*(?:Taka|BDT|USD|USDT)\b|৳\s?\d[\d,]*(?:\.\d+)?)/gi;
   const parts = text.split(regex);
@@ -73,7 +73,7 @@ function renderHighlightedDetails(text: string): React.ReactNode {
       );
     }
     regex.lastIndex = 0;
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return <Fragment key={idx}>{part}</Fragment>;
   });
 }
 

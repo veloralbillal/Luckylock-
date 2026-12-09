@@ -1,7 +1,19 @@
+import crypto from "crypto";
 import { getDbSnapshot, withTransaction } from "../db";
 import { sendChatEventToUsers } from "../realtime/chatHub";
 import { generateId, sanitizeText } from "../security";
-import type { LotteryDatabase, SmsDeviceRecord, SmsForwarderConfig, SmsLogRecord } from "../types";
+import type {
+  AgentSmsDeviceRecord,
+  AgentSmsForwarderConfig,
+  DistrictAgent,
+  LotteryDatabase,
+  Payment,
+  SmsDeviceRecord,
+  SmsForwarderConfig,
+  SmsLogRecord,
+} from "../types";
+import { issueTicketsForPurchase } from "./lotteryService";
+import { creditDepositReferralCommission } from "./referralService";
 
 let activeRemoteSyncPromise: Promise<{
   syncedCount: number;
@@ -754,3 +766,553 @@ export async function syncRemoteSmsViewLogs(force = false): Promise<{
 
   return activeRemoteSyncPromise;
 }
+
+export const AGENT_MOBILE_BRANDS = [
+  "Auto-Detect",
+  "Samsung",
+  "Xiaomi / Redmi",
+  "Vivo",
+  "Oppo",
+  "Realme",
+  "OnePlus",
+  "Tecno",
+  "Infinix",
+  "Motorola",
+  "Google Pixel",
+  "Nokia",
+  "Walton",
+  "Symphony",
+  "Honor",
+  "Huawei",
+  "Apple iPhone",
+  "Other",
+] as const;
+
+export function timingSafeEqualSmsKey(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function generateAgentSmsRandomKey(
+  existingAgentKeys: string[] = [],
+  adminKey = ""
+): string {
+  const blocked = new Set<string>(existingAgentKeys.filter(Boolean));
+  if (adminKey) blocked.add(adminKey);
+
+  for (let i = 0; i < 16; i += 1) {
+    const candidate = `agk_${crypto.randomBytes(24).toString("base64url")}`;
+    if (!blocked.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `agk_${crypto.randomBytes(32).toString("base64url")}`;
+}
+
+export function ensureAgentSmsConfigInTransaction(
+  dbState: LotteryDatabase,
+  agent: DistrictAgent
+): AgentSmsForwarderConfig {
+  if (!Array.isArray(dbState.agentSmsConfigs)) {
+    dbState.agentSmsConfigs = [];
+  }
+  const existing = dbState.agentSmsConfigs.find((c) => c.agentId === agent.id);
+  if (existing) {
+    if (!existing.secretKey) {
+      existing.secretKey = generateAgentSmsRandomKey(
+        dbState.agentSmsConfigs.map((c) => c.secretKey),
+        dbState.smsForwarderConfig?.secretKey || ""
+      );
+      existing.updatedAt = new Date().toISOString();
+    }
+    if (!Array.isArray(existing.devices)) existing.devices = [];
+    if (!existing.mobileBrand) existing.mobileBrand = "Auto-Detect";
+    if (!existing.simLabel) existing.simLabel = "SIM 1";
+    existing.agentUsername = agent.username;
+    return existing;
+  }
+
+  const now = new Date().toISOString();
+  const created: AgentSmsForwarderConfig = {
+    agentId: agent.id,
+    agentUsername: agent.username,
+    enabled: true,
+    secretKey: generateAgentSmsRandomKey(
+      dbState.agentSmsConfigs.map((c) => c.secretKey),
+      dbState.smsForwarderConfig?.secretKey || ""
+    ),
+    mobileBrand: "Auto-Detect",
+    deviceModel: "",
+    simLabel: "SIM 1",
+    autoMatchOrders: true,
+    matchTimeoutSeconds: 300,
+    devices: [],
+    lastConnectedAt: null,
+    lastConnectedDevice: null,
+    updatedAt: now,
+  };
+  dbState.agentSmsConfigs.push(created);
+  return created;
+}
+
+export function normalizeMobileBrandName(raw: string): string {
+  const v = (raw || "").trim().toLowerCase();
+  if (!v || v === "auto" || v === "auto-detect") return "";
+  if (/(samsung|galaxy|\bsm-[a-z0-9])/i.test(v)) return "Samsung";
+  if (/(xiaomi|redmi|poco|mi\s*\d|\bm2\d{3}|\b2[2-6]\d{4})/i.test(v)) return "Xiaomi / Redmi";
+  if (/(vivo|iqoo|\bv2\d{3})/i.test(v)) return "Vivo";
+  if (/(oppo|\bcph\d{4}|\breno)/i.test(v)) return "Oppo";
+  if (/(realme|\brmx\d{4}|narzo)/i.test(v)) return "Realme";
+  if (/(oneplus|\bcph2|\ble2\d{3}|\bnord)/i.test(v)) return "OnePlus";
+  if (/tecno|spark|camon|pova/i.test(v)) return "Tecno";
+  if (/infinix|hot\s*\d|note\s*\d|zero/i.test(v)) return "Infinix";
+  if (/moto|motorola/i.test(v)) return "Motorola";
+  if (/pixel/i.test(v)) return "Google Pixel";
+  if (/nokia/i.test(v)) return "Nokia";
+  if (/walton|primo/i.test(v)) return "Walton";
+  if (/symphony/i.test(v)) return "Symphony";
+  if (/honor/i.test(v)) return "Honor";
+  if (/huawei/i.test(v)) return "Huawei";
+  if (/iphone|ipad|apple|ios/i.test(v)) return "Apple iPhone";
+  const matchedKnown = AGENT_MOBILE_BRANDS.find(
+    (b) => b !== "Auto-Detect" && b.toLowerCase() === v
+  );
+  if (matchedKnown) return matchedKnown;
+  return sanitizeText(raw, 40);
+}
+
+export function detectMobileBrandAndModel(params: {
+  body: Record<string, unknown>;
+  query: Record<string, unknown>;
+  userAgent: string;
+  fallbackBrand?: string;
+  fallbackModel?: string;
+  simLabel?: string;
+}): {
+  mobileBrand: string;
+  deviceModel: string;
+  device: string;
+  detectedFromRequest: boolean;
+} {
+  const { body, query, userAgent, fallbackBrand, fallbackModel, simLabel } = params;
+
+  const rawExplicitBrand = sanitizeText(
+    String(
+      body.brand ??
+        body.mobile_brand ??
+        body.mobileBrand ??
+        body.device_brand ??
+        body.deviceBrand ??
+        body.manufacturer ??
+        body.oem ??
+        query.brand ??
+        query.mobile_brand ??
+        query.device_brand ??
+        ""
+    ),
+    60
+  );
+
+  const rawExplicitDevice = sanitizeText(
+    String(
+      body.device ??
+        body.device_name ??
+        body.deviceName ??
+        body.device_id ??
+        body.model ??
+        body.device_model ??
+        body.deviceModel ??
+        query.device ??
+        query.model ??
+        ""
+    ),
+    80
+  );
+
+  const rawModel = sanitizeText(
+    String(body.model ?? body.device_model ?? body.deviceModel ?? query.model ?? ""),
+    60
+  );
+
+  let inferredModel = rawModel;
+  if (!inferredModel && userAgent) {
+    const uaAndroidMatch = userAgent.match(/Android[^;]*;\s*([^;)]+?)(?:\s+Build\/|\))/i);
+    if (uaAndroidMatch && uaAndroidMatch[1]) {
+      const cleaned = sanitizeText(uaAndroidMatch[1], 50);
+      if (cleaned && !/^(K|Mobile|Linux|U)$/i.test(cleaned)) {
+        inferredModel = cleaned;
+      }
+    }
+  }
+
+  const normalizedExplicit = normalizeMobileBrandName(rawExplicitBrand);
+  const normalizedFromDevice = normalizeMobileBrandName(
+    [rawExplicitDevice, inferredModel, userAgent].filter(Boolean).join(" ")
+  );
+
+  const detectedBrand = normalizedExplicit || normalizedFromDevice;
+  const fallbackCleanBrand =
+    fallbackBrand && fallbackBrand !== "Auto-Detect" ? sanitizeText(fallbackBrand, 40) : "";
+
+  const finalBrand = detectedBrand || fallbackCleanBrand || "Android";
+  const finalModel =
+    inferredModel ||
+    (rawExplicitDevice && !/android device/i.test(rawExplicitDevice) ? rawExplicitDevice : "") ||
+    sanitizeText(fallbackModel || "", 60);
+
+  const cleanSim = sanitizeText(
+    String(body.sim ?? body.sim_slot ?? query.sim ?? simLabel ?? ""),
+    24
+  );
+
+  let displayDevice = rawExplicitDevice;
+  if (!displayDevice || /^android device$/i.test(displayDevice)) {
+    const parts = [finalBrand, finalModel].filter(Boolean);
+    displayDevice = parts.join(" ").trim() || "Agent Mobile";
+  } else if (finalBrand && finalBrand !== "Android" && !displayDevice.toLowerCase().includes(finalBrand.toLowerCase().split(" ")[0])) {
+    displayDevice = `${finalBrand} (${displayDevice})`;
+  }
+  if (cleanSim && !displayDevice.toLowerCase().includes(cleanSim.toLowerCase())) {
+    displayDevice = `${displayDevice} · ${cleanSim}`;
+  }
+
+  return {
+    mobileBrand: finalBrand,
+    deviceModel: finalModel,
+    device: sanitizeText(displayDevice, 80) || "Agent Mobile",
+    detectedFromRequest: Boolean(detectedBrand),
+  };
+}
+
+export function upsertAgentSmsDeviceInTransaction(
+  agentConfig: AgentSmsForwarderConfig,
+  params: {
+    device: string;
+    mobileBrand: string;
+    deviceModel: string;
+    sender: string;
+    message: string;
+    seenAt: string;
+    detectedFromRequest?: boolean;
+  }
+): AgentSmsDeviceRecord {
+  if (!Array.isArray(agentConfig.devices)) {
+    agentConfig.devices = [];
+  }
+  const deviceName = sanitizeText(params.device || "Agent Mobile", 80) || "Agent Mobile";
+  const mobileBrand = sanitizeText(params.mobileBrand || "Android", 40) || "Android";
+  const deviceModel = sanitizeText(params.deviceModel || "", 60);
+
+  let record = agentConfig.devices.find(
+    (d) => d.device.toLowerCase() === deviceName.toLowerCase()
+  );
+  if (record) {
+    record.smsCount = (record.smsCount || 0) + 1;
+    record.mobileBrand = mobileBrand;
+    if (deviceModel) record.deviceModel = deviceModel;
+    record.lastSender = params.sender;
+    record.lastMessage = params.message.slice(0, 200);
+    record.lastSeenAt = params.seenAt;
+  } else {
+    record = {
+      device: deviceName,
+      mobileBrand,
+      deviceModel,
+      lastSender: params.sender,
+      lastMessage: params.message.slice(0, 200),
+      lastSeenAt: params.seenAt,
+      smsCount: 1,
+    };
+    agentConfig.devices.unshift(record);
+  }
+
+  agentConfig.devices.sort(
+    (a, b) => new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime()
+  );
+  if (agentConfig.devices.length > 20) {
+    agentConfig.devices = agentConfig.devices.slice(0, 20);
+  }
+
+  agentConfig.lastConnectedAt = params.seenAt;
+  agentConfig.lastConnectedDevice = deviceName;
+  if (
+    params.detectedFromRequest &&
+    mobileBrand &&
+    mobileBrand !== "Android" &&
+    (!agentConfig.mobileBrand || agentConfig.mobileBrand === "Auto-Detect")
+  ) {
+    agentConfig.mobileBrand = mobileBrand;
+  }
+  if (deviceModel && !agentConfig.deviceModel) {
+    agentConfig.deviceModel = deviceModel;
+  }
+  agentConfig.updatedAt = params.seenAt;
+  return record;
+}
+
+export function approveAgentCashInPaymentInTransaction(
+  dbState: LotteryDatabase,
+  agent: DistrictAgent,
+  pay: Payment,
+  verificationNote: string,
+  verifiedByUserId?: string
+): {
+  commissionEarned: number;
+  playerId: string;
+  playerUsername: string;
+  referrerUserId: string | null;
+} {
+  const player = dbState.users.find((u) => u.id === pay.userId);
+  if (!player) {
+    throw new Error("Player account not found.");
+  }
+  const agentUser =
+    dbState.users.find((u) => u.id === (verifiedByUserId || agent.userId)) ||
+    dbState.users.find(
+      (u) =>
+        u.agentId === agent.id ||
+        u.username.toLowerCase() === agent.username.toLowerCase()
+    );
+
+  const now = new Date().toISOString();
+  pay.status = "approved";
+  pay.verificationNote = verificationNote;
+  pay.verifiedBy = agentUser?.id || agent.id;
+  pay.verifiedAt = now;
+
+  player.balance = Math.round((player.balance + pay.amount) * 100) / 100;
+  player.totalDeposited = Math.round((player.totalDeposited + pay.amount) * 100) / 100;
+  player.updatedAt = now;
+
+  dbState.transactions.unshift({
+    id: generateId("txn"),
+    userId: player.id,
+    username: player.username,
+    direction: "credit",
+    category: "deposit",
+    amount: pay.amount,
+    balanceAfter: player.balance,
+    referenceId: pay.id,
+    gateway: `${pay.gateway} (Agent @${agent.username})`,
+    description: `Cash-In approved by Agent @${agent.username} via SMS Forwarder (TrxID: ${pay.trxId})`,
+    createdAt: now,
+  });
+
+  dbState.notifications.unshift({
+    id: generateId("notif"),
+    userId: player.id,
+    title: "Agent Cash-In Approved Automatically",
+    message: `Agent @${agent.username} verified your ${pay.gateway} deposit of ${dbState.settings.currencySymbol}${pay.amount} automatically via SMS Forwarder (TrxID: ${pay.trxId}).`,
+    type: "success",
+    isRead: false,
+    createdAt: now,
+  });
+
+  dbState.ticketReservations = (dbState.ticketReservations || []).filter(
+    (r) => r.paymentId !== pay.id
+  );
+  if (
+    pay.reservedLotteryId &&
+    Array.isArray(pay.reservedSlots) &&
+    pay.reservedSlots.length > 0
+  ) {
+    try {
+      issueTicketsForPurchase(
+        dbState,
+        player.id,
+        pay.reservedLotteryId,
+        pay.reservedSlots.length,
+        pay.reservedSlots,
+        false
+      );
+    } catch {
+      // Keep credited wallet balance safe if draw closed
+    }
+  }
+
+  creditDepositReferralCommission(dbState, player, pay.amount, pay.id);
+
+  const rate = Number(agent.commissionRate ?? (agent.tier === "sub_agent" ? 2.5 : 4.5));
+  const commissionEarned = Math.round(pay.amount * (rate / 100) * 100) / 100;
+  agent.cashInOrders = (agent.cashInOrders || 0) + 1;
+  agent.totalOrders = (agent.totalOrders || 0) + 1;
+  agent.commissionEarned =
+    Math.round(((agent.commissionEarned || 0) + commissionEarned) * 100) / 100;
+
+  if (commissionEarned > 0 && agentUser) {
+    agentUser.balance = Math.round((agentUser.balance + commissionEarned) * 100) / 100;
+    agentUser.updatedAt = now;
+    dbState.transactions.unshift({
+      id: generateId("txn"),
+      userId: agentUser.id,
+      username: agentUser.username,
+      direction: "credit",
+      category: "agent_commission",
+      amount: commissionEarned,
+      balanceAfter: agentUser.balance,
+      referenceId: pay.id,
+      gateway: pay.gateway,
+      description: `Cash-In Commission (${rate}%) on ${dbState.settings.currencySymbol}${pay.amount} for @${player.username}`,
+      createdAt: now,
+    });
+  }
+
+  return {
+    commissionEarned,
+    playerId: player.id,
+    playerUsername: player.username,
+    referrerUserId: player.referredByUserId || null,
+  };
+}
+
+export function isPaymentAssignedToAgentScope(
+  dbState: LotteryDatabase,
+  agent: DistrictAgent,
+  pay: Payment
+): boolean {
+  const subIds = new Set(
+    (dbState.agents || []).filter((a) => a.parentAgentId === agent.id).map((a) => a.id)
+  );
+  return Boolean(
+    pay.agentId === agent.id ||
+      (pay.agentId && subIds.has(pay.agentId)) ||
+      (pay.agentUsername &&
+        pay.agentUsername.toLowerCase() === agent.username.toLowerCase())
+  );
+}
+
+export function tryAutoMatchAgentSmsInTransaction(
+  dbState: LotteryDatabase,
+  agent: DistrictAgent,
+  params: {
+    sender: string;
+    message: string;
+    timeoutSeconds: number;
+  }
+): {
+  matchedOrderId: string | null;
+  matchedAction: string | null;
+  matchedUserId: string | null;
+  matchedAmount?: number;
+  commissionEarned?: number;
+  referrerUserId?: string | null;
+} {
+  if (agent.status === "suspended") {
+    return { matchedOrderId: null, matchedAction: null, matchedUserId: null };
+  }
+
+  const { sender, message, timeoutSeconds } = params;
+  const now = Date.now();
+  const timeoutMs = (timeoutSeconds || 300) * 1000;
+  const upperMsg = message.toUpperCase();
+  const words = upperMsg
+    .replace(/[^A-Z0-9]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && w.length <= 25);
+  const amountMatches = message.match(/\b\d+(?:,\d{3})*(?:\.\d{1,2})?\b/g) || [];
+  const amounts = amountMatches
+    .map((v) => Number(v.replace(/,/g, "")))
+    .filter((n) => Number.isFinite(n) && n > 0);
+
+  if (!Array.isArray(dbState.payments)) dbState.payments = [];
+
+  for (const pay of dbState.payments) {
+    if (pay.status !== "pending") continue;
+    if (!isPaymentAssignedToAgentScope(dbState, agent, pay)) continue;
+
+    const payTime = new Date(pay.createdAt || "").getTime();
+    const isRecent = !Number.isNaN(payTime) ? now - payTime <= timeoutMs : true;
+
+    const cleanTrx = (pay.trxId || "").trim().toUpperCase();
+    const matchTrx =
+      cleanTrx.length >= 4 && (words.includes(cleanTrx) || upperMsg.includes(cleanTrx));
+    const matchAmount = amounts.includes(pay.amount);
+    const cleanPhone = (pay.senderNumber || "").replace(/[^0-9]/g, "");
+    const matchPhone = cleanPhone.length >= 6 && message.includes(cleanPhone);
+
+    if (matchTrx || (matchAmount && matchPhone && isRecent)) {
+      try {
+        const approval = approveAgentCashInPaymentInTransaction(
+          dbState,
+          agent,
+          pay,
+          `Auto-matched via Agent SMS (${agent.username}) from ${sender}: ${message.substring(0, 80)}`
+        );
+        return {
+          matchedOrderId: pay.id,
+          matchedAction: "auto_approved_agent_cashin",
+          matchedUserId: approval.playerId,
+          matchedAmount: pay.amount,
+          commissionEarned: approval.commissionEarned,
+          referrerUserId: approval.referrerUserId,
+        };
+      } catch {
+        return { matchedOrderId: null, matchedAction: null, matchedUserId: null };
+      }
+    }
+  }
+
+  return { matchedOrderId: null, matchedAction: null, matchedUserId: null };
+}
+
+export function notifyAgentSmsUpdated(
+  db: LotteryDatabase,
+  agent: DistrictAgent,
+  detail: {
+    sender?: string;
+    device?: string;
+    mobileBrand?: string;
+    matchedOrderId?: string | null;
+    matchedUserId?: string | null;
+    matchedAmount?: number;
+    referrerUserId?: string | null;
+    reason?: string;
+  }
+): void {
+  try {
+    const agentUserIds = (db.users || [])
+      .filter(
+        (u) =>
+          u.id === agent.userId ||
+          u.agentId === agent.id ||
+          u.username.toLowerCase() === agent.username.toLowerCase()
+      )
+      .map((u) => u.id);
+
+    if (agentUserIds.length > 0) {
+      const payload = {
+        ...detail,
+        agentId: agent.id,
+        at: new Date().toISOString(),
+      };
+      sendChatEventToUsers(agentUserIds, "agent:sms_updated", payload);
+      if (detail.matchedOrderId) {
+        sendChatEventToUsers(agentUserIds, "agent:portal_updated", payload);
+      }
+    }
+
+    if (detail.matchedUserId && detail.matchedOrderId) {
+      sendChatEventToUsers([detail.matchedUserId], "notification:new", {
+        id: generateId("notif"),
+        title: "Agent Cash-In Approved Automatically",
+        message: `Agent @${agent.username} verified your Cash-In deposit of ৳${detail.matchedAmount || ""} via SMS Forwarder.`,
+        type: "success",
+        url: "/wallet",
+        tag: `agent_sms_cashin_${detail.matchedOrderId}`,
+      });
+    }
+
+    if (detail.referrerUserId && detail.matchedUserId && detail.matchedOrderId) {
+      sendChatEventToUsers([detail.referrerUserId], "user:referrals_updated", {
+        trigger: "deposit",
+        referredUserId: detail.matchedUserId,
+      });
+    }
+  } catch {
+    // Ignore non-critical WS broadcast errors
+  }
+}
+
