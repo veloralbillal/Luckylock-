@@ -108,6 +108,8 @@ export function AgentSmsForwarderTab({
   const [liveSyncEnabled, setLiveSyncEnabled] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [testingSms, setTestingSms] = useState(false);
+  const [probingWebhook, setProbingWebhook] = useState(false);
+  const [probeStatus, setProbeStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [testSender, setTestSender] = useState("bKash");
   const [testMessage, setTestMessage] = useState(
     "You have received Tk 500.00 from 01711223344. TrxID AGX928371K."
@@ -284,6 +286,55 @@ export function AgentSmsForwarderTab({
       showToast(err instanceof Error ? err.message : "Test SMS failed.", "error");
     } finally {
       setTestingSms(false);
+    }
+  };
+
+  const handleProbeLiveWebhook = async () => {
+    if (!config.secretKey) {
+      showToast("Generate your random key first.", "error");
+      return;
+    }
+    try {
+      setProbingWebhook(true);
+      setProbeStatus(null);
+      const res = await fetch(receiverEndpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Api-Key": config.secretKey,
+        },
+        body: JSON.stringify({
+          sender: testSender.trim() || "bKash",
+          message: testMessage.trim() || "Live Webhook Connection Test",
+          brand: effectiveBrandParam,
+          model: config.deviceModel || "Web Diagnostic",
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        scope?: string;
+        mobileBrand?: string;
+        error?: string;
+        message?: string;
+      };
+      if (res.ok && json.success) {
+        setProbeStatus({
+          ok: true,
+          text: `HTTP ${res.status} OK · Connected (${json.mobileBrand || effectiveBrandParam}) · Saved`,
+        });
+        showToast("Webhook URL & Random Key verified (HTTP 200 OK)!", "success");
+        void fetchData(true);
+      } else {
+        const msg = json.error || json.message || `HTTP ${res.status}`;
+        setProbeStatus({ ok: false, text: `HTTP ${res.status}: ${msg}` });
+        showToast(`Webhook returned HTTP ${res.status}: ${msg}`, "error");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Connection failed";
+      setProbeStatus({ ok: false, text: msg });
+      showToast(msg, "error");
+    } finally {
+      setProbingWebhook(false);
     }
   };
 
@@ -613,8 +664,8 @@ export function AgentSmsForwarderTab({
             </div>
 
             {isEphemeralPreview && (
-              <div className="rounded-2xl border border-amber-400/35 bg-amber-950/35 px-3.5 py-2.5 text-[11px] text-amber-200">
-                Using preview host. When deployed to your live domain, use that public URL in your Android SMS Forwarder app.
+              <div className="rounded-2xl border border-amber-400/35 bg-amber-950/35 px-3.5 py-2.5 text-[11px] text-amber-200 leading-relaxed">
+                Preview domain detected. Your phone app needs a public live domain (such as your cPanel site after uploading the built server) — private preview URLs cannot receive direct external phone requests. Random keys and SMS logs save directly on the server without needing MySQL.
               </div>
             )}
 
@@ -675,6 +726,34 @@ export function AgentSmsForwarderTab({
   "received_at": "[time]"
 }`}</pre>
               </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-indigo-200/75">
+                  Also works on <code className="text-cyan-200">/sms/receiver</code> &amp;{" "}
+                  <code className="text-cyan-200">/sms-receiver.php</code>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleProbeLiveWebhook()}
+                  disabled={probingWebhook || !config.secretKey}
+                  className="min-h-[38px] px-3.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-[11px] font-extrabold text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  <Wifi className="w-3.5 h-3.5" />
+                  {probingWebhook ? "Checking..." : "Test Live Endpoint (HTTP Check)"}
+                </button>
+              </div>
+
+              {probeStatus && (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-[11px] font-mono ${
+                    probeStatus.ok
+                      ? "border-emerald-400/40 bg-emerald-950/40 text-emerald-200"
+                      : "border-rose-400/40 bg-rose-950/40 text-rose-200"
+                  }`}
+                >
+                  {probeStatus.text}
+                </div>
+              )}
             </div>
           </div>
 

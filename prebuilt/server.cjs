@@ -54726,7 +54726,7 @@ function createApiRouter() {
     res.json({ success: true, csrfToken });
   });
   router.use((req, res, next) => {
-    if (req.path === "/bridge/verify" || req.path.startsWith("/payments/webhook/") || req.path === "/telegram/webhook" || req.path === "/sms/receiver" || req.path === "/sms-receiver.php" || req.path === "/api/sms/receiver" || req.path === "/api/sms-receiver.php") {
+    if (req.path === "/bridge/verify" || req.path.startsWith("/payments/webhook/") || req.path === "/telegram/webhook" || req.path === "/sms/receiver" || req.path === "/sms-receiver.php" || req.path === "/sms/agent-receiver" || req.path === "/api/sms/receiver" || req.path === "/api/sms-receiver.php" || req.path === "/api/sms/agent-receiver") {
       next();
       return;
     }
@@ -69810,6 +69810,9 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         success: true,
         ...outcome
       });
+      if (outcome.config) {
+        void syncAgentSmsConfigToBridge(outcome.config);
+      }
     } catch (err) {
       res.status(400).json({
         success: false,
@@ -69859,6 +69862,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           config: updatedConfig,
           message: "Agent SMS Forwarder & mobile brand settings saved."
         });
+        void syncAgentSmsConfigToBridge(updatedConfig);
       } catch (err) {
         res.status(400).json({
           success: false,
@@ -69901,6 +69905,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           return { config: { ...config, devices: [...config.devices || []] }, agent, db };
         });
         notifyAgentSmsUpdated(result.db, result.agent, { reason: "key_regenerated" });
+        void syncAgentSmsConfigToBridge(result.config);
         res.json({
           success: true,
           config: result.config,
@@ -69961,7 +69966,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             referrerUserId = m.referrerUserId || null;
           }
           const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          db.agentSmsLogs.unshift({
+          const createdLog = {
             id: generateId("agsms"),
             agentId: agent.id,
             agentUsername: agent.username,
@@ -69974,7 +69979,8 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             matchedOrderId,
             matchedAction,
             createdAt: nowIso
-          });
+          };
+          db.agentSmsLogs.unshift(createdLog);
           if (db.agentSmsLogs.length > 4e3) {
             db.agentSmsLogs = db.agentSmsLogs.slice(0, 4e3);
           }
@@ -69989,6 +69995,8 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           });
           return {
             agent,
+            config: { ...config },
+            createdLog,
             db,
             matched: Boolean(matchedOrderId),
             matchedOrderId,
@@ -70008,6 +70016,8 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           matchedAmount: outcome.matchedAmount,
           referrerUserId: outcome.referrerUserId
         });
+        void syncAgentSmsConfigToBridge(outcome.config);
+        void syncAgentSmsLogToBridge(outcome.createdLog);
         res.json({
           success: true,
           matched: outcome.matched,
@@ -70074,6 +70084,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           );
           return {
             agent,
+            updatedLog: { ...log },
             db,
             matchedOrderId: pay.id,
             matchedUserId: approval.playerId,
@@ -70088,6 +70099,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           referrerUserId: outcome.referrerUserId,
           reason: "manual_match"
         });
+        void syncAgentSmsLogToBridge(outcome.updatedLog);
         res.json({
           success: true,
           matchedOrderId: outcome.matchedOrderId,
@@ -70127,6 +70139,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           return { agent, db };
         });
         notifyAgentSmsUpdated(outcome.db, outcome.agent, { reason: "log_deleted" });
+        void deleteAgentSmsLogFromBridge(smsId);
         res.json({ success: true, deletedId: smsId });
       } catch (err) {
         res.status(404).json({
@@ -71982,6 +71995,116 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       }
     }
   }
+  const AGENT_SMS_CONFIGS_CREATE_SQL = `CREATE TABLE IF NOT EXISTS agent_sms_configs (
+    agent_id VARCHAR(64) NOT NULL,
+    agent_username VARCHAR(64) NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    secret_key VARCHAR(120) NOT NULL,
+    mobile_brand VARCHAR(64) NOT NULL DEFAULT 'Auto-Detect',
+    device_model VARCHAR(80) NULL,
+    sim_label VARCHAR(32) NULL,
+    auto_match_orders TINYINT(1) NOT NULL DEFAULT 1,
+    match_timeout_seconds INT UNSIGNED NOT NULL DEFAULT 300,
+    last_connected_at DATETIME NULL,
+    last_connected_device VARCHAR(120) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (agent_id),
+    UNIQUE KEY uq_agent_sms_secret_key (secret_key)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+  const AGENT_SMS_LOGS_CREATE_SQL = `CREATE TABLE IF NOT EXISTS agent_sms_logs (
+    id VARCHAR(64) NOT NULL,
+    agent_id VARCHAR(64) NOT NULL,
+    agent_username VARCHAR(64) NOT NULL,
+    received_at VARCHAR(64) NOT NULL,
+    sender VARCHAR(64) NOT NULL,
+    device VARCHAR(100) NOT NULL,
+    mobile_brand VARCHAR(64) NOT NULL,
+    device_model VARCHAR(80) NULL,
+    message TEXT NOT NULL,
+    matched_order_id VARCHAR(64) NULL,
+    matched_action VARCHAR(64) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_agent_sms_logs_agent_created (agent_id, created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+  async function ensureAgentSmsTablesOnBridge() {
+    const r1 = await executeOnConfiguredBridge(AGENT_SMS_CONFIGS_CREATE_SQL, []);
+    if (!r1.attempted) return { attempted: false, ok: false };
+    const r2 = await executeOnConfiguredBridge(AGENT_SMS_LOGS_CREATE_SQL, []);
+    return { attempted: true, ok: r1.ok && r2.ok };
+  }
+  async function syncAgentSmsConfigToBridge(cfg) {
+    const sql = `INSERT INTO agent_sms_configs (
+      agent_id, agent_username, enabled, secret_key, mobile_brand, device_model, sim_label,
+      auto_match_orders, match_timeout_seconds, last_connected_at, last_connected_device, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      agent_username = VALUES(agent_username),
+      enabled = VALUES(enabled),
+      secret_key = VALUES(secret_key),
+      mobile_brand = VALUES(mobile_brand),
+      device_model = VALUES(device_model),
+      sim_label = VALUES(sim_label),
+      auto_match_orders = VALUES(auto_match_orders),
+      match_timeout_seconds = VALUES(match_timeout_seconds),
+      last_connected_at = VALUES(last_connected_at),
+      last_connected_device = VALUES(last_connected_device),
+      updated_at = VALUES(updated_at)`;
+    const params = [
+      cfg.agentId,
+      cfg.agentUsername,
+      cfg.enabled ? 1 : 0,
+      cfg.secretKey,
+      cfg.mobileBrand || "Auto-Detect",
+      cfg.deviceModel || null,
+      cfg.simLabel || "SIM 1",
+      cfg.autoMatchOrders ? 1 : 0,
+      Number(cfg.matchTimeoutSeconds) || 300,
+      cfg.lastConnectedAt ? toMysqlDateTime(cfg.lastConnectedAt) : null,
+      cfg.lastConnectedDevice || null,
+      toMysqlDateTime(cfg.updatedAt)
+    ];
+    const firstTry = await executeOnConfiguredBridge(sql, params);
+    if (firstTry.attempted && !firstTry.ok) {
+      const ensured = await ensureAgentSmsTablesOnBridge();
+      if (ensured.ok) {
+        await executeOnConfiguredBridge(sql, params);
+      }
+    }
+  }
+  async function syncAgentSmsLogToBridge(log) {
+    const sql = `INSERT INTO agent_sms_logs (
+      id, agent_id, agent_username, received_at, sender, device, mobile_brand,
+      device_model, message, matched_order_id, matched_action, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      matched_order_id = VALUES(matched_order_id),
+      matched_action = VALUES(matched_action)`;
+    const params = [
+      log.id,
+      log.agentId,
+      log.agentUsername,
+      log.receivedAt,
+      log.sender,
+      log.device,
+      log.mobileBrand,
+      log.deviceModel || null,
+      log.message,
+      log.matchedOrderId || null,
+      log.matchedAction || null,
+      toMysqlDateTime(log.createdAt)
+    ];
+    const firstTry = await executeOnConfiguredBridge(sql, params);
+    if (firstTry.attempted && !firstTry.ok) {
+      const ensured = await ensureAgentSmsTablesOnBridge();
+      if (ensured.ok) {
+        await executeOnConfiguredBridge(sql, params);
+      }
+    }
+  }
+  async function deleteAgentSmsLogFromBridge(smsId) {
+    await executeOnConfiguredBridge("DELETE FROM agent_sms_logs WHERE id = ?", [smsId]);
+  }
   router.post("/admin/blog/sync-sql", requireAuth, requireStaff, async (_req, res) => {
     try {
       const snap = getDbSnapshot();
@@ -72573,9 +72696,21 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         const rawSender = body.sender ?? body.from ?? body.phone ?? body.address ?? body.number ?? req.query.sender ?? req.query.from ?? "";
         const rawMessage = body.message ?? body.msg ?? body.text ?? body.body ?? body.content ?? body.sms ?? req.query.message ?? req.query.msg ?? req.query.text ?? "";
         const rawReceivedAt = body.received_at ?? body.receivedAt ?? body.time ?? body.timestamp ?? req.query.received_at ?? (/* @__PURE__ */ new Date()).toISOString();
-        const message = String(rawMessage || "").trim() || (body.test ? "Test SMS from SMS Forwarder app" : "");
+        const isTestFlag = Boolean(body.test || req.query.test);
+        const message = String(rawMessage || "").trim() || (isTestFlag ? "Test SMS from SMS Forwarder app" : "");
         const sender = sanitizeText(String(rawSender || (message ? "TEST" : "")), 50);
         const receivedAt = sanitizeText(String(rawReceivedAt || (/* @__PURE__ */ new Date()).toISOString()), 60);
+        if (!message && req.method === "GET") {
+          res.json({
+            success: true,
+            verified: true,
+            scope: matchedAgentConfig ? "agent" : "admin",
+            agentUsername: matchedAgentConfig ? matchedAgentConfig.agentUsername : void 0,
+            mobileBrand: matchedAgentConfig ? matchedAgentConfig.mobileBrand : void 0,
+            message: "Connection key verified! Ready to receive forwarded SMS."
+          });
+          return;
+        }
         if (matchedAgentConfig) {
           if (!matchedAgentConfig.enabled) {
             res.status(403).json({
@@ -72635,7 +72770,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
               referrerUserId = m.referrerUserId || null;
             }
             const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-            dbState.agentSmsLogs.unshift({
+            const createdLog = {
               id: generateId("agsms"),
               agentId: liveAgent.id,
               agentUsername: liveAgent.username,
@@ -72648,7 +72783,8 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
               matchedOrderId,
               matchedAction,
               createdAt: nowIso
-            });
+            };
+            dbState.agentSmsLogs.unshift(createdLog);
             if (dbState.agentSmsLogs.length > 4e3) {
               dbState.agentSmsLogs = dbState.agentSmsLogs.slice(0, 4e3);
             }
@@ -72663,6 +72799,8 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             });
             return {
               agent: liveAgent,
+              config: { ...liveConfig },
+              createdLog,
               dbSnapshot: dbState,
               matchedOrderId,
               matchedUserId,
@@ -72679,6 +72817,8 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
             matchedAmount: agentOutcome.matchedAmount,
             referrerUserId: agentOutcome.referrerUserId
           });
+          void syncAgentSmsConfigToBridge(agentOutcome.config);
+          void syncAgentSmsLogToBridge(agentOutcome.createdLog);
           res.json({
             success: true,
             saved: true,
@@ -73233,18 +73373,67 @@ function startServer() {
   });
   const apiRouter = createApiRouter();
   app.use("/api", globalApiLimiter, apiRouter);
-  app.all("/sms-receiver.php", (req, res, next) => {
-    req.url = "/sms/receiver";
+  const forwardToSmsReceiver = (req, res, next) => {
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    const target = req.path.includes("agent-receiver") ? "/sms/agent-receiver" : "/sms/receiver";
+    req.url = `${target}${qs}`;
     globalApiLimiter(req, res, () => {
       apiRouter(req, res, next);
     });
+  };
+  app.all(
+    [
+      "/sms-receiver.php",
+      "/sms-receiver",
+      "/sms/receiver",
+      "/sms/agent-receiver",
+      "/agent/sms/receiver",
+      "/webhook/sms"
+    ],
+    forwardToSmsReceiver
+  );
+  app.post("/", (req, res, next) => {
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    const hasSmsSignal = Boolean(
+      req.headers["x-api-key"] || req.headers["x-secret-key"] || req.query.key || req.query.secret_key || req.query.api_key || b.key || b.secret_key || b.api_key || b.message || b.msg || b.sender
+    );
+    if (hasSmsSignal) {
+      forwardToSmsReceiver(req, res, next);
+      return;
+    }
+    next();
   });
-  app.get("/sms-view.php", (req, res) => {
-    const key = String(req.query.key || "");
+  app.get("/", (req, res, next) => {
+    const hasKey = Boolean(
+      req.query.key || req.query.secret_key || req.query.api_key || req.headers["x-api-key"] || req.headers["x-secret-key"]
+    );
+    const hasMsg = Boolean(
+      req.query.message || req.query.msg || req.query.text || req.query.test
+    );
+    if (hasKey && hasMsg) {
+      forwardToSmsReceiver(req, res, next);
+      return;
+    }
+    next();
+  });
+  app.get(["/sms-view.php", "/api/sms-view.php"], (req, res) => {
+    const key = String(req.query.key || "").trim();
     const db = getDbSnapshot();
     const config = db.smsForwarderConfig || { secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m" };
-    if (key !== config.secretKey) {
+    const isAdmin = timingSafeEqualSmsKey(key, config.secretKey || "");
+    const agentCfg = !isAdmin ? (db.agentSmsConfigs || []).find((c) => timingSafeEqualSmsKey(key, c.secretKey || "")) : void 0;
+    if (!isAdmin && !agentCfg) {
       res.status(403).send("Wrong key");
+      return;
+    }
+    if (agentCfg) {
+      const agLogs = (db.agentSmsLogs || []).filter((l) => l.agentId === agentCfg.agentId);
+      const rows2 = agLogs.map(
+        (l) => `<tr><td>${l.receivedAt || l.createdAt}</td><td>${l.sender}</td><td>${l.mobileBrand} ${l.deviceModel || ""}</td><td>${l.message}</td><td>${l.matchedOrderId ? "Matched: " + l.matchedOrderId : "Pending"}</td></tr>`
+      ).join("");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Agent SMS Log \u2014 @${agentCfg.agentUsername}</title><style>body{font-family:sans-serif;max-width:960px;margin:20px auto;padding:0 12px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}th{background:#0b1e3a;color:#fff}tr:nth-child(even){background:#f2f2f2}</style></head><body><h2>Agent @${agentCfg.agentUsername} SMS Log (${agLogs.length})</h2><p>Brand: <b>${agentCfg.mobileBrand}</b></p>${agLogs.length === 0 ? "<p><b>No SMS received for this Agent key yet.</b></p>" : `<table><tr><th>Time</th><th>Sender</th><th>Mobile Brand</th><th>Message</th><th>Order Match</th></tr>${rows2}</table>`}</body></html>`);
       return;
     }
     const logs = db.smsLogs || [];

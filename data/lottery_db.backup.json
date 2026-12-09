@@ -492,12 +492,25 @@
       "pinLockEnabled": false,
       "agentId": "agt_5_dhaka",
       "createdAt": "2026-11-21T12:52:49.514Z",
-      "updatedAt": "2026-11-22T12:09:30.838Z",
-      "lastLoginIp": "127.0.0.1",
+      "updatedAt": "2026-12-09T18:09:26.978Z",
+      "lastLoginIp": "2400:c600:531e:6793:775e:64cc:577:a382",
       "otpSecret": "994df8201ec93369d48c8fa075ad4e7a5e412ec1",
       "referralCode": "LWDHAK09DA",
       "referralEarnings": 0,
-      "referralCount": 0
+      "referralCount": 0,
+      "lastLoginAt": "2026-12-09T18:09:26.978Z",
+      "lastLoginUserAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+      "loginHistory": [
+        {
+          "id": "log_mxgg05he_fa8721ec",
+          "ip": "2400:c600:531e:6793:775e:64cc:577:a382",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+          "method": "password",
+          "createdAt": "2026-12-09T18:09:26.978Z"
+        }
+      ],
+      "deviceFingerprint": "hw_e501b918dd566a96",
+      "deviceToken": "dt_ad6fe5cb2b9745e2"
     },
     {
       "id": "u_subag_mwqeshvp_e38ce098",
@@ -2874,6 +2887,20 @@
     }
   },
   "auditLogs": [
+    {
+      "id": "audit_mxgg05he_676c7e92",
+      "actorId": "u_agent_dhaka_01",
+      "actorUsername": "dhaka_kamrul",
+      "action": "USER_LOGIN",
+      "targetType": "user",
+      "targetId": "u_agent_dhaka_01",
+      "details": {
+        "method": "password",
+        "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+      },
+      "ipAddress": "2400:c600:531e:6793:775e:64cc:577:a382",
+      "createdAt": "2026-12-09T18:09:26.978Z"
+    },
     {
       "id": "audit_mxbj644t_c7c6f6b7",
       "actorId": "u_admin_01",
@@ -10400,10 +10427,18 @@
     "matchTimeoutSeconds": 300,
     "remoteSyncEnabled": true,
     "remoteViewUrl": "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
-    "lastSyncedAt": "2026-12-09T16:42:11.461Z",
-    "lastSyncStatus": "error",
-    "lastSyncMessage": "fetch failed",
+    "lastSyncedAt": "2026-12-09T18:12:28.791Z",
+    "lastSyncStatus": "ok",
+    "lastSyncMessage": "Connected (6 SMS on remote, all up to date)",
     "devices": [
+      {
+        "device": "25062RN2DA",
+        "lastSender": "TEST",
+        "lastMessage": "Test SMS from SMS Forwarder app",
+        "lastSeenAt": "2026-12-09 23:03:12",
+        "smsCount": 6,
+        "source": "remote_sync"
+      },
       {
         "device": "Android Device",
         "lastSender": "bKash",
@@ -10411,19 +10446,22 @@
         "lastSeenAt": "2026-12-07T05:30:57.435Z",
         "smsCount": 2,
         "source": "direct"
-      },
-      {
-        "device": "25062RN2DA",
-        "lastSender": "bKash",
-        "lastMessage": "24.12. TrxID DL62GQVB1W at 06/12/2026 16:19",
-        "lastSeenAt": "2026-12-06 16:19:43",
-        "smsCount": 5,
-        "source": "remote_sync"
       }
     ],
     "updatedAt": "2026-12-06T07:39:13.151Z"
   },
   "smsLogs": [
+    {
+      "id": "sms_mxgfsaop_ff72917c",
+      "receivedAt": "2026-12-09 23:03:12",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-09T18:03:20.473Z"
+    },
     {
       "id": "sms_mxcu10rf_3e8f46fa",
       "receivedAt": "2026-12-07T05:30:57.432Z",
@@ -10591,5 +10629,23 @@
     "programHeadline": "Become an Official Agent & Earn Commission + Lifetime Income",
     "programRules": "Keep your agent desk active with verified MFS numbers, process orders promptly, and maintain transparent player support.",
     "updatedAt": "2026-12-09T16:30:38.266Z"
-  }
+  },
+  "agentSmsConfigs": [
+    {
+      "agentId": "agt_5_dhaka",
+      "agentUsername": "dhaka_kamrul",
+      "enabled": true,
+      "secretKey": "agk_B5qIFGFu-TeCy9Y_VUcMp5K19RkKG9c7",
+      "mobileBrand": "Auto-Detect",
+      "deviceModel": "",
+      "simLabel": "SIM 1",
+      "autoMatchOrders": true,
+      "matchTimeoutSeconds": 300,
+      "devices": [],
+      "lastConnectedAt": null,
+      "lastConnectedDevice": null,
+      "updatedAt": "2026-12-09T18:09:32.192Z"
+    }
+  ],
+  "agentSmsLogs": []
 }

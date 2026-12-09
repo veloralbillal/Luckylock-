@@ -827,8 +827,10 @@ export function createApiRouter() {
       req.path === "/telegram/webhook" ||
       req.path === "/sms/receiver" ||
       req.path === "/sms-receiver.php" ||
+      req.path === "/sms/agent-receiver" ||
       req.path === "/api/sms/receiver" ||
-      req.path === "/api/sms-receiver.php"
+      req.path === "/api/sms-receiver.php" ||
+      req.path === "/api/sms/agent-receiver"
     ) {
       next();
       return;
@@ -19156,6 +19158,9 @@ try {
         success: true,
         ...outcome,
       });
+      if (outcome.config) {
+        void syncAgentSmsConfigToBridge(outcome.config);
+      }
     } catch (err: unknown) {
       res.status(400).json({
         success: false,
@@ -19211,6 +19216,7 @@ try {
           config: updatedConfig,
           message: "Agent SMS Forwarder & mobile brand settings saved.",
         });
+        void syncAgentSmsConfigToBridge(updatedConfig);
       } catch (err: unknown) {
         res.status(400).json({
           success: false,
@@ -19260,6 +19266,7 @@ try {
         });
 
         notifyAgentSmsUpdated(result.db, result.agent, { reason: "key_regenerated" });
+        void syncAgentSmsConfigToBridge(result.config);
         res.json({
           success: true,
           config: result.config,
@@ -19332,7 +19339,7 @@ try {
           }
 
           const nowIso = new Date().toISOString();
-          db.agentSmsLogs.unshift({
+          const createdLog = {
             id: generateId("agsms"),
             agentId: agent.id,
             agentUsername: agent.username,
@@ -19345,7 +19352,8 @@ try {
             matchedOrderId,
             matchedAction,
             createdAt: nowIso,
-          });
+          };
+          db.agentSmsLogs.unshift(createdLog);
           if (db.agentSmsLogs.length > 4000) {
             db.agentSmsLogs = db.agentSmsLogs.slice(0, 4000);
           }
@@ -19362,6 +19370,8 @@ try {
 
           return {
             agent,
+            config: { ...config },
+            createdLog,
             db,
             matched: Boolean(matchedOrderId),
             matchedOrderId,
@@ -19382,6 +19392,8 @@ try {
           matchedAmount: outcome.matchedAmount,
           referrerUserId: outcome.referrerUserId,
         });
+        void syncAgentSmsConfigToBridge(outcome.config);
+        void syncAgentSmsLogToBridge(outcome.createdLog);
 
         res.json({
           success: true,
@@ -19461,6 +19473,7 @@ try {
 
           return {
             agent,
+            updatedLog: { ...log },
             db,
             matchedOrderId: pay.id,
             matchedUserId: approval.playerId,
@@ -19476,6 +19489,7 @@ try {
           referrerUserId: outcome.referrerUserId,
           reason: "manual_match",
         });
+        void syncAgentSmsLogToBridge(outcome.updatedLog);
 
         res.json({
           success: true,
@@ -19520,6 +19534,7 @@ try {
         });
 
         notifyAgentSmsUpdated(outcome.db, outcome.agent, { reason: "log_deleted" });
+        void deleteAgentSmsLogFromBridge(smsId);
         res.json({ success: true, deletedId: smsId });
       } catch (err: unknown) {
         res.status(404).json({
@@ -21848,6 +21863,152 @@ try {
     }
   }
 
+  const AGENT_SMS_CONFIGS_CREATE_SQL = `CREATE TABLE IF NOT EXISTS agent_sms_configs (
+    agent_id VARCHAR(64) NOT NULL,
+    agent_username VARCHAR(64) NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    secret_key VARCHAR(120) NOT NULL,
+    mobile_brand VARCHAR(64) NOT NULL DEFAULT 'Auto-Detect',
+    device_model VARCHAR(80) NULL,
+    sim_label VARCHAR(32) NULL,
+    auto_match_orders TINYINT(1) NOT NULL DEFAULT 1,
+    match_timeout_seconds INT UNSIGNED NOT NULL DEFAULT 300,
+    last_connected_at DATETIME NULL,
+    last_connected_device VARCHAR(120) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (agent_id),
+    UNIQUE KEY uq_agent_sms_secret_key (secret_key)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+  const AGENT_SMS_LOGS_CREATE_SQL = `CREATE TABLE IF NOT EXISTS agent_sms_logs (
+    id VARCHAR(64) NOT NULL,
+    agent_id VARCHAR(64) NOT NULL,
+    agent_username VARCHAR(64) NOT NULL,
+    received_at VARCHAR(64) NOT NULL,
+    sender VARCHAR(64) NOT NULL,
+    device VARCHAR(100) NOT NULL,
+    mobile_brand VARCHAR(64) NOT NULL,
+    device_model VARCHAR(80) NULL,
+    message TEXT NOT NULL,
+    matched_order_id VARCHAR(64) NULL,
+    matched_action VARCHAR(64) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_agent_sms_logs_agent_created (agent_id, created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+
+  async function ensureAgentSmsTablesOnBridge(): Promise<{ attempted: boolean; ok: boolean }> {
+    const r1 = await executeOnConfiguredBridge(AGENT_SMS_CONFIGS_CREATE_SQL, []);
+    if (!r1.attempted) return { attempted: false, ok: false };
+    const r2 = await executeOnConfiguredBridge(AGENT_SMS_LOGS_CREATE_SQL, []);
+    return { attempted: true, ok: r1.ok && r2.ok };
+  }
+
+  async function syncAgentSmsConfigToBridge(cfg: {
+    agentId: string;
+    agentUsername: string;
+    enabled: boolean;
+    secretKey: string;
+    mobileBrand: string;
+    deviceModel: string;
+    simLabel: string;
+    autoMatchOrders: boolean;
+    matchTimeoutSeconds: number;
+    lastConnectedAt: string | null;
+    lastConnectedDevice: string | null;
+    updatedAt: string;
+  }): Promise<void> {
+    const sql = `INSERT INTO agent_sms_configs (
+      agent_id, agent_username, enabled, secret_key, mobile_brand, device_model, sim_label,
+      auto_match_orders, match_timeout_seconds, last_connected_at, last_connected_device, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      agent_username = VALUES(agent_username),
+      enabled = VALUES(enabled),
+      secret_key = VALUES(secret_key),
+      mobile_brand = VALUES(mobile_brand),
+      device_model = VALUES(device_model),
+      sim_label = VALUES(sim_label),
+      auto_match_orders = VALUES(auto_match_orders),
+      match_timeout_seconds = VALUES(match_timeout_seconds),
+      last_connected_at = VALUES(last_connected_at),
+      last_connected_device = VALUES(last_connected_device),
+      updated_at = VALUES(updated_at)`;
+
+    const params = [
+      cfg.agentId,
+      cfg.agentUsername,
+      cfg.enabled ? 1 : 0,
+      cfg.secretKey,
+      cfg.mobileBrand || "Auto-Detect",
+      cfg.deviceModel || null,
+      cfg.simLabel || "SIM 1",
+      cfg.autoMatchOrders ? 1 : 0,
+      Number(cfg.matchTimeoutSeconds) || 300,
+      cfg.lastConnectedAt ? toMysqlDateTime(cfg.lastConnectedAt) : null,
+      cfg.lastConnectedDevice || null,
+      toMysqlDateTime(cfg.updatedAt),
+    ];
+
+    const firstTry = await executeOnConfiguredBridge(sql, params);
+    if (firstTry.attempted && !firstTry.ok) {
+      const ensured = await ensureAgentSmsTablesOnBridge();
+      if (ensured.ok) {
+        await executeOnConfiguredBridge(sql, params);
+      }
+    }
+  }
+
+  async function syncAgentSmsLogToBridge(log: {
+    id: string;
+    agentId: string;
+    agentUsername: string;
+    receivedAt: string;
+    sender: string;
+    device: string;
+    mobileBrand: string;
+    deviceModel: string;
+    message: string;
+    matchedOrderId: string | null;
+    matchedAction: string | null;
+    createdAt: string;
+  }): Promise<void> {
+    const sql = `INSERT INTO agent_sms_logs (
+      id, agent_id, agent_username, received_at, sender, device, mobile_brand,
+      device_model, message, matched_order_id, matched_action, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      matched_order_id = VALUES(matched_order_id),
+      matched_action = VALUES(matched_action)`;
+
+    const params = [
+      log.id,
+      log.agentId,
+      log.agentUsername,
+      log.receivedAt,
+      log.sender,
+      log.device,
+      log.mobileBrand,
+      log.deviceModel || null,
+      log.message,
+      log.matchedOrderId || null,
+      log.matchedAction || null,
+      toMysqlDateTime(log.createdAt),
+    ];
+
+    const firstTry = await executeOnConfiguredBridge(sql, params);
+    if (firstTry.attempted && !firstTry.ok) {
+      const ensured = await ensureAgentSmsTablesOnBridge();
+      if (ensured.ok) {
+        await executeOnConfiguredBridge(sql, params);
+      }
+    }
+  }
+
+  async function deleteAgentSmsLogFromBridge(smsId: string): Promise<void> {
+    await executeOnConfiguredBridge("DELETE FROM agent_sms_logs WHERE id = ?", [smsId]);
+  }
+
   router.post("/admin/blog/sync-sql", requireAuth, requireStaff, async (_req, res) => {
     try {
       const snap = getDbSnapshot();
@@ -22579,10 +22740,24 @@ try {
           req.query.received_at ??
           new Date().toISOString();
 
+        const isTestFlag = Boolean(body.test || req.query.test);
         const message =
-          String(rawMessage || "").trim() || (body.test ? "Test SMS from SMS Forwarder app" : "");
+          String(rawMessage || "").trim() || (isTestFlag ? "Test SMS from SMS Forwarder app" : "");
         const sender = sanitizeText(String(rawSender || (message ? "TEST" : "")), 50);
         const receivedAt = sanitizeText(String(rawReceivedAt || new Date().toISOString()), 60);
+
+        // Connection-test ping (e.g. GET /api/sms/receiver?key=...) without SMS payload
+        if (!message && req.method === "GET") {
+          res.json({
+            success: true,
+            verified: true,
+            scope: matchedAgentConfig ? "agent" : "admin",
+            agentUsername: matchedAgentConfig ? matchedAgentConfig.agentUsername : undefined,
+            mobileBrand: matchedAgentConfig ? matchedAgentConfig.mobileBrand : undefined,
+            message: "Connection key verified! Ready to receive forwarded SMS.",
+          });
+          return;
+        }
 
         // --- Agent-Isolated Random Key & Mobile Brand Path ---
         if (matchedAgentConfig) {
@@ -22652,7 +22827,7 @@ try {
             }
 
             const nowIso = new Date().toISOString();
-            dbState.agentSmsLogs.unshift({
+            const createdLog = {
               id: generateId("agsms"),
               agentId: liveAgent.id,
               agentUsername: liveAgent.username,
@@ -22665,7 +22840,8 @@ try {
               matchedOrderId,
               matchedAction,
               createdAt: nowIso,
-            });
+            };
+            dbState.agentSmsLogs.unshift(createdLog);
             if (dbState.agentSmsLogs.length > 4000) {
               dbState.agentSmsLogs = dbState.agentSmsLogs.slice(0, 4000);
             }
@@ -22682,6 +22858,8 @@ try {
 
             return {
               agent: liveAgent,
+              config: { ...liveConfig },
+              createdLog,
               dbSnapshot: dbState,
               matchedOrderId,
               matchedUserId,
@@ -22699,6 +22877,8 @@ try {
             matchedAmount: agentOutcome.matchedAmount,
             referrerUserId: agentOutcome.referrerUserId,
           });
+          void syncAgentSmsConfigToBridge(agentOutcome.config);
+          void syncAgentSmsLogToBridge(agentOutcome.createdLog);
 
           res.json({
             success: true,

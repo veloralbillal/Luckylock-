@@ -373,4 +373,38 @@ CREATE TABLE IF NOT EXISTS `blog_comments` (
   CONSTRAINT `fk_blog_comments_post` FOREIGN KEY (`post_id`) REFERENCES `blog_posts` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `agent_sms_configs` (
+  `agent_id` VARCHAR(64) NOT NULL,
+  `agent_username` VARCHAR(64) NOT NULL,
+  `enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `secret_key` VARCHAR(120) NOT NULL,
+  `mobile_brand` VARCHAR(64) NOT NULL DEFAULT 'Auto-Detect',
+  `device_model` VARCHAR(80) NULL,
+  `sim_label` VARCHAR(32) NULL,
+  `auto_match_orders` TINYINT(1) NOT NULL DEFAULT 1,
+  `match_timeout_seconds` INT UNSIGNED NOT NULL DEFAULT 300,
+  `last_connected_at` DATETIME NULL,
+  `last_connected_device` VARCHAR(120) NULL,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`agent_id`),
+  UNIQUE KEY `uq_agent_sms_secret_key` (`secret_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `agent_sms_logs` (
+  `id` VARCHAR(64) NOT NULL,
+  `agent_id` VARCHAR(64) NOT NULL,
+  `agent_username` VARCHAR(64) NOT NULL,
+  `received_at` VARCHAR(64) NOT NULL,
+  `sender` VARCHAR(64) NOT NULL,
+  `device` VARCHAR(100) NOT NULL,
+  `mobile_brand` VARCHAR(64) NOT NULL,
+  `device_model` VARCHAR(80) NULL,
+  `message` TEXT NOT NULL,
+  `matched_order_id` VARCHAR(64) NULL,
+  `matched_action` VARCHAR(64) NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_agent_sms_logs_agent_created` (`agent_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

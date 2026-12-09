@@ -16,7 +16,10 @@ import {
   resolveRequestOrigin,
   resolveSeoForRequest,
 } from "./server/services/seoService";
-import { syncRemoteSmsViewLogs } from "./server/services/smsForwarderService";
+import {
+  syncRemoteSmsViewLogs,
+  timingSafeEqualSmsKey,
+} from "./server/services/smsForwarderService";
 
 function loadFallbackEnvFile() {
   try {
@@ -191,22 +194,97 @@ function startServer() {
   // Mount REST API with global flood guard
   app.use("/api", globalApiLimiter, apiRouter);
 
-  // Legacy Android SMS Forwarder compatibility routes (/sms-receiver.php & /sms-view.php)
-  app.all("/sms-receiver.php", (req, res, next) => {
-    req.url = "/sms/receiver";
+  // Universal Android SMS Forwarder compatibility routes (root paths + /sms-receiver.php + /sms-view.php)
+  const forwardToSmsReceiver = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const qIdx = req.originalUrl.indexOf("?");
+    const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+    const target = req.path.includes("agent-receiver") ? "/sms/agent-receiver" : "/sms/receiver";
+    req.url = `${target}${qs}`;
     globalApiLimiter(req, res, () => {
       apiRouter(req, res, next);
     });
+  };
+
+  app.all(
+    [
+      "/sms-receiver.php",
+      "/sms-receiver",
+      "/sms/receiver",
+      "/sms/agent-receiver",
+      "/agent/sms/receiver",
+      "/webhook/sms",
+    ],
+    forwardToSmsReceiver
+  );
+
+  // If someone pastes just the domain root URL + ?key=... into an Android SMS Forwarder app
+  app.post("/", (req, res, next) => {
+    const b = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+    const hasSmsSignal = Boolean(
+      req.headers["x-api-key"] ||
+        req.headers["x-secret-key"] ||
+        req.query.key ||
+        req.query.secret_key ||
+        req.query.api_key ||
+        b.key ||
+        b.secret_key ||
+        b.api_key ||
+        b.message ||
+        b.msg ||
+        b.sender
+    );
+    if (hasSmsSignal) {
+      forwardToSmsReceiver(req, res, next);
+      return;
+    }
+    next();
   });
 
-  app.get("/sms-view.php", (req, res) => {
-    const key = String(req.query.key || "");
+  app.get("/", (req, res, next) => {
+    const hasKey = Boolean(
+      req.query.key ||
+        req.query.secret_key ||
+        req.query.api_key ||
+        req.headers["x-api-key"] ||
+        req.headers["x-secret-key"]
+    );
+    const hasMsg = Boolean(
+      req.query.message || req.query.msg || req.query.text || req.query.test
+    );
+    if (hasKey && hasMsg) {
+      forwardToSmsReceiver(req, res, next);
+      return;
+    }
+    next();
+  });
+
+  app.get(["/sms-view.php", "/api/sms-view.php"], (req, res) => {
+    const key = String(req.query.key || "").trim();
     const db = getDbSnapshot();
     const config = db.smsForwarderConfig || { secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m" };
-    if (key !== config.secretKey) {
+    const isAdmin = timingSafeEqualSmsKey(key, config.secretKey || "");
+    const agentCfg = !isAdmin
+      ? (db.agentSmsConfigs || []).find((c) => timingSafeEqualSmsKey(key, c.secretKey || ""))
+      : undefined;
+
+    if (!isAdmin && !agentCfg) {
       res.status(403).send("Wrong key");
       return;
     }
+
+    if (agentCfg) {
+      const agLogs = (db.agentSmsLogs || []).filter((l) => l.agentId === agentCfg.agentId);
+      const rows = agLogs
+        .map(
+          (l) =>
+            `<tr><td>${l.receivedAt || l.createdAt}</td><td>${l.sender}</td><td>${l.mobileBrand} ${l.deviceModel || ""}</td><td>${l.message}</td><td>${l.matchedOrderId ? "Matched: " + l.matchedOrderId : "Pending"}</td></tr>`
+        )
+        .join("");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Agent SMS Log — @${agentCfg.agentUsername}</title><style>body{font-family:sans-serif;max-width:960px;margin:20px auto;padding:0 12px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}th{background:#0b1e3a;color:#fff}tr:nth-child(even){background:#f2f2f2}</style></head><body><h2>Agent @${agentCfg.agentUsername} SMS Log (${agLogs.length})</h2><p>Brand: <b>${agentCfg.mobileBrand}</b></p>${agLogs.length === 0 ? "<p><b>No SMS received for this Agent key yet.</b></p>" : `<table><tr><th>Time</th><th>Sender</th><th>Mobile Brand</th><th>Message</th><th>Order Match</th></tr>${rows}</table>`}</body></html>`);
+      return;
+    }
+
     const logs = db.smsLogs || [];
     const rows = logs
       .map(
