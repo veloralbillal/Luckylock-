@@ -2,6 +2,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Copy,
+  Download,
   Eye,
   EyeOff,
   FileText,
@@ -45,23 +47,59 @@ const PROVIDER_PRESETS: Array<{
   host: string;
   port: number;
   secure: boolean;
+  isHttpApi?: boolean;
   hint: string;
 }> = [
+  {
+    id: "cpanel_https",
+    label: "cPanel HTTPS (443)",
+    host: "",
+    port: 443,
+    secure: true,
+    isHttpApi: true,
+    hint: "Sends from your own cPanel domain over HTTPS Port 443 via smtp-bridge.php — works even on Cloud hosts blocking ports 25/465/587",
+  },
+  {
+    id: "brevo_api",
+    label: "Brevo API (443)",
+    host: "api.brevo.com",
+    port: 443,
+    secure: true,
+    isHttpApi: true,
+    hint: "HTTPS Port 443 API — works even when SMTP ports (25/465/587) are blocked on Cloud hosts",
+  },
+  {
+    id: "resend_api",
+    label: "Resend API (443)",
+    host: "api.resend.com",
+    port: 443,
+    secure: true,
+    isHttpApi: true,
+    hint: "HTTPS Port 443 API — fast transactional delivery using your Resend API Key",
+  },
+  {
+    id: "cpanel",
+    label: "cPanel / Webmail",
+    host: "mail.yourdomain.com",
+    port: 465,
+    secure: true,
+    hint: "Direct SMTP (ports 465/587 — only for VPS/cPanel Node hosting, blocked inside AI Studio preview)",
+  },
   {
     id: "gmail",
     label: "Gmail SMTP",
     host: "smtp.gmail.com",
     port: 465,
     secure: true,
-    hint: "Use Google 16-digit App Password",
+    hint: "Use Google 16-digit App Password (spaces are automatically cleaned)",
   },
   {
     id: "brevo",
-    label: "Brevo",
+    label: "Brevo SMTP",
     host: "smtp-relay.brevo.com",
     port: 587,
     secure: false,
-    hint: "STARTTLS on port 587",
+    hint: "STARTTLS on port 587 or 2525",
   },
   {
     id: "zoho",
@@ -72,14 +110,6 @@ const PROVIDER_PRESETS: Array<{
     hint: "SSL on port 465",
   },
   {
-    id: "cpanel",
-    label: "cPanel / Webmail",
-    host: "mail.yourdomain.com",
-    port: 465,
-    secure: true,
-    hint: "Your hosting mail server",
-  },
-  {
     id: "custom",
     label: "Custom SMTP",
     host: "",
@@ -88,6 +118,357 @@ const PROVIDER_PRESETS: Array<{
     hint: "Any standard SMTP relay",
   },
 ];
+
+function isHttpApiPreset(preset: ProviderPreset): boolean {
+  return preset === "brevo_api" || preset === "resend_api" || preset === "cpanel_https";
+}
+
+function escapePhpSingleQuote(val: string): string {
+  return String(val || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+function buildPhpMailBridgeScript(opts: {
+  bridgeKey: string;
+  smtpUser: string;
+  smtpPass: string;
+  smtpHost: string;
+}): string {
+  const safeKey = escapePhpSingleQuote(opts.bridgeKey.trim() || "PASTE_YOUR_BRIDGE_KEY_HERE");
+  const safeUser = escapePhpSingleQuote(opts.smtpUser.trim());
+  const safePass = escapePhpSingleQuote(opts.smtpPass);
+  const safeHost = escapePhpSingleQuote(opts.smtpHost.trim() || "127.0.0.1");
+
+  return `<?php
+// cPanel HTTPS Port-443 Authenticated Mail Bridge (smtp-bridge.php)
+// Upload to your cPanel API folder (e.g., https://api.yourdomain.com/smtp-bridge.php)
+header('Content-Type: application/json; charset=UTF-8');
+
+$BRIDGE_KEY = '${safeKey}';
+
+// Fill these 3 lines with your cPanel Email Account credentials for guaranteed Inbox delivery!
+// (When $SMTP_PASS is set, this script authenticates via local cPanel SMTP instead of unauthenticated mail().)
+$SMTP_HOST = '${safeHost}';
+$SMTP_USER = '${safeUser}';
+$SMTP_PASS = '${safePass}';
+
+$incomingKey = $_SERVER['HTTP_X_BRIDGE_KEY'] ?? '';
+if (!$BRIDGE_KEY || $BRIDGE_KEY === 'PASTE_YOUR_BRIDGE_KEY_HERE') {
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'message' => 'Set $BRIDGE_KEY inside smtp-bridge.php first.']);
+    exit;
+}
+if (!is_string($incomingKey) || !hash_equals($BRIDGE_KEY, trim($incomingKey))) {
+    http_response_code(401);
+    echo json_encode(['ok' => false, 'message' => 'Unauthorized: Invalid X-Bridge-Key.']);
+    exit;
+}
+
+function clean_header($val) {
+    return trim(str_replace(["\\r", "\\n"], '', (string)$val));
+}
+
+function smtp_read($fp) {
+    $data = '';
+    $code = 0;
+    while (!feof($fp)) {
+        $line = @fgets($fp, 2048);
+        if ($line === false) break;
+        $data .= $line;
+        if (strlen($line) >= 3 && ctype_digit(substr($line, 0, 3))) {
+            $code = (int)substr($line, 0, 3);
+            if (strlen($line) < 4 || substr($line, 3, 1) === ' ') {
+                break;
+            }
+        }
+    }
+    return [$code, trim($data)];
+}
+
+function smtp_cmd($fp, $cmd, array $okCodes) {
+    if ($cmd !== null) {
+        @fwrite($fp, $cmd . "\\r\\n");
+    }
+    [$code, $msg] = smtp_read($fp);
+    if (!in_array($code, $okCodes, true)) {
+        return [false, $code, $msg];
+    }
+    return [true, $code, $msg];
+}
+
+function smtp_connect_auth($smtpHost, $smtpUser, $smtpPass, $ehloDomain) {
+    $hosts = ['127.0.0.1'];
+    if ($smtpHost && $smtpHost !== '127.0.0.1' && $smtpHost !== 'localhost') {
+        $hosts[] = $smtpHost;
+    }
+    $targets = [];
+    foreach ($hosts as $h) {
+        $targets[] = ['dsn' => "ssl://$h:465", 'starttls' => false];
+        $targets[] = ['dsn' => "tcp://$h:587", 'starttls' => true];
+    }
+    $targets[] = ['dsn' => "tcp://127.0.0.1:25", 'starttls' => true];
+
+    $ctx = stream_context_create([
+        'ssl' => [
+            'verify_peer' => false,
+            'verify_peer_name' => false,
+            'allow_self_signed' => true,
+        ],
+    ]);
+
+    $lastErr = 'Could not connect to local cPanel SMTP server.';
+    foreach ($targets as $t) {
+        $errno = 0;
+        $errstr = '';
+        $fp = @stream_socket_client($t['dsn'], $errno, $errstr, 7, STREAM_CLIENT_CONNECT, $ctx);
+        if (!$fp) {
+            $lastErr = $errstr ?: "Socket error $errno on {$t['dsn']}";
+            continue;
+        }
+        stream_set_timeout($fp, 10);
+
+        [$ok, $code, $msg] = smtp_cmd($fp, null, [220]);
+        if (!$ok) {
+            $lastErr = "Greeting failed on {$t['dsn']}: $msg";
+            @fclose($fp);
+            continue;
+        }
+
+        [$ok, $code, $ehloMsg] = smtp_cmd($fp, "EHLO $ehloDomain", [250]);
+        if (!$ok) {
+            $lastErr = "EHLO failed on {$t['dsn']}: $ehloMsg";
+            @fclose($fp);
+            continue;
+        }
+
+        if ($t['starttls'] && stripos($ehloMsg, 'STARTTLS') !== false) {
+            [$okTls, , $tlsMsg] = smtp_cmd($fp, 'STARTTLS', [220]);
+            if ($okTls) {
+                $cryptoMethod = defined('STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT')
+                    ? STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT
+                    : STREAM_CRYPTO_METHOD_TLS_CLIENT;
+                if (!@stream_socket_enable_crypto($fp, true, $cryptoMethod)) {
+                    $lastErr = "STARTTLS handshake failed on {$t['dsn']}";
+                    @fclose($fp);
+                    continue;
+                }
+                [$ok, , $ehloMsg] = smtp_cmd($fp, "EHLO $ehloDomain", [250]);
+                if (!$ok) {
+                    @fclose($fp);
+                    continue;
+                }
+            } else {
+                $lastErr = "STARTTLS rejected on {$t['dsn']}: $tlsMsg";
+            }
+        }
+
+        [$okA, $codeA, $msgA] = smtp_cmd($fp, 'AUTH LOGIN', [334]);
+        if (!$okA) {
+            $lastErr = "AUTH LOGIN failed on {$t['dsn']}: $msgA";
+            @fclose($fp);
+            continue;
+        }
+        [$okU, $codeU, $msgU] = smtp_cmd($fp, base64_encode($smtpUser), [334]);
+        if (!$okU) {
+            $lastErr = "SMTP username rejected on {$t['dsn']}: $msgU";
+            @fclose($fp);
+            continue;
+        }
+        [$okP, $codeP, $msgP] = smtp_cmd($fp, base64_encode($smtpPass), [235]);
+        if (!$okP) {
+            @fclose($fp);
+            return [null, $codeP === 535 ? "cPanel SMTP Auth 535: Wrong mailbox password for $smtpUser inside smtp-bridge.php." : "SMTP password error ($codeP): $msgP", true];
+        }
+
+        return [$fp, $t['dsn'], false];
+    }
+
+    return [null, $lastErr, false];
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    echo json_encode([
+        'ok' => true,
+        'smtpMode' => $SMTP_PASS !== '' ? 'smtp_auth' : 'php_mail_fallback',
+        'phpMail' => function_exists('mail'),
+    ]);
+    exit;
+}
+
+$raw = file_get_contents('php://input');
+$data = json_decode($raw, true);
+if (!is_array($data)) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'message' => 'Invalid JSON payload.']);
+    exit;
+}
+
+if (($data['action'] ?? '') === 'ping') {
+    if ($SMTP_PASS !== '' && $SMTP_USER !== '') {
+        $ehloHost = preg_replace('/[^a-zA-Z0-9.\\-]/', '', $_SERVER['HTTP_HOST'] ?? 'localhost') ?: 'localhost';
+        [$fp, $info] = smtp_connect_auth($SMTP_HOST, $SMTP_USER, $SMTP_PASS, $ehloHost);
+        if (!$fp) {
+            http_response_code(502);
+            echo json_encode(['ok' => false, 'smtpMode' => 'smtp_auth', 'message' => $info]);
+            exit;
+        }
+        @fwrite($fp, "QUIT\\r\\n");
+        @fclose($fp);
+        echo json_encode([
+            'ok' => true,
+            'smtpMode' => 'smtp_auth',
+            'message' => "Authenticated cPanel SMTP verified ($info -> 235 OK). Inbox delivery active!",
+        ]);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => function_exists('mail'),
+        'smtpMode' => 'php_mail_fallback',
+        'phpMail' => function_exists('mail'),
+        'message' => function_exists('mail')
+            ? 'Bridge connected using unauthenticated PHP mail() fallback. Enter your cPanel Mailbox Password and re-upload smtp-bridge.php so Gmail delivers emails reliably!'
+            : 'PHP mail() is disabled and $SMTP_PASS is empty in smtp-bridge.php.',
+    ]);
+    exit;
+}
+
+$to = filter_var(clean_header($data['to'] ?? ''), FILTER_VALIDATE_EMAIL);
+$fromEmail = filter_var(clean_header($data['fromEmail'] ?? $SMTP_USER), FILTER_VALIDATE_EMAIL);
+$replyTo = filter_var(clean_header($data['replyTo'] ?? $fromEmail), FILTER_VALIDATE_EMAIL);
+$fromName = clean_header($data['fromName'] ?? 'Store');
+$subject = clean_header($data['subject'] ?? 'Notification');
+$text = (string)($data['text'] ?? '');
+$html = (string)($data['html'] ?? nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8')));
+$attachments = is_array($data['attachments'] ?? null) ? $data['attachments'] : [];
+
+if (!$to || !$fromEmail) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'message' => 'Valid to and fromEmail are required.']);
+    exit;
+}
+
+$encodedFromName = '=?UTF-8?B?' . base64_encode($fromName ?: 'Store') . '?=';
+$encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
+$domain = substr(strrchr($fromEmail, '@'), 1) ?: ($_SERVER['HTTP_HOST'] ?? 'localhost');
+$msgId = '<' . bin2hex(random_bytes(8)) . '@' . $domain . '>';
+
+$mixedBoundary = '==Mix_' . md5(uniqid((string)mt_rand(), true));
+$altBoundary = '==Alt_' . md5(uniqid((string)mt_rand(), true));
+
+$mimeHeaders = [
+    'Date: ' . gmdate('D, d M Y H:i:s +0000'),
+    'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
+    'Reply-To: ' . ($replyTo ?: $fromEmail),
+    'Message-ID: ' . $msgId,
+    'MIME-Version: 1.0',
+    'X-Mailer: cPanel-HTTPS-Bridge/2.0',
+];
+
+if (count($attachments) > 0) {
+    $mimeHeaders[] = 'Content-Type: multipart/mixed; boundary="' . $mixedBoundary . '"';
+    $body  = "--$mixedBoundary\\r\\n";
+    $body .= 'Content-Type: multipart/alternative; boundary="' . $altBoundary . '"\\r\\n\\r\\n';
+    $body .= "--$altBoundary\\r\\nContent-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n" . chunk_split(base64_encode($text)) . "\\r\\n";
+    $body .= "--$altBoundary\\r\\nContent-Type: text/html; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n" . chunk_split(base64_encode($html)) . "\\r\\n";
+    $body .= "--$altBoundary--\\r\\n";
+    foreach ($attachments as $att) {
+        $fname = preg_replace('/[^a-zA-Z0-9._\\-]/', '_', (string)($att['filename'] ?? 'file.bin'));
+        $b64 = (string)($att['contentBase64'] ?? '');
+        if ($b64 !== '') {
+            $body .= "--$mixedBoundary\\r\\n";
+            $body .= 'Content-Type: application/octet-stream; name="' . $fname . '"\\r\\n';
+            $body .= "Content-Transfer-Encoding: base64\\r\\n";
+            $body .= 'Content-Disposition: attachment; filename="' . $fname . '"\\r\\n\\r\\n';
+            $body .= chunk_split($b64) . "\\r\\n";
+        }
+    }
+    $body .= "--$mixedBoundary--";
+} else {
+    $mimeHeaders[] = 'Content-Type: multipart/alternative; boundary="' . $altBoundary . '"';
+    $body  = "--$altBoundary\\r\\nContent-Type: text/plain; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n" . chunk_split(base64_encode($text)) . "\\r\\n";
+    $body .= "--$altBoundary\\r\\nContent-Type: text/html; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n" . chunk_split(base64_encode($html)) . "\\r\\n";
+    $body .= "--$altBoundary--";
+}
+
+// Primary path: Real authenticated local SMTP delivery (gets genuine Exim 250 OK + DKIM/SPF)
+if ($SMTP_PASS !== '' && $SMTP_USER !== '') {
+    $ehloHost = preg_replace('/[^a-zA-Z0-9.\\-]/', '', $domain) ?: 'localhost';
+    [$fp, $errInfo] = smtp_connect_auth($SMTP_HOST, $SMTP_USER, $SMTP_PASS, $ehloHost);
+    if (!$fp) {
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'smtpMode' => 'smtp_auth', 'message' => $errInfo]);
+        exit;
+    }
+
+    $envelopeFrom = filter_var($SMTP_USER, FILTER_VALIDATE_EMAIL) ?: $fromEmail;
+    [$okM, , $msgM] = smtp_cmd($fp, "MAIL FROM:<$envelopeFrom>", [250]);
+    if (!$okM) {
+        @fclose($fp);
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'message' => "MAIL FROM rejected: $msgM"]);
+        exit;
+    }
+    [$okR, , $msgR] = smtp_cmd($fp, "RCPT TO:<$to>", [250, 251]);
+    if (!$okR) {
+        @fclose($fp);
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'message' => "RCPT TO rejected: $msgR"]);
+        exit;
+    }
+    [$okD, , $msgD] = smtp_cmd($fp, 'DATA', [354]);
+    if (!$okD) {
+        @fclose($fp);
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'message' => "DATA command rejected: $msgD"]);
+        exit;
+    }
+
+    $fullHeaders = array_merge($mimeHeaders, ['To: <' . $to . '>', 'Subject: ' . $encodedSubject]);
+    $rawMessage = implode("\\r\\n", $fullHeaders) . "\\r\\n\\r\\n" . $body;
+    $rawMessage = preg_replace("/\\r?\\n/", "\\r\\n", $rawMessage);
+    $rawMessage = preg_replace("/^\\./m", "..", $rawMessage);
+
+    @fwrite($fp, $rawMessage . "\\r\\n.\\r\\n");
+    [$dataCode, $dataMsg] = smtp_read($fp);
+    @fwrite($fp, "QUIT\\r\\n");
+    @fclose($fp);
+
+    if ($dataCode !== 250) {
+        http_response_code(502);
+        echo json_encode(['ok' => false, 'message' => "SMTP server rejected message ($dataCode): $dataMsg"]);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'smtpMode' => 'smtp_auth',
+        'messageId' => $msgId,
+        'smtpResponse' => $dataMsg,
+    ]);
+    exit;
+}
+
+// Fallback path when $SMTP_PASS is not provided (some cPanel hosts block unauthenticated PHP mail())
+$headerStr = implode("\\r\\n", $mimeHeaders);
+$sent = @mail($to, $encodedSubject, $body, $headerStr, '-f ' . $fromEmail);
+if (!$sent) {
+    $sent = @mail($to, $encodedSubject, $body, $headerStr);
+}
+
+if (!$sent) {
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'message' => 'PHP mail() failed on cPanel host. Enter your Mailbox Password inside smtp-bridge.php to use authenticated SMTP.']);
+    exit;
+}
+
+echo json_encode([
+    'ok' => true,
+    'smtpMode' => 'php_mail_fallback',
+    'messageId' => $msgId,
+    'warning' => 'Sent via unauthenticated PHP mail(). Set $SMTP_PASS inside smtp-bridge.php if Gmail drops it.',
+]);
+`;
+}
 
 type LogFilter =
   | "all"
@@ -182,6 +563,8 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
   const [sendingTest, setSendingTest] = useState(false);
   const [retryingLogId, setRetryingLogId] = useState<string | null>(null);
   const [logFilter, setLogFilter] = useState<LogFilter>("all");
+  const [bridgeSmtpHost, setBridgeSmtpHost] = useState("127.0.0.1");
+  const [bridgeSmtpPass, setBridgeSmtpPass] = useState("");
 
   const hydrateFormFromConfig = useCallback((cfg: PublicSmtpConfig) => {
     setEnabled(cfg.enabled);
@@ -250,7 +633,21 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
   const applyPreset = (presetId: ProviderPreset) => {
     const preset = PROVIDER_PRESETS.find((p) => p.id === presetId);
     setProviderPreset(presetId);
-    if (preset && preset.id !== "custom") {
+    if (presetId === "cpanel_https") {
+      if (!host.trim().startsWith("http")) {
+        const cleanDomain = host
+          .trim()
+          .replace(/^mail\./i, "")
+          .replace(/^smtp\./i, "");
+        setHost(
+          cleanDomain && cleanDomain.includes(".")
+            ? `https://api.${cleanDomain}/smtp-bridge.php`
+            : ""
+        );
+      }
+      setPort("443");
+      setSecure(true);
+    } else if (preset && preset.id !== "custom") {
       setHost(preset.host);
       setPort(String(preset.port));
       setSecure(preset.secure);
@@ -258,39 +655,44 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
     setDirty(true);
   };
 
+  const persistFormConfig = async (): Promise<PublicSmtpConfig> => {
+    const res = await apiRequest<{
+      success: boolean;
+      message: string;
+      config: PublicSmtpConfig;
+    }>("/api/admin/smtp/config", {
+      method: "PUT",
+      body: {
+        enabled,
+        providerPreset,
+        host: host.trim(),
+        port: Number(port) || (isHttpApiPreset(providerPreset) ? 443 : 587),
+        secure: isHttpApiPreset(providerPreset) ? true : secure,
+        username: username.trim(),
+        password: password.trim() || undefined,
+        fromName: fromName.trim(),
+        fromEmail: fromEmail.trim(),
+        replyToEmail: replyToEmail.trim(),
+        triggers: {
+          digitalProductSent: triggerDigital,
+          physicalOrderConfirmation: triggerPhysical,
+          onDemandConfirmation: triggerOnDemand,
+          cyberPackSent: triggerCyberPack,
+        },
+      },
+    });
+    setPassword("");
+    setDirty(false);
+    hydrateFormFromConfig(res.config);
+    return res.config;
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await apiRequest<{
-        success: boolean;
-        message: string;
-        config: PublicSmtpConfig;
-      }>("/api/admin/smtp/config", {
-        method: "PUT",
-        body: {
-          enabled,
-          providerPreset,
-          host: host.trim(),
-          port: Number(port) || 587,
-          secure,
-          username: username.trim(),
-          password: password.trim() || undefined,
-          fromName: fromName.trim(),
-          fromEmail: fromEmail.trim(),
-          replyToEmail: replyToEmail.trim(),
-          triggers: {
-            digitalProductSent: triggerDigital,
-            physicalOrderConfirmation: triggerPhysical,
-            onDemandConfirmation: triggerOnDemand,
-            cyberPackSent: triggerCyberPack,
-          },
-        },
-      });
-      setPassword("");
-      setDirty(false);
-      hydrateFormFromConfig(res.config);
-      showToast(res.message || "SMTP settings saved.", "success");
+      await persistFormConfig();
+      showToast("SMTP / Mail settings saved.", "success");
       await fetchLive(true);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not save SMTP settings.", "error");
@@ -300,12 +702,11 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
   };
 
   const handleTestConnection = async () => {
-    if (dirty) {
-      showToast("Save your edited SMTP settings first before running Test Connection.", "info");
-      return;
-    }
     setTestingConn(true);
     try {
+      if (dirty) {
+        await persistFormConfig();
+      }
       const res = await apiRequest<{
         success: boolean;
         message: string;
@@ -329,6 +730,9 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
     }
     setSendingTest(true);
     try {
+      if (dirty) {
+        await persistFormConfig();
+      }
       const res = await apiRequest<{
         success: boolean;
         message: string;
@@ -336,7 +740,7 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
         method: "POST",
         body: { toEmail: target },
       });
-      showToast(res.message, res.success ? "success" : "info");
+      showToast(res.message, res.success ? "success" : "error");
       await fetchLive(true);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Failed to send test email.", "error");
@@ -601,76 +1005,222 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
                 </p>
               </div>
 
-              {/* Host + Port */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    SMTP Host
-                  </label>
-                  <input
-                    type="text"
-                    value={host}
-                    onChange={(e) => {
-                      setHost(e.target.value);
-                      setDirty(true);
-                    }}
-                    placeholder="smtp.gmail.com"
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Port
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={65535}
-                    value={port}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setPort(val);
-                      if (val === "465") setSecure(true);
-                      if (val === "587") setSecure(false);
-                      setDirty(true);
-                    }}
-                    placeholder="587"
-                    className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-slate-900"
-                  />
-                </div>
-              </div>
+              {/* Host + Port OR Port-443 HTTPS Relay Setup */}
+              {providerPreset === "cpanel_https" ? (
+                <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 text-xs">
+                  <div className="space-y-1">
+                    <p className="font-bold text-slate-900">
+                      cPanel HTTPS Bridge (Port 443) — Authenticated Local SMTP
+                    </p>
+                    <p className="text-[11px] text-slate-700 leading-relaxed">
+                      Because shared cPanel hosts often drop unauthenticated PHP <span className="font-mono">mail()</span>, enter your cPanel Email Password below before downloading <span className="font-mono font-semibold">smtp-bridge.php</span> so your cPanel server authenticates cleanly (<span className="font-mono">250 OK</span>) into Gmail/Inbox.
+                    </p>
+                  </div>
 
-              {/* Encryption Selector */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-                <div>
-                  <p className="text-xs font-semibold text-slate-800">
-                    Encryption ({secure ? "SSL / TLS — Port 465" : "STARTTLS — Port 587"})
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Bridge Script URL (HTTPS)
+                    </label>
+                    <input
+                      type="url"
+                      value={host}
+                      onChange={(e) => {
+                        setHost(e.target.value);
+                        setDirty(true);
+                      }}
+                      placeholder="https://api.yourdomain.com/smtp-bridge.php"
+                      className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        cPanel Mailbox Password (embedded into .php)
+                      </label>
+                      <input
+                        type="password"
+                        value={bridgeSmtpPass}
+                        onChange={(e) => setBridgeSmtpPass(e.target.value)}
+                        placeholder="Email account password"
+                        autoComplete="new-password"
+                        className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        cPanel Internal SMTP Host
+                      </label>
+                      <input
+                        type="text"
+                        value={bridgeSmtpHost}
+                        onChange={(e) => setBridgeSmtpHost(e.target.value)}
+                        placeholder="127.0.0.1 or mail.yourdomain.com"
+                        className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-mono text-slate-900 focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const bytes = new Uint8Array(20);
+                        crypto.getRandomValues(bytes);
+                        const nextKey =
+                          "bridge_" +
+                          Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+                        setPassword(nextKey);
+                        setShowPassword(true);
+                        setDirty(true);
+                        showToast(
+                          "Generated Bridge Secret Key! Click Download .php and upload it to your cPanel.",
+                          "info"
+                        );
+                      }}
+                      className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                      Generate Bridge Key
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = buildPhpMailBridgeScript({
+                          bridgeKey: password.trim(),
+                          smtpUser: username.trim() || fromEmail.trim(),
+                          smtpPass: bridgeSmtpPass,
+                          smtpHost: bridgeSmtpHost,
+                        });
+                        void navigator.clipboard?.writeText(code).then(
+                          () =>
+                            showToast(
+                              bridgeSmtpPass
+                                ? "Copied authenticated smtp-bridge.php! Upload it to replace the old file."
+                                : "Copied smtp-bridge.php (no Mailbox Password set — fill it above for guaranteed inbox delivery).",
+                              "success"
+                            ),
+                          () => showToast("Copy failed — use Download instead.", "error")
+                        );
+                      }}
+                      className="min-h-[34px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-amber-400" />
+                      Copy smtp-bridge.php
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = buildPhpMailBridgeScript({
+                          bridgeKey: password.trim(),
+                          smtpUser: username.trim() || fromEmail.trim(),
+                          smtpPass: bridgeSmtpPass,
+                          smtpHost: bridgeSmtpHost,
+                        });
+                        const blob = new Blob([code], { type: "application/x-httpd-php" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "smtp-bridge.php";
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(url);
+                        showToast("Downloaded updated smtp-bridge.php!", "success");
+                      }}
+                      className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download .php
+                    </button>
+                  </div>
+                </div>
+              ) : isHttpApiPreset(providerPreset) ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3 text-xs text-emerald-900 space-y-1">
+                  <p className="font-bold">
+                    HTTPS Port 443 Relay ({providerPreset === "brevo_api" ? "Brevo v3 API" : "Resend Email API"})
                   </p>
-                  <p className="text-[11px] text-slate-500">
-                    Enable SSL for port 465; turn off for STARTTLS port 587.
+                  <p className="text-[11px] text-emerald-800 leading-relaxed">
+                    Uses secure HTTPS (<span className="font-mono">{host || (providerPreset === "brevo_api" ? "api.brevo.com" : "api.resend.com")}</span>:443) instead of SMTP sockets — works reliably even on Cloud Run &amp; shared hosts that block ports 25/465/587.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSecure((v) => !v);
-                    setDirty(true);
-                  }}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors shrink-0 ${
-                    secure
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-300 bg-white text-slate-700"
-                  }`}
-                >
-                  {secure ? "SSL ON" : "STARTTLS"}
-                </button>
-              </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        SMTP Host
+                      </label>
+                      <input
+                        type="text"
+                        value={host}
+                        onChange={(e) => {
+                          setHost(e.target.value);
+                          setDirty(true);
+                        }}
+                        placeholder="smtp.gmail.com"
+                        className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Port
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={port}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPort(val);
+                          if (val === "465") setSecure(true);
+                          if (val === "587" || val === "2525") setSecure(false);
+                          setDirty(true);
+                        }}
+                        placeholder="587"
+                        className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                  </div>
 
-              {/* Username & Password */}
+                  {/* Encryption Selector */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-800">
+                        Encryption ({secure ? "SSL / TLS — Port 465" : "STARTTLS — Port 587 / 2525"})
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Auto-fallback tries 465, 587, 2525, AUTH LOGIN &amp; shared hosting TLS automatically.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSecure((v) => !v);
+                        setDirty(true);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border cursor-pointer transition-colors shrink-0 ${
+                        secure
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-300 bg-white text-slate-700"
+                      }`}
+                    >
+                      {secure ? "SSL ON" : "STARTTLS"}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {/* Username & Password / API Key */}
               <div className="grid grid-cols-1 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    SMTP Username / Email
+                    {isHttpApiPreset(providerPreset)
+                      ? "Verified Sender Email (on your domain)"
+                      : "SMTP Username / Email"}
                   </label>
                   <input
                     type="text"
@@ -679,7 +1229,11 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
                       setUsername(e.target.value);
                       setDirty(true);
                     }}
-                    placeholder="yourstore@gmail.com"
+                    placeholder={
+                      isHttpApiPreset(providerPreset)
+                        ? "orders@yourdomain.com"
+                        : "yourstore@gmail.com"
+                    }
                     autoComplete="off"
                     className="w-full min-h-[40px] rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
                   />
@@ -687,7 +1241,13 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-semibold text-slate-700">
-                      SMTP Password / App Password
+                      {providerPreset === "cpanel_https"
+                        ? "Bridge Secret Key (X-Bridge-Key)"
+                        : providerPreset === "brevo_api"
+                        ? "Brevo v3 API Key"
+                        : providerPreset === "resend_api"
+                        ? "Resend API Key"
+                        : "SMTP Password / App Password"}
                     </label>
                     {cfg?.hasPassword && (
                       <span className="text-[11px] font-medium text-emerald-700 flex items-center gap-1">
@@ -706,7 +1266,11 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
                       }}
                       placeholder={
                         cfg?.hasPassword
-                          ? "Leave blank to keep saved password"
+                          ? "Leave blank to keep saved secret"
+                          : providerPreset === "cpanel_https"
+                          ? "Click Generate Bridge Key above or paste key"
+                          : isHttpApiPreset(providerPreset)
+                          ? "Paste API key here"
                           : "Enter SMTP password or App Password"
                       }
                       autoComplete="new-password"
@@ -1086,32 +1650,49 @@ export function AdminSmtpWorkspace({ defaultTestEmail = "" }: AdminSmtpWorkspace
                       {item.bodyPreview}
                     </p>
 
-                    {(item.errorMessage || item.status === "failed" || item.status === "logged_only") && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <p
-                          className={`text-[11px] ${
-                            item.status === "failed" ? "text-rose-600 font-medium" : "text-slate-500"
-                          }`}
-                        >
-                          {item.errorMessage || "Queued in local email history."}
-                        </p>
-                        {(item.status === "failed" || item.status === "logged_only") && (
-                          <button
-                            type="button"
-                            onClick={() => void handleRetryLog(item.id)}
-                            disabled={retryingLogId === item.id}
-                            className="min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-3 text-[11px] font-semibold text-slate-800 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+                    {(() => {
+                      const isStaleSending =
+                        item.status === "sending" &&
+                        Date.now() - Date.parse(item.createdAt || "") > 30_000;
+                      const showRetry =
+                        item.status === "failed" ||
+                        item.status === "logged_only" ||
+                        isStaleSending;
+                      if (!item.errorMessage && !showRetry) return null;
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <p
+                            className={`text-[11px] ${
+                              item.status === "failed"
+                                ? "text-rose-600 font-medium"
+                                : isStaleSending
+                                ? "text-amber-700 font-medium"
+                                : "text-slate-500"
+                            }`}
                           >
-                            {retryingLogId === item.id ? (
-                              <RefreshCw className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <RotateCcw className="w-3 h-3" />
-                            )}
-                            Retry via SMTP
-                          </button>
-                        )}
-                      </div>
-                    )}
+                            {item.errorMessage ||
+                              (isStaleSending
+                                ? "Sending stalled — click Retry to resend."
+                                : "Queued in local email history.")}
+                          </p>
+                          {showRetry && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRetryLog(item.id)}
+                              disabled={retryingLogId === item.id}
+                              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-3 text-[11px] font-semibold text-slate-800 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+                            >
+                              {retryingLogId === item.id ? (
+                                <RefreshCw className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <RotateCcw className="w-3 h-3" />
+                              )}
+                              Retry via Mail
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { useToast } from "../ToastProvider";
-import { apiRequest } from "../../lib/api";
+import { apiRequest, getStoredToken } from "../../lib/api";
 import type {
   AdminSecurityCheckResponse,
   AdminServerStatusResponse,
@@ -150,6 +150,55 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
       showToast(err instanceof Error ? err.message : "Security check failed.", "error");
     } finally {
       setRunningSecurity(false);
+    }
+  };
+
+  const [downloadingPackage, setDownloadingPackage] = useState(false);
+
+  const triggerAuthenticatedDownload = async (endpoint: string, fallbackFileName: string) => {
+    const token = getStoredToken();
+    const res = await fetch(endpoint, {
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null);
+      throw new Error(errBody?.message || `Download failed (${res.status}).`);
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get("content-disposition") || "";
+    const match = disp.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)/i);
+    const fileName = match?.[1]?.replace(/["']/g, "").trim() || fallbackFileName;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadHostingPackage = async () => {
+    setDownloadingPackage(true);
+    try {
+      await triggerAuthenticatedDownload(
+        "/api/admin/server/download-hosting-package",
+        `lottery-winner-hosting-${new Date().toISOString().slice(0, 10)}.zip`
+      );
+      showToast("Hosting .ZIP downloaded! Set Application startup file to app.cjs.", "success");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not download hosting package.", "error");
+    } finally {
+      setDownloadingPackage(false);
+    }
+  };
+
+  const handleDownloadSchemaFile = async () => {
+    try {
+      await triggerAuthenticatedDownload("/api/admin/schema-sql/download", "schema.sql");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not download schema.sql.", "error");
     }
   };
 
@@ -655,14 +704,15 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
               {runningSecurity ? "Scanning..." : "Security Check"}
             </button>
 
-            <a
-              href="/api/admin/server/download-hosting-package"
-              download
-              className="min-h-[40px] px-4 py-2 rounded-lg border border-emerald-700 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            <button
+              type="button"
+              disabled={downloadingPackage}
+              onClick={() => void handleDownloadHostingPackage()}
+              className="min-h-[40px] px-4 py-2 rounded-lg border border-emerald-700 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               <Package className="w-3.5 h-3.5" />
-              Download Hosting .ZIP
-            </a>
+              {downloadingPackage ? "Packing .ZIP..." : "Download Hosting .ZIP"}
+            </button>
 
             <button
               type="submit"
@@ -1852,7 +1902,7 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
             <div>
               <h4 className="text-sm font-bold text-slate-900">Ready-to-Upload Hosting Package (.zip)</h4>
               <p className="text-xs text-slate-500">
-                Builds latest frontend &amp; backend into dist/ + prebuilt/ and downloads a clean cPanel/VPS .zip (excludes node_modules &amp; runtime DB)
+                Builds latest dist/ + prebuilt/ cleanly and keeps existing cPanel Passenger .htaccess intact (.htaccess.template). Startup file: <span className="font-mono font-semibold text-slate-700">app.cjs</span>.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1865,14 +1915,15 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
                 <RefreshCw className={`w-3.5 h-3.5 ${rebuildingPackage ? "animate-spin" : ""}`} />
                 {rebuildingPackage ? "Rebuilding..." : "Rebuild Bundle"}
               </button>
-              <a
-                href="/api/admin/server/download-hosting-package"
-                download
-                className="min-h-[38px] px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              <button
+                type="button"
+                disabled={downloadingPackage}
+                onClick={() => void handleDownloadHostingPackage()}
+                className="min-h-[38px] px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
-                Download Hosting .ZIP
-              </a>
+                {downloadingPackage ? "Packing..." : "Download Hosting .ZIP"}
+              </button>
             </div>
           </section>
 
@@ -1900,14 +1951,14 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
                 {copiedSchema ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedSchema ? "Copied" : "Copy SQL"}
               </button>
-              <a
-                href="/api/admin/schema-sql/download"
-                download="schema.sql"
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              <button
+                type="button"
+                onClick={() => void handleDownloadSchemaFile()}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download schema.sql
-              </a>
+              </button>
             </div>
           </section>
 
@@ -1985,14 +2036,14 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
                   {copiedSchema ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedSchema ? "Copied" : "Copy All SQL"}
                 </button>
-                <a
-                  href="/api/admin/schema-sql/download"
-                  download="schema.sql"
-                  className="min-h-[34px] px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadSchemaFile()}
+                  className="min-h-[34px] px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={() => setSchemaOpen(false)}

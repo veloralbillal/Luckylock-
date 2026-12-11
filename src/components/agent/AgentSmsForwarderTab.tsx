@@ -93,6 +93,11 @@ export function AgentSmsForwarderTab({
     simLabel: "SIM 1",
     autoMatchOrders: true,
     matchTimeoutSeconds: 300,
+    remoteSyncEnabled: true,
+    remoteViewUrl: "",
+    lastSyncedAt: null,
+    lastSyncStatus: "idle",
+    lastSyncMessage: "",
     devices: [],
     lastConnectedAt: null,
     lastConnectedDevice: null,
@@ -102,6 +107,8 @@ export function AgentSmsForwarderTab({
   const [devices, setDevices] = useState<AgentSmsDeviceRecord[]>([]);
   const [pendingOrders, setPendingOrders] = useState<AgentSmsPendingOrder[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [syncingRemote, setSyncingRemote] = useState(false);
+  const [sharedBridgeActive, setSharedBridgeActive] = useState(false);
   const [regeneratingKey, setRegeneratingKey] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -121,6 +128,7 @@ export function AgentSmsForwarderTab({
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const isEphemeralPreview = origin.includes("ais-dev-") || origin.includes("localhost");
   const receiverEndpoint = `${origin}/api/sms/receiver`;
+  const agentLoginEndpoint = `${origin}/api/agent/sms/login`;
   const effectiveBrandParam =
     config.mobileBrand && config.mobileBrand !== "Auto-Detect" ? config.mobileBrand : "Samsung";
   const quickConnectUrl = config.secretKey
@@ -128,6 +136,94 @@ export function AgentSmsForwarderTab({
         effectiveBrandParam
       )}${config.deviceModel ? `&model=${encodeURIComponent(config.deviceModel)}` : ""}`
     : receiverEndpoint;
+  const agentPollLoginUrl = config.secretKey
+    ? `${agentLoginEndpoint}?key=${encodeURIComponent(config.secretKey)}&brand=${encodeURIComponent(
+        effectiveBrandParam
+      )}`
+    : agentLoginEndpoint;
+
+  const phpReceiverBridgeCode = `<?php
+// Universal Multi-Key sms-receiver.php (Admin + Agent agk_* Random Keys + App Login Ping)
+define('ADMIN_SECRET_KEY', 'HSJZzuaM-FqvesVRdZszidpf_unwf86m');
+define('LOG_FILE', __DIR__ . '/sms_log.txt');
+header('Content-Type: application/json; charset=utf-8');
+
+$raw = file_get_contents('php://input');
+$data = json_decode($raw ?: '', true);
+if (!is_array($data)) { $data = $_POST ?: []; }
+
+$headers = function_exists('getallheaders') ? getallheaders() : [];
+$authHeader = $headers['Authorization'] ?? $headers['authorization'] ?? ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+$apiKey = trim((string)(
+  $_SERVER['HTTP_X_API_KEY']
+  ?? $_SERVER['HTTP_X_SECRET_KEY']
+  ?? $_SERVER['HTTP_SECRET_KEY']
+  ?? $_GET['key'] ?? $_GET['secret_key'] ?? $_GET['api_key']
+  ?? $data['key'] ?? $data['secret_key'] ?? $data['api_key'] ?? ''
+));
+if ($apiKey === '' && stripos($authHeader, 'Bearer ') === 0) {
+  $apiKey = trim(substr($authHeader, 7));
+}
+$isMaster = ($apiKey !== '' && hash_equals(ADMIN_SECRET_KEY, $apiKey));
+$isAgentKey = ($apiKey !== '' && preg_match('/^agk_[A-Za-z0-9_-]{8,}$/', $apiKey));
+if (!$isMaster && !$isAgentKey) {
+  http_response_code(403);
+  echo json_encode(['success' => false, 'error' => 'Wrong secret key']);
+  exit;
+}
+
+$sender = substr(trim((string)($data['sender'] ?? $_GET['sender'] ?? 'AGENT_LOGIN')), 0, 50);
+$message = trim((string)($data['message'] ?? $data['msg'] ?? $_GET['message'] ?? ''));
+$brand = substr(trim((string)($data['brand'] ?? $data['mobileBrand'] ?? $_GET['brand'] ?? '')), 0, 40);
+$model = substr(trim((string)($data['model'] ?? $data['deviceModel'] ?? $_GET['model'] ?? '')), 0, 60);
+$device = substr(trim((string)($data['device'] ?? $_GET['device'] ?? ($brand ? trim("$brand $model") : 'Android Phone'))), 0, 80);
+$receivedAt = trim((string)($data['received_at'] ?? $_GET['received_at'] ?? date('Y-m-d H:i:s')));
+
+$record = json_encode([
+  'received_at' => $receivedAt,
+  'sender' => $message === '' ? 'AGENT_LOGIN' : $sender,
+  'device' => $device,
+  'brand' => $brand,
+  'model' => $model,
+  'key' => $apiKey,
+  'action' => $message === '' ? 'login' : 'sms',
+  'message' => $message === '' ? 'APP_LOGIN' : $message,
+], JSON_UNESCAPED_UNICODE) . PHP_EOL;
+file_put_contents(LOG_FILE, $record, FILE_APPEND | LOCK_EX);
+
+echo json_encode([
+  'success' => true,
+  'verified' => true,
+  'loggedIn' => true,
+  'connected' => true,
+  'scope' => $isAgentKey ? 'agent' : 'admin',
+  'brand' => $brand,
+  'saved' => true,
+]);`;
+
+  const phpViewBridgeCode = `<?php
+// Universal Multi-Key sms-view.php (Polled every 3s by Server in Dev Mode)
+define('ADMIN_SECRET_KEY', 'HSJZzuaM-FqvesVRdZszidpf_unwf86m');
+define('LOG_FILE', __DIR__ . '/sms_log.txt');
+$key = trim((string)($_GET['key'] ?? $_SERVER['HTTP_X_API_KEY'] ?? ''));
+$isMaster = ($key !== '' && hash_equals(ADMIN_SECRET_KEY, $key));
+$isAgentKey = ($key !== '' && preg_match('/^agk_[A-Za-z0-9_-]{8,}$/', $key));
+if (!$isMaster && !$isAgentKey) {
+  http_response_code(403);
+  echo 'Wrong key';
+  exit;
+}
+$lines = file_exists(LOG_FILE) ? file(LOG_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+$lines = array_reverse($lines);
+$rows = [];
+foreach ($lines as $line) {
+  $d = json_decode($line, true);
+  if (!is_array($d)) continue;
+  if ($isAgentKey && !hash_equals((string)($d['key'] ?? ''), $key)) continue;
+  $rows[] = $d;
+}
+header('Content-Type: application/json; charset=utf-8');
+echo json_encode(['success' => true, 'logs' => $rows], JSON_UNESCAPED_UNICODE);`;
 
   const updateConfigField = (patch: Partial<AgentSmsForwarderConfig>) => {
     configDirtyRef.current = true;
@@ -160,11 +256,15 @@ export function AgentSmsForwarderTab({
               devices: res.config.devices,
               lastConnectedAt: res.config.lastConnectedAt,
               lastConnectedDevice: res.config.lastConnectedDevice,
+              lastSyncedAt: res.config.lastSyncedAt,
+              lastSyncStatus: res.config.lastSyncStatus,
+              lastSyncMessage: res.config.lastSyncMessage,
             }));
           }
           setLogs(res.logs || []);
           setDevices(res.devices || []);
           setPendingOrders(res.pendingOrders || []);
+          setSharedBridgeActive(Boolean(res.sharedBridgeActive));
         }
       } catch (err: unknown) {
         if (!silent) {
@@ -215,17 +315,67 @@ export function AgentSmsForwarderTab({
           simLabel: config.simLabel,
           autoMatchOrders: config.autoMatchOrders,
           matchTimeoutSeconds: config.matchTimeoutSeconds,
+          remoteSyncEnabled: config.remoteSyncEnabled !== false,
+          remoteViewUrl: (config.remoteViewUrl || "").trim(),
         },
       });
       if (res.success && res.config) {
         setConfig(res.config);
         configDirtyRef.current = false;
-        showToast(res.message || "Mobile brand & SMS settings saved.", "success");
+        showToast(res.message || "Mobile brand & remote polling settings saved.", "success");
       }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not save settings.", "error");
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleSyncRemote = async () => {
+    const cleanUrl = (config.remoteViewUrl || "").trim();
+    if (!cleanUrl && !sharedBridgeActive) {
+      showToast("Enter your Remote PHP View URL first.", "error");
+      return;
+    }
+    try {
+      setSyncingRemote(true);
+      if (configDirtyRef.current) {
+        const saveRes = await apiRequest<{
+          success: boolean;
+          config: AgentSmsForwarderConfig;
+        }>("/api/agent/sms/config", {
+          method: "PUT",
+          body: {
+            enabled: config.enabled,
+            mobileBrand: config.mobileBrand,
+            deviceModel: config.deviceModel,
+            simLabel: config.simLabel,
+            autoMatchOrders: config.autoMatchOrders,
+            matchTimeoutSeconds: config.matchTimeoutSeconds,
+            remoteSyncEnabled: config.remoteSyncEnabled !== false,
+            remoteViewUrl: cleanUrl,
+          },
+        });
+        if (saveRes.success && saveRes.config) {
+          setConfig(saveRes.config);
+          configDirtyRef.current = false;
+        }
+      }
+      const res = await apiRequest<{
+        success: boolean;
+        message?: string;
+        config?: AgentSmsForwarderConfig;
+        logs?: AgentSmsLogRecord[];
+        devices?: AgentSmsDeviceRecord[];
+      }>("/api/agent/sms/sync", { method: "POST" });
+      if (res.config) setConfig(res.config);
+      if (res.logs) setLogs(res.logs);
+      if (res.devices) setDevices(res.devices);
+      showToast(res.message || (res.success ? "Remote SMS pulled!" : "Sync failed."), res.success ? "success" : "error");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not pull remote SMS.", "error");
+    } finally {
+      setSyncingRemote(false);
     }
   };
 
@@ -530,7 +680,9 @@ export function AgentSmsForwarderTab({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <p className="text-[11px] text-indigo-200/75">
-                Server-generated key only. Click below to rotate instantly if compromised.
+                {config.phpBridgeKeySynced
+                  ? "Synced with cPanel API Bridge (sms-agent.php & sms-receiver.php)."
+                  : "Server-generated key only. Click below to rotate instantly if compromised."}
               </p>
               <button
                 type="button"
@@ -640,6 +792,105 @@ export function AgentSmsForwarderTab({
             </div>
           </div>
 
+          {/* Remote PHP View Polling (Works Even in Dev Preview Mode) */}
+          <div className="rounded-2xl border border-cyan-400/30 bg-[#050922] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Radio className="w-4 h-4 text-cyan-300" />
+                <h3 className="text-sm font-extrabold text-white">
+                  Remote PHP View Auto-Sync (Polling)
+                </h3>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-cyan-200">
+                <input
+                  type="checkbox"
+                  checked={config.remoteSyncEnabled !== false}
+                  onChange={(e) =>
+                    updateConfigField({ remoteSyncEnabled: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-cyan-400"
+                />
+                <span>{config.remoteSyncEnabled !== false ? "Polling Every 3s" : "Paused"}</span>
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-indigo-200/80 mb-1">
+                {sharedBridgeActive
+                  ? "Shared cPanel API Bridge is auto-polling every 3s (optional custom URL override below)"
+                  : "Remote SMS View URL (e.g. your public PHP bridge URL)"}
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={config.remoteViewUrl || ""}
+                  onChange={(e) => updateConfigField({ remoteViewUrl: e.target.value })}
+                  placeholder={
+                    sharedBridgeActive
+                      ? "Auto-connected via Shared API Bridge (leave blank or override)"
+                      : "https://api.veloralbillal.top/sms-view.php?key=..."
+                  }
+                  className="flex-1 min-h-[40px] rounded-xl border border-indigo-400/30 bg-[#080C2D] px-3 text-xs font-mono text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleSyncRemote()}
+                  disabled={syncingRemote || (!sharedBridgeActive && !(config.remoteViewUrl || "").trim())}
+                  className="min-h-[40px] px-3.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-extrabold text-cyan-200 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingRemote ? "animate-spin" : ""}`} />
+                  {syncingRemote ? "Pulling..." : "Pull Now"}
+                </button>
+              </div>
+              {config.lastSyncMessage && (
+                <p
+                  className={`mt-1.5 text-[11px] font-mono ${
+                    config.lastSyncStatus === "error"
+                      ? "text-rose-300"
+                      : "text-emerald-300"
+                  }`}
+                >
+                  {config.lastSyncMessage}
+                </p>
+              )}
+            </div>
+
+            <details className="rounded-xl border border-indigo-400/20 bg-[#080C2D] px-3 py-2 text-[11px] text-indigo-200/85">
+              <summary className="cursor-pointer font-bold text-cyan-200 select-none">
+                Multi-Key PHP Bridge Scripts (Optional Override for Custom cPanel)
+              </summary>
+              <p className="mt-2 leading-relaxed text-indigo-200/75">
+                Standard <code className="text-[#FACC15]">sms-agent.php</code> + <code className="text-[#FACC15]">sms-receiver.php</code> already sync with your 32-char key automatically. Only use these if setting up a separate custom PHP host:
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => copyValue("php-recv", phpReceiverBridgeCode, "sms-receiver.php")}
+                  className="min-h-[34px] px-3 rounded-lg border border-indigo-400/35 bg-[#10184D] hover:bg-[#19256E] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedId === "php-recv" ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  Copy sms-receiver.php
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copyValue("php-view", phpViewBridgeCode, "sms-view.php")}
+                  className="min-h-[34px] px-3 rounded-lg border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100 font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedId === "php-view" ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  Copy sms-view.php
+                </button>
+              </div>
+            </details>
+          </div>
+
           <div className="flex justify-end">
             <button
               type="submit"
@@ -665,7 +916,7 @@ export function AgentSmsForwarderTab({
 
             {isEphemeralPreview && (
               <div className="rounded-2xl border border-amber-400/35 bg-amber-950/35 px-3.5 py-2.5 text-[11px] text-amber-200 leading-relaxed">
-                Preview domain detected. Your phone app needs a public live domain (such as your cPanel site after uploading the built server) — private preview URLs cannot receive direct external phone requests. Random keys and SMS logs save directly on the server without needing MySQL.
+                Preview domain detected (<code className="text-white">ais-dev-*</code>). Google Cloud preview blocks direct phone requests, so either switch your Android app to your public Live domain or use <strong>Remote PHP View Auto-Sync (Polling)</strong> on the left to pull from your public PHP bridge every 3 seconds just like Admin SMS sync.
               </div>
             )}
 
@@ -716,7 +967,30 @@ export function AgentSmsForwarderTab({
 
               <div>
                 <p className="text-indigo-200/80 font-semibold mb-1">
-                  3. JSON Body Template (Header: <code className="text-white">X-Api-Key</code>)
+                  3. Agent Login &amp; Poll API Endpoint (<code className="text-cyan-200">/api/agent/sms/login</code> &amp; <code className="text-cyan-200">/poll</code>)
+                </p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 min-h-[40px] rounded-xl border border-indigo-400/25 bg-[#050922] px-3 py-2 font-mono text-[11px] text-emerald-200 truncate flex items-center">
+                    {revealKey ? agentPollLoginUrl : `${agentLoginEndpoint}?key=agk_••••••••&brand=${effectiveBrandParam}`}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copyValue("agent-login-url", agentPollLoginUrl, "Agent Login/Poll API URL")}
+                    className="min-h-[40px] px-3 rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedId === "agent-login-url" ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-300" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    Copy Login URL
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-indigo-200/80 font-semibold mb-1">
+                  4. JSON Body Template (Header: <code className="text-white">X-Api-Key</code>)
                 </p>
                 <pre className="rounded-xl border border-indigo-400/25 bg-[#050922] p-3 font-mono text-[11px] text-indigo-100 overflow-x-auto leading-relaxed">{`{
   "sender": "[from]",
@@ -729,7 +1003,8 @@ export function AgentSmsForwarderTab({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="text-[11px] text-indigo-200/75">
-                  Also works on <code className="text-cyan-200">/sms/receiver</code> &amp;{" "}
+                  Also works on <code className="text-cyan-200">/sms-agent.php</code>,{" "}
+                  <code className="text-cyan-200">/sms/receiver</code> &amp;{" "}
                   <code className="text-cyan-200">/sms-receiver.php</code>
                 </span>
                 <button

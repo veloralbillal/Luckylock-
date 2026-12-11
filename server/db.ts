@@ -3245,6 +3245,32 @@ export async function withTransaction<T>(fn: (db: LotteryDatabase) => Promise<T>
   return next;
 }
 
+export async function replaceFullDatabaseSnapshot(
+  nextDb: LotteryDatabase
+): Promise<{ safetyBackupFile: string | null; restoredDb: LotteryDatabase }> {
+  const run = async (): Promise<{ safetyBackupFile: string | null; restoredDb: LotteryDatabase }> => {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    let safetyBackupFile: string | null = null;
+    if (fs.existsSync(DB_FILE)) {
+      const fileName = `lottery_db.pre-restore.${Date.now()}.json`;
+      const target = path.join(DATA_DIR, fileName);
+      fs.copyFileSync(DB_FILE, target);
+      safetyBackupFile = fileName;
+    }
+
+    const cloned = structuredClone(nextDb);
+    persistDbToDisk(cloned);
+    memoryDb = null;
+    const restoredDb = loadDbFromDisk();
+    return { safetyBackupFile, restoredDb };
+  };
+  const next = writeQueue.then(run, run);
+  writeQueue = next.catch(() => undefined);
+  return next;
+}
+
 export function toPublicUser(user: User): PublicUser {
   return {
     id: user.id,

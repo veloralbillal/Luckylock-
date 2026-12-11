@@ -17,6 +17,8 @@ import {
   resolveSeoForRequest,
 } from "./server/services/seoService";
 import {
+  extractSmsApiKeyFromRequest,
+  syncAllAgentRemoteSmsViewLogs,
   syncRemoteSmsViewLogs,
   timingSafeEqualSmsKey,
 } from "./server/services/smsForwarderService";
@@ -113,11 +115,20 @@ function startServer() {
         req.url.startsWith(rawBaseUri + "/") ||
         req.url.startsWith(rawBaseUri + "?")
       ) {
-        req.url = req.url.slice(rawBaseUri.length) || "/";
+        const stripped = req.url.slice(rawBaseUri.length) || "/";
+        req.url = stripped;
+        req.originalUrl = stripped;
       }
       next();
     });
   }
+
+  const applyBaseUriToHtml = (html: string): string => {
+    if (!rawBaseUri || rawBaseUri === "/") return html;
+    return html
+      .replace(/(href|src)=["']\/(assets\/|src\/assets\/|manifest\.webmanifest|icon\.svg|apple-touch-icon\.png|og-share-cover\.jpg|pwa-[^"']+|sw\.js)/g, `$1="${rawBaseUri}/$2`)
+      .replace(/content=["']\/(og-share-cover\.jpg)/g, `content="${rawBaseUri}/$1`);
+  };
 
   // Baseline security headers (iframe-compatible for AI Studio preview)
   app.use((req, res, next) => {
@@ -198,7 +209,10 @@ function startServer() {
   const forwardToSmsReceiver = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const qIdx = req.originalUrl.indexOf("?");
     const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
-    const target = req.path.includes("agent-receiver") ? "/sms/agent-receiver" : "/sms/receiver";
+    const target =
+      req.path.includes("agent-receiver") || req.path.includes("/agent/sms/receiver")
+        ? "/sms/agent-receiver"
+        : "/sms/receiver";
     req.url = `${target}${qs}`;
     globalApiLimiter(req, res, () => {
       apiRouter(req, res, next);
@@ -208,27 +222,45 @@ function startServer() {
   app.all(
     [
       "/sms-receiver.php",
+      "/sms-agent.php",
       "/sms-receiver",
       "/sms/receiver",
       "/sms/agent-receiver",
       "/agent/sms/receiver",
+      "/agent/sms/connect",
+      "/agent/sms/login",
+      "/agent/sms/ping",
+      "/agent/sms/poll",
       "/webhook/sms",
     ],
-    forwardToSmsReceiver
+    (req, res, next) => {
+      if (
+        req.path.startsWith("/sms-agent.php") ||
+        req.path.startsWith("/agent/sms/connect") ||
+        req.path.startsWith("/agent/sms/login") ||
+        req.path.startsWith("/agent/sms/ping") ||
+        req.path.startsWith("/agent/sms/poll")
+      ) {
+        const qIdx = req.originalUrl.indexOf("?");
+        const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+        req.url = `${req.path}${qs}`;
+        globalApiLimiter(req, res, () => {
+          apiRouter(req, res, next);
+        });
+        return;
+      }
+      forwardToSmsReceiver(req, res, next);
+    }
   );
 
   // If someone pastes just the domain root URL + ?key=... into an Android SMS Forwarder app
   app.post("/", (req, res, next) => {
     const b = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
     const hasSmsSignal = Boolean(
-      req.headers["x-api-key"] ||
-        req.headers["x-secret-key"] ||
-        req.query.key ||
-        req.query.secret_key ||
-        req.query.api_key ||
-        b.key ||
-        b.secret_key ||
-        b.api_key ||
+      extractSmsApiKeyFromRequest(
+        { headers: req.headers, query: req.query as Record<string, unknown> },
+        b
+      ) ||
         b.message ||
         b.msg ||
         b.sender
@@ -242,16 +274,12 @@ function startServer() {
 
   app.get("/", (req, res, next) => {
     const hasKey = Boolean(
-      req.query.key ||
-        req.query.secret_key ||
-        req.query.api_key ||
-        req.headers["x-api-key"] ||
-        req.headers["x-secret-key"]
+      extractSmsApiKeyFromRequest(
+        { headers: req.headers, query: req.query as Record<string, unknown> },
+        {}
+      )
     );
-    const hasMsg = Boolean(
-      req.query.message || req.query.msg || req.query.text || req.query.test
-    );
-    if (hasKey && hasMsg) {
+    if (hasKey) {
       forwardToSmsReceiver(req, res, next);
       return;
     }
@@ -259,7 +287,10 @@ function startServer() {
   });
 
   app.get(["/sms-view.php", "/api/sms-view.php"], (req, res) => {
-    const key = String(req.query.key || "").trim();
+    const key = extractSmsApiKeyFromRequest(
+      { headers: req.headers, query: req.query as Record<string, unknown> },
+      {}
+    );
     const db = getDbSnapshot();
     const config = db.smsForwarderConfig || { secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m" };
     const isAdmin = timingSafeEqualSmsKey(key, config.secretKey || "");
@@ -427,10 +458,12 @@ function startServer() {
           runSafeCampaignSync();
           // Lightweight 1s scheduler tick (zero disk I/O unless a draw/transition triggers, overlap-guarded)
           setInterval(runSafeCampaignSync, 1_000);
-          // Background remote PHP SMS view sync every 3s (zero disk I/O unless new SMS arrives, overlap-guarded)
+          // Background remote PHP SMS view sync every 3s (Admin + all configured Agents, overlap-guarded)
           void syncRemoteSmsViewLogs(false).catch(() => {});
+          void syncAllAgentRemoteSmsViewLogs(false).catch(() => {});
           setInterval(() => {
             void syncRemoteSmsViewLogs(false).catch(() => {});
+            void syncAllAgentRemoteSmsViewLogs(false).catch(() => {});
           }, 3_000);
         });
       }
@@ -451,7 +484,13 @@ function startServer() {
     }
   };
 
-  if (process.env.NODE_ENV !== "production") {
+  const isRunningCompiledCjs =
+    typeof __filename === "string" &&
+    __filename.toLowerCase().endsWith(".cjs") &&
+    (path.basename(__dirname) === "dist" || path.basename(__dirname) === "prebuilt");
+  const hasViteInstalled = fs.existsSync(path.resolve(process.cwd(), "node_modules", "vite"));
+
+  if (process.env.NODE_ENV !== "production" && !isRunningCompiledCjs && hasViteInstalled) {
     import("vite")
       .then(({ createServer: createViteServer }) =>
         createViteServer({
@@ -571,6 +610,15 @@ function startServer() {
         },
       })
     );
+    const publicDir = path.resolve(process.cwd(), "public");
+    if (fs.existsSync(publicDir)) {
+      app.use(
+        express.static(publicDir, {
+          index: false,
+          redirect: false,
+        })
+      );
+    }
     app.get("*", (req, res) => {
       if (
         req.path.startsWith("/assets/") ||
@@ -596,12 +644,12 @@ function startServer() {
           db.settings?.siteName,
           db.settings?.siteTagline
         );
-        const finalHtml = seo.enabled
+        const withSeo = seo.enabled
           ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo))
           : rawHtml;
-        res.send(finalHtml);
+        res.send(applyBaseUriToHtml(withSeo));
       } catch {
-        res.send(rawHtml);
+        res.send(applyBaseUriToHtml(rawHtml));
       }
     });
   } else {

@@ -39,6 +39,7 @@ import {
   TicketPercent,
   Trash2,
   Trophy,
+  Upload,
   UserCheck,
   UserCog,
   Users,
@@ -266,6 +267,31 @@ export function AdminDashboard({
   const [referralConfigSaving, setReferralConfigSaving] = useState(false);
   const [schemaSql, setSchemaSql] = useState<string>("");
   const [editingShopProductId, setEditingShopProductId] = useState<string | null>(null);
+  const [backupSummary, setBackupSummary] = useState<{
+    siteName: string;
+    generatedAt: string;
+    counts: Record<string, number>;
+    modules: Array<{
+      id: string;
+      label: string;
+      description: string;
+      fileName: string;
+      recordCount: number;
+      mediaDirs: string[];
+      mediaFilesCount: number;
+      mediaTotalBytes: number;
+    }>;
+    mediaFilesCount: number;
+    mediaTotalBytes: number;
+    estimatedJsonBytes: number;
+  } | null>(null);
+  const [selectedExportModules, setSelectedExportModules] = useState<string[]>([]);
+  const [backupLoading, setBackupLoading] = useState(false);
+  const [backupDownloading, setBackupDownloading] = useState(false);
+  const [downloadingSingleModule, setDownloadingSingleModule] = useState<string | null>(null);
+  const [backupFile, setBackupFile] = useState<File | null>(null);
+  const [backupRestoring, setBackupRestoring] = useState(false);
+  const [backupConfirmOpen, setBackupConfirmOpen] = useState(false);
 
   const loadAdmin = useCallback(
     async (silent = false) => {
@@ -715,6 +741,155 @@ export function AdminDashboard({
       setSchemaSql(res.sql);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Failed to load schema.", "error");
+    }
+  };
+
+  const loadBackupSummary = useCallback(async () => {
+    if (currentUser.role !== "admin") return;
+    setBackupLoading(true);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        summary: {
+          siteName: string;
+          generatedAt: string;
+          counts: Record<string, number>;
+          modules: Array<{
+            id: string;
+            label: string;
+            description: string;
+            fileName: string;
+            recordCount: number;
+            mediaDirs: string[];
+            mediaFilesCount: number;
+            mediaTotalBytes: number;
+          }>;
+          mediaFilesCount: number;
+          mediaTotalBytes: number;
+          estimatedJsonBytes: number;
+        };
+      }>("/api/admin/backup/summary");
+      setBackupSummary(res.summary);
+      setSelectedExportModules((prev) =>
+        prev.length > 0
+          ? prev.filter((id) => res.summary.modules.some((m) => m.id === id))
+          : res.summary.modules.map((m) => m.id)
+      );
+    } catch {
+      // Non-blocking summary fetch
+    } finally {
+      setBackupLoading(false);
+    }
+  }, [currentUser.role]);
+
+  useEffect(() => {
+    if (tab === "settings" && currentUser.role === "admin") {
+      void loadBackupSummary();
+    }
+  }, [tab, currentUser.role, loadBackupSummary]);
+
+  const triggerDownloadFromEndpoint = async (endpointUrl: string, fallbackName: string) => {
+    const response = await fetch(endpointUrl, {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!response.ok) {
+      const errJson = (await response.json().catch(() => null)) as { message?: string } | null;
+      throw new Error(errJson?.message || `Backup download failed (HTTP ${response.status}).`);
+    }
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const matchName = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+    const fileName = matchName || fallbackName;
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadSelectedBackup = async (forceAll = false) => {
+    const allIds = (backupSummary?.modules || []).map((m) => m.id);
+    const chosen = forceAll ? allIds : selectedExportModules;
+    if (!forceAll && chosen.length === 0) {
+      showToast("Select at least one module to export.", "error");
+      return;
+    }
+    setBackupDownloading(true);
+    try {
+      const isFull = forceAll || (allIds.length > 0 && chosen.length >= allIds.length);
+      const query = isFull ? "" : `?modules=${encodeURIComponent(chosen.join(","))}`;
+      await triggerDownloadFromEndpoint(
+        `/api/admin/backup/export${query}`,
+        isFull
+          ? `full-platform-backup-${new Date().toISOString().slice(0, 10)}.zip`
+          : `selective-backup-${chosen.length}-modules.zip`
+      );
+      showToast(
+        isFull
+          ? "Full A-to-Z backup ZIP downloaded (includes separate module files + full DB + media)."
+          : `Exported ${chosen.length} selected module(s) as separate files inside ZIP.`,
+        "success"
+      );
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not export backup.", "error");
+    } finally {
+      setBackupDownloading(false);
+    }
+  };
+
+  const handleDownloadSingleModule = async (moduleId: string, format: "json" | "zip") => {
+    setDownloadingSingleModule(`${moduleId}:${format}`);
+    try {
+      const ext = format === "json" ? "json" : "zip";
+      await triggerDownloadFromEndpoint(
+        `/api/admin/backup/export?modules=${encodeURIComponent(moduleId)}&format=${format}`,
+        `${moduleId}-export-${new Date().toISOString().slice(0, 10)}.${ext}`
+      );
+      showToast(`Exported ${moduleId}.${ext} separately.`, "success");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Single module export failed.", "error");
+    } finally {
+      setDownloadingSingleModule(null);
+    }
+  };
+
+  const handleDownloadFullJsonBackup = async () => {
+    setBackupDownloading(true);
+    try {
+      await triggerDownloadFromEndpoint(
+        "/api/admin/backup/export?format=json",
+        `full-database-${new Date().toISOString().slice(0, 10)}.json`
+      );
+      showToast("Full database JSON downloaded (all 48 collections without heavy binary files).", "success");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Full JSON export failed.", "error");
+    } finally {
+      setBackupDownloading(false);
+    }
+  };
+
+  const handleRestoreFullBackup = async () => {
+    if (!backupFile) return;
+    setBackupRestoring(true);
+    try {
+      const res = await uploadBinaryFile<{
+        success: boolean;
+        message: string;
+        restoredFilesCount: number;
+      }>("/api/admin/backup/restore", backupFile);
+      showToast(res.message || "Backup restored successfully.", "success");
+      setBackupFile(null);
+      setBackupConfirmOpen(false);
+      await Promise.all([loadAdmin(), loadBackupSummary()]);
+      onRefreshPublic();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Backup restore failed.", "error");
+    } finally {
+      setBackupRestoring(false);
     }
   };
 
@@ -3352,6 +3527,346 @@ export function AdminDashboard({
                         </div>
                       </form>
                     )}
+
+                    {/* Full Platform A-to-Z Backup & Advanced Selective Module Export */}
+                    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                      <div className="bg-[#0B1221] px-4 sm:px-6 py-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start sm:items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                            <Database className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h3 className="text-base font-bold text-white">
+                              Advanced Selective &amp; Full Platform Backup / Restore (A to Z)
+                            </h3>
+                            <p className="text-xs text-slate-300 mt-0.5">
+                              Select individual modules (Categories, Blog, Users, Master Agents, Sub-Agents, Shop, Finance, Gateways, Settings) for separate export, or download &amp; restore everything together in one ZIP.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void loadBackupSummary()}
+                          disabled={backupLoading || currentUser.role !== "admin"}
+                          className="min-h-[38px] px-3 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${backupLoading ? "animate-spin" : ""}`} />
+                          Refresh Inventory
+                        </button>
+                      </div>
+
+                      <div className="p-4 sm:p-6 space-y-5">
+                        {backupSummary && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                              <p className="text-[11px] font-medium text-slate-500">Users / Agents Network</p>
+                              <p className="text-base font-bold font-mono text-slate-900 mt-0.5 tabular-nums">
+                                {backupSummary.counts.users || 0} / {backupSummary.counts.agents || 0} / {backupSummary.counts.subAgents || 0}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                users · agents · sub ({backupSummary.counts.agentApplications || 0} apps)
+                              </p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                              <p className="text-[11px] font-medium text-slate-500">Draws &amp; Finance</p>
+                              <p className="text-base font-bold font-mono text-slate-900 mt-0.5 tabular-nums">
+                                {backupSummary.counts.categories || 0} / {backupSummary.counts.lotteries || 0}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {backupSummary.counts.tickets || 0} tkt · {backupSummary.counts.payments || 0} dep · {backupSummary.counts.withdrawals || 0} w/d
+                              </p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                              <p className="text-[11px] font-medium text-slate-500">Shop, Tasks &amp; Support</p>
+                              <p className="text-base font-bold font-mono text-slate-900 mt-0.5 tabular-nums">
+                                {backupSummary.counts.shopItems || 0} / {backupSummary.counts.blogPosts || 0} / {backupSummary.counts.banners || 0}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {backupSummary.counts.microTasks || 0} tasks · {backupSummary.counts.liveSupportChats || 0} chats · {backupSummary.counts.auditLogs || 0} logs
+                              </p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                              <p className="text-[11px] font-medium text-slate-500">All 7 Upload Folders</p>
+                              <p className="text-base font-bold font-mono text-slate-900 mt-0.5 tabular-nums">
+                                {backupSummary.mediaFilesCount} files
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {((backupSummary.mediaTotalBytes + backupSummary.estimatedJsonBytes) / (1024 * 1024)).toFixed(2)} MB total
+                              </p>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Selective Separate Module Export Selector */}
+                        {backupSummary?.modules && backupSummary.modules.length > 0 && (
+                          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <div>
+                                <p className="text-sm font-bold text-slate-900">
+                                  Select Modules to Export Separately ({selectedExportModules.length}/{backupSummary.modules.length} selected)
+                                </p>
+                                <p className="text-xs text-slate-600 mt-0.5">
+                                  Every checked module exports as its own separate <span className="font-mono">modules/*.json</span> file (+ matching media folder). Or click <span className="font-semibold">JSON</span> / <span className="font-semibold">ZIP</span> on any single module.
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedExportModules(backupSummary.modules.map((m) => m.id))
+                                  }
+                                  className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer"
+                                >
+                                  Select All
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedExportModules([
+                                      "settings_brand",
+                                      "gateways",
+                                      "integrations",
+                                      "banners_tasks_promos",
+                                      "referrals",
+                                      "categories",
+                                    ])
+                                  }
+                                  className="min-h-[34px] px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-900 cursor-pointer"
+                                >
+                                  Website Config Only
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedExportModules(["categories", "blog", "users", "agents", "sub_agents"])
+                                  }
+                                  className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer"
+                                >
+                                  People, Blog &amp; Categories
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedExportModules([])}
+                                  className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-600 cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                              {backupSummary.modules.map((mod) => {
+                                const checked = selectedExportModules.includes(mod.id);
+                                const isJsonBusy = downloadingSingleModule === `${mod.id}:json`;
+                                const isZipBusy = downloadingSingleModule === `${mod.id}:zip`;
+                                const hasMedia = mod.mediaFilesCount > 0;
+                                return (
+                                  <div
+                                    key={mod.id}
+                                    className={`rounded-xl border p-3 flex items-start justify-between gap-3 transition-colors ${
+                                      checked
+                                        ? "border-slate-900 bg-white"
+                                        : "border-slate-200 bg-white/70 opacity-85"
+                                    }`}
+                                  >
+                                    <label className="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setSelectedExportModules((prev) =>
+                                            prev.includes(mod.id)
+                                              ? prev.filter((id) => id !== mod.id)
+                                              : [...prev, mod.id]
+                                          )
+                                        }
+                                        className="mt-1 h-4 w-4 accent-[#0D1A36] cursor-pointer shrink-0"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="text-xs font-bold text-slate-900">
+                                            {mod.label}
+                                          </span>
+                                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 tabular-nums">
+                                            {mod.recordCount} rec
+                                            {hasMedia ? ` · ${mod.mediaFilesCount} files` : ""}
+                                          </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                                          {mod.description}
+                                        </p>
+                                      </div>
+                                    </label>
+
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(downloadingSingleModule) || currentUser.role !== "admin"}
+                                        onClick={() => void handleDownloadSingleModule(mod.id, "json")}
+                                        title={`Download ${mod.fileName} only`}
+                                        className="min-h-[30px] px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer disabled:opacity-50"
+                                      >
+                                        {isJsonBusy ? "..." : ".JSON"}
+                                      </button>
+                                      {hasMedia && (
+                                        <button
+                                          type="button"
+                                          disabled={Boolean(downloadingSingleModule) || currentUser.role !== "admin"}
+                                          onClick={() => void handleDownloadSingleModule(mod.id, "zip")}
+                                          title={`Download ${mod.label} + media files (.zip)`}
+                                          className="min-h-[30px] px-2.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-bold text-amber-900 cursor-pointer disabled:opacity-50"
+                                        >
+                                          {isZipBusy ? "..." : ".ZIP"}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          {/* Step 1: Export Selected or Full ZIP */}
+                          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col justify-between gap-4">
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                <Download className="w-4 h-4 text-emerald-700" />
+                                1. Download Selected / Full Backup (.ZIP)
+                              </p>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                Exports every checked module into its own separate file (<span className="font-mono">modules/categories.json</span>, <span className="font-mono">blog.json</span>, <span className="font-mono">users.json</span>, <span className="font-mono">agents.json</span>, <span className="font-mono">sub_agents.json</span>, etc.). When all modules are selected, it also includes the full A-to-Z snapshot.
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void handleDownloadSelectedBackup(false)}
+                                disabled={
+                                  backupDownloading ||
+                                  selectedExportModules.length === 0 ||
+                                  currentUser.role !== "admin"
+                                }
+                                className="flex-1 min-w-[190px] min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
+                              >
+                                {backupDownloading ? (
+                                  <RefreshCw className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Download className="w-4 h-4" />
+                                )}
+                                {backupDownloading
+                                  ? "Packing Archive..."
+                                  : `Export Selected (${selectedExportModules.length}) as .ZIP`}
+                              </button>
+                              {backupSummary?.modules &&
+                                selectedExportModules.length < backupSummary.modules.length && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDownloadSelectedBackup(true)}
+                                    disabled={backupDownloading || currentUser.role !== "admin"}
+                                    className="min-h-[44px] rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 px-3.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    Full A-to-Z .ZIP
+                                  </button>
+                                )}
+                              <button
+                                type="button"
+                                onClick={() => void handleDownloadFullJsonBackup()}
+                                disabled={backupDownloading || currentUser.role !== "admin"}
+                                title="Download complete A-to-Z database JSON without heavy media/APK binaries"
+                                className="min-h-[44px] rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 px-3.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                Full DB (.JSON)
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Step 2: Upload & Restore */}
+                          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 flex flex-col justify-between gap-3">
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                <Upload className="w-4 h-4 text-amber-700" />
+                                2. Upload &amp; Restore (.ZIP or .JSON)
+                              </p>
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                Supports Full A-to-Z <span className="font-mono font-semibold">.zip</span> backups, Selective Module <span className="font-mono font-semibold">.zip</span> archives, standalone Module <span className="font-mono font-semibold">.json</span> files (e.g. categories, blog, agents, sub-agents), or <span className="font-mono font-semibold">lottery_db.json</span>.
+                              </p>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                              <label className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer truncate">
+                                <Upload className="w-4 h-4 text-slate-500 shrink-0" />
+                                <span className="truncate">
+                                  {backupFile
+                                    ? `${backupFile.name} (${(backupFile.size / 1024).toFixed(1)} KB)`
+                                    : "Choose .zip or .json backup file..."}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept=".zip,.json,application/zip,application/json"
+                                  disabled={backupRestoring || currentUser.role !== "admin"}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0] || null;
+                                    setBackupFile(f);
+                                    setBackupConfirmOpen(false);
+                                    e.target.value = "";
+                                  }}
+                                  className="hidden"
+                                />
+                              </label>
+
+                              {backupFile && !backupConfirmOpen && (
+                                <button
+                                  type="button"
+                                  onClick={() => setBackupConfirmOpen(true)}
+                                  disabled={backupRestoring || currentUser.role !== "admin"}
+                                  className="min-h-[42px] px-4 rounded-xl bg-[#0D1A36] hover:bg-slate-900 text-amber-300 text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                >
+                                  Restore Now
+                                </button>
+                              )}
+                            </div>
+
+                            {backupFile && backupConfirmOpen && (
+                              <div className="rounded-xl border border-rose-200 bg-white p-3 space-y-2">
+                                <p className="text-xs font-semibold text-rose-700">
+                                  Ready to import/restore from <span className="font-mono">{backupFile.name}</span>. A safety copy of current data is saved first. Continue?
+                                </p>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRestoreFullBackup()}
+                                    disabled={backupRestoring}
+                                    className="min-h-[36px] px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {backupRestoring ? (
+                                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                    )}
+                                    {backupRestoring ? "Restoring..." : "Confirm Restore"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={backupRestoring}
+                                    onClick={() => {
+                                      setBackupConfirmOpen(false);
+                                      setBackupFile(null);
+                                    }}
+                                    className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
 
                     {/* MySQL Schema Blueprint Viewer */}
                     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">

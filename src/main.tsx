@@ -28,7 +28,14 @@ class AppErrorBoundary extends React.Component<
       msg.includes("Failed to fetch dynamically imported module") ||
       msg.includes("error loading dynamically imported module") ||
       msg.includes("Importing a module script failed") ||
-      msg.includes("Loading chunk")
+      msg.includes("Loading chunk") ||
+      msg.includes("Invalid hook call") ||
+      msg.includes("reading 'useState'") ||
+      msg.includes("reading 'useEffect'") ||
+      msg.includes("reading 'useRef'") ||
+      msg.includes("reading 'useContext'") ||
+      msg.includes("reading 'useMemo'") ||
+      msg.includes("reading 'useCallback'")
     ) {
       if (typeof window !== "undefined") {
         const key = "lw_boundary_dyn_retry";
@@ -60,9 +67,12 @@ class AppErrorBoundary extends React.Component<
 
   render() {
     if (this.state.error) {
+      const msg = this.state.error.message || "";
       const isDyn =
-        this.state.error.message?.includes("Failed to fetch dynamically imported module") ||
-        this.state.error.message?.includes("dynamically imported module");
+        msg.includes("Failed to fetch dynamically imported module") ||
+        msg.includes("dynamically imported module") ||
+        msg.includes("Invalid hook call") ||
+        msg.includes("reading 'useState'");
 
       return (
         <div className="min-h-screen flex items-center justify-center bg-[#060D1E] text-slate-100 p-6">
@@ -73,7 +83,7 @@ class AppErrorBoundary extends React.Component<
             <p className="text-xs text-slate-300 break-words leading-relaxed">
               {isDyn
                 ? "The application was updated or reloaded on the server. Click Reload to load the latest version."
-                : this.state.error.message || "Unexpected application error."}
+                : msg || "Unexpected application error."}
             </p>
             <div className="flex items-center justify-center gap-2 pt-2">
               <button

@@ -1412,7 +1412,15 @@ export type SmtpEmailTrigger =
 
 export interface PublicSmtpConfig {
   enabled: boolean;
-  providerPreset: "custom" | "gmail" | "brevo" | "zoho" | "cpanel";
+  providerPreset:
+    | "custom"
+    | "gmail"
+    | "brevo"
+    | "zoho"
+    | "cpanel"
+    | "cpanel_https"
+    | "brevo_api"
+    | "resend_api";
   host: string;
   port: number;
   secure: boolean;
@@ -2265,6 +2273,13 @@ export interface AgentSmsForwarderConfig {
   simLabel: string;
   autoMatchOrders: boolean;
   matchTimeoutSeconds: number;
+  remoteSyncEnabled?: boolean;
+  remoteViewUrl?: string;
+  lastSyncedAt?: string | null;
+  lastSyncStatus?: "ok" | "error" | "idle" | null;
+  lastSyncMessage?: string | null;
+  phpBridgeKeySynced?: boolean;
+  deletedSmsSignatures?: string[];
   devices: AgentSmsDeviceRecord[];
   lastConnectedAt: string | null;
   lastConnectedDevice: string | null;
@@ -2302,4 +2317,12 @@ export interface AgentSmsDataResponse {
   logs: AgentSmsLogRecord[];
   devices: AgentSmsDeviceRecord[];
   pendingOrders: AgentSmsPendingOrder[];
+  sharedBridgeActive?: boolean;
+  syncInfo?: {
+    syncedCount: number;
+    matchedCount: number;
+    status: "ok" | "error" | "skipped";
+    message: string;
+    lastCheckedAt?: string;
+  };
 }

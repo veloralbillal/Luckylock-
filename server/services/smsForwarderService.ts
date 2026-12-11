@@ -449,11 +449,28 @@ interface ParsedRemoteSmsRow {
   sender: string;
   device: string;
   message: string;
+  agentName?: string;
+  remoteKey?: string;
+  mobileBrand?: string;
+  deviceModel?: string;
 }
 
-function parseRemoteSmsResponse(bodyText: string): ParsedRemoteSmsRow[] {
+export interface ParsedRemoteAgentKeyRow {
+  agentName: string;
+  maskedKey: string;
+  device: string;
+  status: string;
+  createdAt: string;
+  lastSeen: string;
+  idx: number;
+}
+
+export function parseRemoteSmsViewPage(bodyText: string): {
+  smsRows: ParsedRemoteSmsRow[];
+  agentKeyRows: ParsedRemoteAgentKeyRow[];
+} {
   const trimmed = bodyText.trim();
-  if (!trimmed) return [];
+  if (!trimmed) return { smsRows: [], agentKeyRows: [] };
 
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
@@ -465,32 +482,165 @@ function parseRemoteSmsResponse(bodyText: string): ParsedRemoteSmsRow[] {
           : Array.isArray(json?.data)
             ? json.data
             : [];
-      return arr
-        .filter((item: any) => item && (item.message || item.msg || item.text))
-        .map((item: any) => ({
-          receivedAt: sanitizeText(String(item.received_at || item.receivedAt || item.time || ""), 60),
-          sender: sanitizeText(String(item.sender || item.from || "SMS"), 50),
-          device: sanitizeText(String(item.device || item.device_name || "Remote Device"), 80),
-          message: String(item.message || item.msg || item.text || "").trim(),
-        }));
+      const smsRows: ParsedRemoteSmsRow[] = arr
+        .filter(
+          (item: any) =>
+            item &&
+            (item.message ||
+              item.msg ||
+              item.text ||
+              /^(login|connect|ping)$/i.test(String(item.action || item.type || "")))
+        )
+        .map((item: any) => {
+          const actionTag = String(item.action || item.type || "").trim();
+          const rawMsg = String(item.message || item.msg || item.text || "").trim();
+          const message =
+            rawMsg ||
+            (actionTag
+              ? `APP_${actionTag.toUpperCase()}`
+              : "Android SMS Forwarder connected via Agent Key");
+          const sender =
+            sanitizeText(
+              String(item.sender || item.from || (actionTag ? `AGENT_${actionTag.toUpperCase()}` : "SMS")),
+              50
+            ) || "SMS";
+          const rawAgent = sanitizeText(String(item.agent || item.agent_name || item.agentName || ""), 60);
+          return {
+            receivedAt: sanitizeText(String(item.received_at || item.receivedAt || item.time || ""), 60),
+            sender,
+            device: sanitizeText(String(item.device || item.device_name || item.model || "Remote Device"), 80),
+            message,
+            agentName: rawAgent && rawAgent !== "—" && rawAgent !== "-" ? rawAgent : undefined,
+            remoteKey: sanitizeText(
+              String(item.key || item.agentKey || item.agent_key || item.secretKey || item.secret_key || ""),
+              160
+            ) || undefined,
+            mobileBrand: sanitizeText(String(item.brand || item.mobileBrand || item.mobile_brand || ""), 40) || undefined,
+            deviceModel: sanitizeText(String(item.model || item.deviceModel || item.device_model || ""), 60) || undefined,
+          };
+        });
+      const agentKeyRows: ParsedRemoteAgentKeyRow[] = Array.isArray(json?.agentKeys)
+        ? json.agentKeys.map((k: any, i: number) => ({
+            agentName: sanitizeText(String(k?.agent_name || k?.agentName || ""), 60),
+            maskedKey: sanitizeText(String(k?.maskedKey || k?.key || ""), 40),
+            device: sanitizeText(String(k?.device || ""), 80),
+            status: sanitizeText(String(k?.status || ""), 24).toLowerCase(),
+            createdAt: sanitizeText(String(k?.created_at || k?.createdAt || ""), 60),
+            lastSeen: sanitizeText(String(k?.last_seen || k?.lastSeen || ""), 60),
+            idx: Number.isFinite(Number(k?.idx)) ? Number(k.idx) : i,
+          }))
+        : [];
+      return { smsRows, agentKeyRows };
     } catch {
       // Fall through to HTML parsing
     }
   }
 
-  const rows: ParsedRemoteSmsRow[] = [];
-  const trMatches = bodyText.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi);
-  for (const tr of trMatches) {
-    const rowHtml = tr[1];
-    if (/<th\b/i.test(rowHtml)) continue;
-    const tds = Array.from(rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)).map((m) =>
-      stripHtmlTags(m[1])
-    );
-    if (tds.length >= 4) {
+  const smsRows: ParsedRemoteSmsRow[] = [];
+  const agentKeyRows: ParsedRemoteAgentKeyRow[] = [];
+  const tableBlocks = Array.from(bodyText.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)).map((m) => m[1]);
+  const htmlSegments = tableBlocks.length > 0 ? tableBlocks : [bodyText];
+
+  for (const segment of htmlSegments) {
+    const trMatches = Array.from(segment.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi));
+    let headers: string[] = [];
+    let keyRowCounter = 0;
+
+    for (const tr of trMatches) {
+      const rowHtml = tr[1];
+      if (/<th\b/i.test(rowHtml)) {
+        headers = Array.from(rowHtml.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)).map((m) =>
+          stripHtmlTags(m[1]).toLowerCase()
+        );
+        continue;
+      }
+
+      const tds = Array.from(rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)).map((m) =>
+        stripHtmlTags(m[1])
+      );
+      if (tds.length < 4) continue;
+
+      const lastCell = (tds[tds.length - 1] || "").trim().toLowerCase();
+      const isAgentKeysTable =
+        (headers.some((h) => h === "action" || h === "status" || h === "last seen" || h === "created") &&
+          !headers.some((h) => h.includes("message") || h.includes("sms") || h.includes("body"))) ||
+        (tds.length >= 6 && (lastCell === "block" || lastCell === "unblock"));
+
+      if (isAgentKeysTable) {
+        const idxMatch = rowHtml.match(/name=["']idx["'][^>]*value=["'](\d+)["']/i);
+        const idx = idxMatch ? Number(idxMatch[1]) : keyRowCounter;
+        keyRowCounter += 1;
+
+        const idxAgent = headers.findIndex((h) => h === "agent" || h.includes("agent"));
+        const idxKey = headers.findIndex((h) => h === "key" || h.includes("key"));
+        const idxDevice = headers.findIndex((h) => h === "device" || h.includes("device"));
+        const idxStatus = headers.findIndex((h) => h === "status");
+        const idxCreated = headers.findIndex((h) => h === "created");
+        const idxLastSeen = headers.findIndex((h) => h.includes("last seen"));
+
+        const agentName = sanitizeText((idxAgent >= 0 ? tds[idxAgent] : tds[0]) || "", 60);
+        const maskedKey = sanitizeText((idxKey >= 0 ? tds[idxKey] : tds[1]) || "", 40);
+        const device = sanitizeText((idxDevice >= 0 ? tds[idxDevice] : tds[2]) || "", 80);
+        const status = sanitizeText((idxStatus >= 0 ? tds[idxStatus] : tds[3]) || "", 24).toLowerCase();
+        const createdAt = sanitizeText((idxCreated >= 0 ? tds[idxCreated] : tds[4]) || "", 60);
+        const rawLastSeen = sanitizeText((idxLastSeen >= 0 ? tds[idxLastSeen] : tds[5]) || "", 60);
+        const lastSeen = rawLastSeen === "—" || rawLastSeen === "-" ? "" : rawLastSeen;
+
+        if (agentName) {
+          agentKeyRows.push({
+            agentName,
+            maskedKey,
+            device,
+            status,
+            createdAt,
+            lastSeen,
+            idx,
+          });
+        }
+        continue;
+      }
+
+      if (headers.length >= 4 && tds.length === headers.length) {
+        const idxTime = headers.findIndex((h) => /(time|somoy|date|received)/.test(h));
+        const idxSender = headers.findIndex((h) => /(sender|from)/.test(h));
+        const idxDevice = headers.findIndex((h) => /(device|phone)/.test(h));
+        const idxBrand = headers.findIndex((h) => /(brand)/.test(h));
+        const idxModel = headers.findIndex((h) => /(model)/.test(h));
+        const idxAgent = headers.findIndex((h) => /^agent\b/.test(h));
+        const idxKey = headers.findIndex((h) => /(key|token)/.test(h));
+        const idxMsg = headers.findIndex((h) => /(message|sms|body|text)/.test(h));
+
+        const receivedAt = idxTime >= 0 ? tds[idxTime] : tds[0];
+        const sender = idxSender >= 0 ? tds[idxSender] : tds[1];
+        const device = idxDevice >= 0 ? tds[idxDevice] : tds[2];
+        const rawAgentCell = idxAgent >= 0 ? tds[idxAgent].trim() : "";
+        const agentName =
+          rawAgentCell && rawAgentCell !== "—" && rawAgentCell !== "-"
+            ? sanitizeText(rawAgentCell, 60)
+            : undefined;
+        const rawKeyCell = idxKey >= 0 ? tds[idxKey] : "";
+        const message = idxMsg >= 0 ? tds[idxMsg] : tds[tds.length - 1];
+        if (message) {
+          smsRows.push({
+            receivedAt: sanitizeText(receivedAt, 60) || new Date().toISOString(),
+            sender: sanitizeText(sender || "SMS", 50) || "SMS",
+            device: sanitizeText(device || "Remote Device", 80) || "Remote Device",
+            message: message.trim(),
+            agentName,
+            remoteKey: /^(?:agk_[A-Za-z0-9_-]{8,}|[a-f0-9]{32})$/i.test(rawKeyCell.trim())
+              ? rawKeyCell.trim()
+              : undefined,
+            mobileBrand: idxBrand >= 0 ? sanitizeText(tds[idxBrand], 40) || undefined : undefined,
+            deviceModel: idxModel >= 0 ? sanitizeText(tds[idxModel], 60) || undefined : undefined,
+          });
+        }
+        continue;
+      }
+
       const [receivedAt, sender, device, ...rest] = tds;
       const message = rest.join(" ").trim();
       if (message) {
-        rows.push({
+        smsRows.push({
           receivedAt: sanitizeText(receivedAt, 60) || new Date().toISOString(),
           sender: sanitizeText(sender || "SMS", 50) || "SMS",
           device: sanitizeText(device || "Remote Device", 80) || "Remote Device",
@@ -499,7 +649,11 @@ function parseRemoteSmsResponse(bodyText: string): ParsedRemoteSmsRow[] {
       }
     }
   }
-  return rows;
+  return { smsRows, agentKeyRows };
+}
+
+function parseRemoteSmsResponse(bodyText: string): ParsedRemoteSmsRow[] {
+  return parseRemoteSmsViewPage(bodyText).smsRows;
 }
 
 export function buildSmsSignature(row: {
@@ -545,8 +699,16 @@ export async function syncRemoteSmsViewLogs(force = false): Promise<{
 }> {
   if (activeRemoteSyncPromise) return activeRemoteSyncPromise;
 
-  activeRemoteSyncPromise = (async () => {
+  let settled = false;
+  const syncPromise = (async (): Promise<{
+    syncedCount: number;
+    matchedCount: number;
+    status: "ok" | "error" | "skipped";
+    message: string;
+    lastCheckedAt?: string;
+  }> => {
     try {
+      await Promise.resolve();
       const snap = getDbSnapshot();
       const cfg: SmsForwarderConfig | undefined = snap.smsForwarderConfig;
       if (!cfg || !cfg.enabled) {
@@ -760,11 +922,15 @@ export async function syncRemoteSmsViewLogs(force = false): Promise<{
         lastCheckedAt: lastRemoteCheckedAt,
       };
     } finally {
+      settled = true;
       activeRemoteSyncPromise = null;
     }
   })();
 
-  return activeRemoteSyncPromise;
+  if (!settled) {
+    activeRemoteSyncPromise = syncPromise;
+  }
+  return syncPromise;
 }
 
 export const AGENT_MOBILE_BRANDS = [
@@ -803,13 +969,240 @@ export function generateAgentSmsRandomKey(
   const blocked = new Set<string>(existingAgentKeys.filter(Boolean));
   if (adminKey) blocked.add(adminKey);
 
+  // Use 32-char hex so keys match cPanel sms-agent.php / sms-receiver.php (strlen === 32)
   for (let i = 0; i < 16; i += 1) {
-    const candidate = `agk_${crypto.randomBytes(24).toString("base64url")}`;
+    const candidate = crypto.randomBytes(16).toString("hex");
     if (!blocked.has(candidate)) {
       return candidate;
     }
   }
-  return `agk_${crypto.randomBytes(32).toString("base64url")}`;
+  return crypto.randomBytes(16).toString("hex");
+}
+
+export async function provisionAgentKeyOnRemotePhpBridge(
+  remoteViewUrl: string,
+  agentUsername: string,
+  revokePrevious = false
+): Promise<{ ok: boolean; key?: string; message?: string }> {
+  const cleanUrl = (remoteViewUrl || "").trim();
+  if (!cleanUrl || !isValidRemoteSmsUrl(cleanUrl)) {
+    return { ok: false, message: "No valid remote PHP View URL configured" };
+  }
+  let masterKey = "";
+  try {
+    const parsed = new URL(cleanUrl);
+    masterKey = (parsed.searchParams.get("key") || "").trim();
+  } catch {
+    return { ok: false, message: "Invalid remote PHP View URL" };
+  }
+  if (!masterKey) {
+    return { ok: false, message: "Remote PHP View URL is missing ?key=" };
+  }
+
+  const cleanAgentName = sanitizeText(agentUsername, 50).trim();
+  if (!cleanAgentName) {
+    return { ok: false, message: "Agent username is empty" };
+  }
+
+  const postForm = async (params: Record<string, string>) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const resp = await fetch(cleanUrl, {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Cache-Control": "no-cache, no-store, max-age=0",
+        },
+        body: new URLSearchParams(params).toString(),
+        signal: controller.signal,
+      });
+      const text = await resp.text();
+      return { ok: resp.ok, status: resp.status, text };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    if (revokePrevious) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const listResp = await fetch(appendCacheBuster(cleanUrl), {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (listResp.ok) {
+          const listHtml = await listResp.text();
+          const { agentKeyRows } = parseRemoteSmsViewPage(listHtml);
+          for (const row of agentKeyRows) {
+            if (
+              row.agentName.toLowerCase() === cleanAgentName.toLowerCase() &&
+              row.status === "active"
+            ) {
+              await postForm({
+                key: masterKey,
+                action: "block",
+                idx: String(row.idx),
+              });
+            }
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    const genRes = await postForm({
+      key: masterKey,
+      action: "generate",
+      agent_name: cleanAgentName,
+    });
+    if (!genRes.ok) {
+      return {
+        ok: false,
+        message: `Remote PHP bridge returned HTTP ${genRes.status}`,
+      };
+    }
+
+    const match = genRes.text.match(/<code[^>]*>\s*([a-f0-9]{32})\s*<\/code>/i);
+    if (!match || !match[1]) {
+      return {
+        ok: false,
+        message: "Remote PHP bridge did not return a 32-char agent key",
+      };
+    }
+    return { ok: true, key: match[1].trim() };
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : "Could not reach remote PHP bridge",
+    };
+  }
+}
+
+export async function ensureAgentPhpBridgeKey(
+  agentId: string,
+  forceRegenerate = false
+): Promise<AgentSmsForwarderConfig | null> {
+  const snap = getDbSnapshot();
+  const agent = (snap.agents || []).find((a) => a.id === agentId);
+  if (!agent) return null;
+
+  const existingCfg = (snap.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+  const adminBridgeUrl = (snap.smsForwarderConfig?.remoteViewUrl || "").trim();
+  const bridgeUrl = (existingCfg?.remoteViewUrl || "").trim() || adminBridgeUrl;
+
+  const needsSync =
+    forceRegenerate ||
+    !existingCfg ||
+    !existingCfg.secretKey ||
+    existingCfg.secretKey.startsWith("agk_") ||
+    !existingCfg.phpBridgeKeySynced;
+
+  if (!needsSync) {
+    return existingCfg;
+  }
+
+  let provisionedKey = "";
+  let syncedToBridge = false;
+
+  if (bridgeUrl && isValidRemoteSmsUrl(bridgeUrl)) {
+    const prov = await provisionAgentKeyOnRemotePhpBridge(
+      bridgeUrl,
+      agent.username,
+      true
+    );
+    if (prov.ok && prov.key) {
+      provisionedKey = prov.key;
+      syncedToBridge = true;
+    }
+  }
+
+  return await withTransaction((dbState) => {
+    const liveAgent = (dbState.agents || []).find((a) => a.id === agentId);
+    if (!liveAgent) return null;
+    const liveCfg = ensureAgentSmsConfigInTransaction(dbState, liveAgent);
+    if (provisionedKey) {
+      liveCfg.secretKey = provisionedKey;
+      liveCfg.phpBridgeKeySynced = true;
+      liveCfg.updatedAt = new Date().toISOString();
+    } else if (forceRegenerate || !liveCfg.secretKey || liveCfg.secretKey.startsWith("agk_")) {
+      const otherKeys = (dbState.agentSmsConfigs || [])
+        .filter((c) => c.agentId !== liveAgent.id)
+        .map((c) => c.secretKey);
+      liveCfg.secretKey = generateAgentSmsRandomKey(
+        otherKeys,
+        dbState.smsForwarderConfig?.secretKey || ""
+      );
+      liveCfg.phpBridgeKeySynced = syncedToBridge;
+      liveCfg.updatedAt = new Date().toISOString();
+    }
+    return { ...liveCfg, devices: [...(liveCfg.devices || [])] };
+  });
+}
+
+export function extractSmsApiKeyFromRequest(
+  req: {
+    headers: Record<string, string | string[] | undefined>;
+    query: Record<string, unknown>;
+  },
+  body: Record<string, unknown> = {}
+): string {
+  const readHeader = (name: string): string => {
+    const val = req.headers[name];
+    return Array.isArray(val) ? String(val[0] || "") : String(val || "");
+  };
+  const authHeader = readHeader("authorization").trim();
+  const bearerOrRaw = authHeader.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : authHeader;
+
+  const candidates = [
+    readHeader("x-api-key"),
+    readHeader("x-secret-key"),
+    readHeader("secret-key"),
+    readHeader("api-key"),
+    readHeader("x-agent-key"),
+    readHeader("x-auth-key"),
+    bearerOrRaw,
+    req.query.key,
+    req.query.secret_key,
+    req.query.api_key,
+    req.query.secretKey,
+    req.query.apiKey,
+    req.query.secret,
+    req.query.token,
+    req.query.k,
+    body.key,
+    body.secret_key,
+    body.api_key,
+    body.secretKey,
+    body.apiKey,
+    body.secret,
+    body.token,
+    body.k,
+  ];
+
+  for (const raw of candidates) {
+    let val = String(raw || "").replace(/[\u200B-\u200D\uFEFF"'`\r\n]/g, "").trim();
+    if (!val) continue;
+    if (/^https?:\/\//i.test(val) || val.includes("?key=") || val.includes("&key=")) {
+      try {
+        const parsed = new URL(val.startsWith("http") ? val : `https://dummy.local/${val.replace(/^\/+/, "")}`);
+        const qk = parsed.searchParams.get("key") || parsed.searchParams.get("secret_key") || parsed.searchParams.get("api_key");
+        if (qk) val = qk.trim();
+      } catch {
+        const agkMatch = val.match(/agk_[A-Za-z0-9_-]{8,}/);
+        if (agkMatch) val = agkMatch[0];
+      }
+    }
+    if (val) return val;
+  }
+  return "";
 }
 
 export function ensureAgentSmsConfigInTransaction(
@@ -831,6 +1224,10 @@ export function ensureAgentSmsConfigInTransaction(
     if (!Array.isArray(existing.devices)) existing.devices = [];
     if (!existing.mobileBrand) existing.mobileBrand = "Auto-Detect";
     if (!existing.simLabel) existing.simLabel = "SIM 1";
+    if (existing.remoteSyncEnabled === undefined) existing.remoteSyncEnabled = true;
+    if (existing.remoteViewUrl === undefined) existing.remoteViewUrl = "";
+    if (existing.lastSyncStatus === undefined) existing.lastSyncStatus = "idle";
+    if (!Array.isArray(existing.deletedSmsSignatures)) existing.deletedSmsSignatures = [];
     existing.agentUsername = agent.username;
     return existing;
   }
@@ -849,6 +1246,12 @@ export function ensureAgentSmsConfigInTransaction(
     simLabel: "SIM 1",
     autoMatchOrders: true,
     matchTimeoutSeconds: 300,
+    remoteSyncEnabled: true,
+    remoteViewUrl: "",
+    lastSyncedAt: null,
+    lastSyncStatus: "idle",
+    lastSyncMessage: "",
+    deletedSmsSignatures: [],
     devices: [],
     lastConnectedAt: null,
     lastConnectedDevice: null,
@@ -862,7 +1265,7 @@ export function normalizeMobileBrandName(raw: string): string {
   const v = (raw || "").trim().toLowerCase();
   if (!v || v === "auto" || v === "auto-detect") return "";
   if (/(samsung|galaxy|\bsm-[a-z0-9])/i.test(v)) return "Samsung";
-  if (/(xiaomi|redmi|poco|mi\s*\d|\bm2\d{3}|\b2[2-6]\d{4})/i.test(v)) return "Xiaomi / Redmi";
+  if (/(xiaomi|redmi|poco|mi\s*\d|\bm2\d{3}|\b2[2-9]\d{3,4}[a-z0-9]{0,5})/i.test(v)) return "Xiaomi / Redmi";
   if (/(vivo|iqoo|\bv2\d{3})/i.test(v)) return "Vivo";
   if (/(oppo|\bcph\d{4}|\breno)/i.test(v)) return "Oppo";
   if (/(realme|\brmx\d{4}|narzo)/i.test(v)) return "Realme";
@@ -1313,6 +1716,382 @@ export function notifyAgentSmsUpdated(
     }
   } catch {
     // Ignore non-critical WS broadcast errors
+  }
+}
+
+export interface AgentRemoteSyncResult {
+  syncedCount: number;
+  matchedCount: number;
+  status: "ok" | "error" | "skipped";
+  message: string;
+  lastCheckedAt?: string;
+}
+
+const activeAgentRemoteSyncPromises = new Map<string, Promise<AgentRemoteSyncResult>>();
+
+export async function syncAgentRemoteSmsViewLogs(
+  agentId: string,
+  force = false
+): Promise<AgentRemoteSyncResult> {
+  const existingPromise = activeAgentRemoteSyncPromises.get(agentId);
+  if (existingPromise) return existingPromise;
+
+  let settled = false;
+  const taskPromise = (async (): Promise<AgentRemoteSyncResult> => {
+    try {
+      await Promise.resolve();
+      const snap = getDbSnapshot();
+      const cfg = (snap.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+      const agent = (snap.agents || []).find((a) => a.id === agentId);
+      if (!cfg || !agent || !cfg.enabled || agent.status === "suspended") {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "Agent SMS Forwarder disabled",
+        };
+      }
+      if (!force && cfg.remoteSyncEnabled === false) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "Remote polling paused",
+        };
+      }
+      const adminBridgeUrl = (snap.smsForwarderConfig?.remoteViewUrl || "").trim();
+      const customAgentUrl = (cfg.remoteViewUrl || "").trim();
+      const remoteUrl = customAgentUrl || adminBridgeUrl;
+      const isSharedBridge = !customAgentUrl || customAgentUrl === adminBridgeUrl;
+      if (!remoteUrl) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "No remote view URL configured",
+        };
+      }
+      if (!isValidRemoteSmsUrl(remoteUrl)) {
+        await withTransaction((dbState) => {
+          const liveCfg = (dbState.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+          if (liveCfg) {
+            liveCfg.lastSyncStatus = "error";
+            liveCfg.lastSyncMessage = "Invalid or private remote URL blocked.";
+          }
+        });
+        return { syncedCount: 0, matchedCount: 0, status: "error", message: "Invalid remote URL" };
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      let text = "";
+      try {
+        const resp = await fetch(appendCacheBuster(remoteUrl), {
+          method: "GET",
+          cache: "no-store",
+          headers: {
+            Accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+            "Cache-Control": "no-cache, no-store, max-age=0",
+            Pragma: "no-cache",
+          },
+          signal: controller.signal,
+        });
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status} from remote endpoint`);
+        }
+        text = await resp.text();
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (text.trim() === "Wrong key" || /^\s*\{.*"Wrong secret key"/i.test(text)) {
+        throw new Error("Remote endpoint rejected key (Wrong key)");
+      }
+
+      const checkedAt = new Date().toISOString();
+      const { smsRows: parsedAll, agentKeyRows } = parseRemoteSmsViewPage(text);
+
+      // Sync app login & mobile device heartbeat from cPanel sms-view.php Agent Keys table
+      const matchedRemoteKeyRow = agentKeyRows.find(
+        (r) =>
+          r.agentName.toLowerCase() === agent.username.toLowerCase() &&
+          r.status === "active" &&
+          Boolean(r.lastSeen)
+      );
+
+      // Filter rows so each Agent only pulls their own SMS (by key, [KEY:...], or Agent column)
+      const filteredRows = parsedAll
+        .filter((row) => {
+          if (row.remoteKey) {
+            return timingSafeEqualSmsKey(row.remoteKey, cfg.secretKey);
+          }
+          const keyTagMatch = row.message.match(/^\[(?:AGENT_)?KEY:([^\]]+)\]\s*/i);
+          if (keyTagMatch) {
+            return timingSafeEqualSmsKey(keyTagMatch[1].trim(), cfg.secretKey);
+          }
+          if (row.agentName) {
+            return row.agentName.toLowerCase() === agent.username.toLowerCase();
+          }
+          return !isSharedBridge;
+        })
+        .map((row) => ({
+          ...row,
+          message: row.message.replace(/^\[(?:AGENT_)?KEY:[^\]]+\]\s*/i, "").trim() || row.message,
+        }));
+
+      const chronological = [...filteredRows].reverse();
+      const existingAgentLogs = (snap.agentSmsLogs || []).filter((l) => l.agentId === agentId);
+      const existingChrono = [...existingAgentLogs].reverse();
+      const existingSigSet = new Set(buildSmsOccurrenceSignatures(existingChrono).map((x) => x.sig));
+      const deletedSigSet = new Set(cfg.deletedSmsSignatures || []);
+      const incomingWithSigs = buildSmsOccurrenceSignatures(chronological);
+      const pendingNewRows = incomingWithSigs.filter(
+        (x) => !existingSigSet.has(x.sig) && !deletedSigSet.has(x.sig)
+      );
+
+      const keyRowSeenNormalized = matchedRemoteKeyRow
+        ? (() => {
+            const parsedSeen = new Date(matchedRemoteKeyRow.lastSeen.replace(" ", "T"));
+            return Number.isNaN(parsedSeen.getTime())
+              ? matchedRemoteKeyRow.lastSeen
+              : parsedSeen.toISOString();
+          })()
+        : "";
+      const hasNewKeyHeartbeat =
+        Boolean(matchedRemoteKeyRow && keyRowSeenNormalized) &&
+        cfg.lastConnectedAt !== keyRowSeenNormalized;
+
+      const lastSyncedTs = cfg.lastSyncedAt ? new Date(cfg.lastSyncedAt).getTime() : 0;
+      const shouldPersistHeartbeat =
+        cfg.lastSyncStatus !== "ok" ||
+        force ||
+        hasNewKeyHeartbeat ||
+        !lastSyncedTs ||
+        Date.now() - lastSyncedTs >= 60_000;
+
+      if (pendingNewRows.length === 0 && !shouldPersistHeartbeat) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "ok",
+          message: `Live (${filteredRows.length} logs on remote)`,
+          lastCheckedAt: checkedAt,
+        };
+      }
+
+      const outcome = await withTransaction((dbState) => {
+        if (!Array.isArray(dbState.agentSmsLogs)) dbState.agentSmsLogs = [];
+        if (!Array.isArray(dbState.agentSmsConfigs)) dbState.agentSmsConfigs = [];
+        const liveCfg = dbState.agentSmsConfigs.find((c) => c.agentId === agentId);
+        const liveAgent = (dbState.agents || []).find((a) => a.id === agentId);
+        if (!liveCfg || !liveAgent) {
+          return {
+            syncedCount: 0,
+            matchedCount: 0,
+            matchedUserIds: [] as string[],
+            totalRemote: filteredRows.length,
+            agent: null,
+            dbSnapshot: dbState,
+            devicePinged: false,
+          };
+        }
+
+        let devicePinged = false;
+        if (matchedRemoteKeyRow && keyRowSeenNormalized && liveCfg.lastConnectedAt !== keyRowSeenNormalized) {
+          const detectedKeyDev = detectMobileBrandAndModel({
+            body: { device: matchedRemoteKeyRow.device || "" },
+            query: {},
+            userAgent: matchedRemoteKeyRow.device || "",
+            fallbackBrand: liveCfg.mobileBrand,
+            fallbackModel: liveCfg.deviceModel,
+            simLabel: liveCfg.simLabel,
+          });
+          upsertAgentSmsDeviceInTransaction(liveCfg, {
+            device: detectedKeyDev.device,
+            mobileBrand: detectedKeyDev.mobileBrand,
+            deviceModel: detectedKeyDev.deviceModel,
+            sender: "AGENT_CONNECT",
+            message: "Android SMS Forwarder connected via Agent Key",
+            seenAt: keyRowSeenNormalized,
+            detectedFromRequest: detectedKeyDev.detectedFromRequest,
+          });
+          devicePinged = true;
+        }
+
+        const dbChrono = dbState.agentSmsLogs.filter((l) => l.agentId === agentId).reverse();
+        const existingSignatures = new Set(
+          buildSmsOccurrenceSignatures(dbChrono).map((x) => x.sig)
+        );
+        const deletedSignatures = new Set(liveCfg.deletedSmsSignatures || []);
+
+        let syncedCount = 0;
+        let matchedCount = 0;
+        const matchedUserIds: string[] = [];
+
+        for (const { row, sig } of incomingWithSigs) {
+          if (existingSignatures.has(sig) || deletedSignatures.has(sig)) continue;
+          existingSignatures.add(sig);
+
+          const detected = detectMobileBrandAndModel({
+            body: {
+              device: row.device,
+              brand: row.mobileBrand || "",
+              model: row.deviceModel || "",
+            },
+            query: {},
+            userAgent: row.device || "",
+            fallbackBrand: liveCfg.mobileBrand,
+            fallbackModel: liveCfg.deviceModel,
+            simLabel: liveCfg.simLabel,
+          });
+
+          const isConnectPing =
+            /^(AGENT_LOGIN|AGENT_CONNECT|AGENT_PING|APP_LOGIN|APP_CONNECT|CONNECT|PING)$/i.test(
+              row.sender.trim()
+            ) ||
+            /^(AGENT_CONNECT|AGENT_LOGIN|APP_LOGIN|APP_CONNECT|APP_PING|PING)/i.test(
+              row.message.trim()
+            );
+
+          let matchedOrderId: string | null = null;
+          let matchedAction: string | null = null;
+
+          if (!isConnectPing && liveCfg.autoMatchOrders) {
+            const matchRes = tryAutoMatchAgentSmsInTransaction(dbState, liveAgent, {
+              sender: row.sender,
+              message: row.message,
+              timeoutSeconds: liveCfg.matchTimeoutSeconds || 300,
+            });
+            matchedOrderId = matchRes.matchedOrderId;
+            matchedAction = matchRes.matchedAction;
+            if (matchedOrderId) matchedCount += 1;
+            if (matchRes.matchedUserId) matchedUserIds.push(matchRes.matchedUserId);
+          }
+
+          const nowIso = new Date().toISOString();
+          dbState.agentSmsLogs.unshift({
+            id: generateId("agsms"),
+            agentId: liveAgent.id,
+            agentUsername: liveAgent.username,
+            receivedAt: row.receivedAt || nowIso,
+            sender: row.sender,
+            device: detected.device,
+            mobileBrand: detected.mobileBrand,
+            deviceModel: detected.deviceModel,
+            message: row.message,
+            matchedOrderId,
+            matchedAction,
+            createdAt: nowIso,
+          });
+
+          upsertAgentSmsDeviceInTransaction(liveCfg, {
+            device: detected.device,
+            mobileBrand: detected.mobileBrand,
+            deviceModel: detected.deviceModel,
+            sender: row.sender,
+            message: row.message,
+            seenAt: row.receivedAt || nowIso,
+            detectedFromRequest: detected.detectedFromRequest,
+          });
+          syncedCount += 1;
+        }
+
+        if (dbState.agentSmsLogs.length > 4000) {
+          dbState.agentSmsLogs = dbState.agentSmsLogs.slice(0, 4000);
+        }
+
+        liveCfg.lastSyncedAt = checkedAt;
+        liveCfg.lastSyncStatus = "ok";
+        liveCfg.lastSyncMessage =
+          syncedCount > 0
+            ? `Synced ${syncedCount} new SMS via remote polling (${filteredRows.length} total)`
+            : matchedRemoteKeyRow
+              ? `Connected (${matchedRemoteKeyRow.device || "Agent App"} · ${filteredRows.length} SMS)`
+              : `Live polling active (${filteredRows.length} SMS for @${liveAgent.username})`;
+
+        return {
+          syncedCount,
+          matchedCount,
+          matchedUserIds,
+          totalRemote: filteredRows.length,
+          agent: liveAgent,
+          dbSnapshot: dbState,
+          devicePinged,
+        };
+      });
+
+      if (outcome.agent && (outcome.syncedCount > 0 || outcome.matchedCount > 0 || outcome.devicePinged)) {
+        for (const uid of outcome.matchedUserIds) {
+          notifyAgentSmsUpdated(outcome.dbSnapshot, outcome.agent, {
+            matchedOrderId: "remote_poll",
+            matchedUserId: uid,
+            reason: "remote_poll_sync",
+          });
+        }
+        if (outcome.matchedUserIds.length === 0) {
+          notifyAgentSmsUpdated(outcome.dbSnapshot, outcome.agent, {
+            reason: outcome.devicePinged ? "app_connect_ping" : "remote_poll_sync",
+          });
+        }
+      }
+
+      return {
+        syncedCount: outcome.syncedCount,
+        matchedCount: outcome.matchedCount,
+        status: "ok",
+        message:
+          outcome.syncedCount > 0
+            ? `Pulled ${outcome.syncedCount} new SMS from remote endpoint`
+            : `Connected (${outcome.totalRemote} SMS on remote)`,
+        lastCheckedAt: checkedAt,
+      };
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : "Agent remote SMS sync failed";
+      const checkedAt = new Date().toISOString();
+      try {
+        await withTransaction((dbState) => {
+          const liveCfg = (dbState.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+          if (liveCfg) {
+            liveCfg.lastSyncedAt = checkedAt;
+            liveCfg.lastSyncStatus = "error";
+            liveCfg.lastSyncMessage = errMsg;
+          }
+        });
+      } catch {
+        // Ignore secondary write error
+      }
+      return {
+        syncedCount: 0,
+        matchedCount: 0,
+        status: "error",
+        message: errMsg,
+        lastCheckedAt: checkedAt,
+      };
+    } finally {
+      settled = true;
+      activeAgentRemoteSyncPromises.delete(agentId);
+    }
+  })();
+
+  if (!settled) {
+    activeAgentRemoteSyncPromises.set(agentId, taskPromise);
+  }
+  return taskPromise;
+}
+
+export async function syncAllAgentRemoteSmsViewLogs(force = false): Promise<void> {
+  const snap = getDbSnapshot();
+  const configs = snap.agentSmsConfigs || [];
+  const adminBridgeUrl = (snap.smsForwarderConfig?.remoteViewUrl || "").trim();
+  for (const cfg of configs) {
+    if (!cfg.enabled) continue;
+    if (!force && cfg.remoteSyncEnabled === false) continue;
+    if (!(cfg.remoteViewUrl || "").trim() && !adminBridgeUrl) continue;
+    try {
+      await syncAgentRemoteSmsViewLogs(cfg.agentId, force);
+    } catch {
+      // Keep loop resilient per agent
+    }
   }
 }
 

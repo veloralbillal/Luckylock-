@@ -18,9 +18,11 @@
    - `SESSION_SECRET` = যেকোনো 32+ ক্যারেক্টারের র‍্যান্ডম কী
    - `FORCE_INSTALL_REDIRECT` = `true` (প্রথমবার `/install` অটো-ওপেন করার জন্য)
 4. **`prebuilt/` ফোল্ডারের ভেতরে সার্ভার ও ফ্রন্টএন্ড সম্পূর্ণ বিল্ড করা আছে** — তাই **Run NPM Install** বা **Run JS script -> build** না চালালেও `app.cjs` সরাসরি চলবে এবং আর `503 Service Unavailable` এরর হবে না।
-5. যদি ডোমেইন ওপেন করলে **`Index of /`** দেখায়:
-   - এর মানে হলো আপনার ডোমেইন/সাবডোমেইনের ফোল্ডার (যেমন `luckylock.veloralbillal.top/`) খালি বা Node.js App-এর সাথে লিংক করা হয়নি।
-   - **সমাধান**: cPanel -> **Setup Node.js App**-এ গিয়ে **Application URL** হিসেবে আপনার ডোমেইন (`luckylock.veloralbillal.top`) সিলেক্ট করে **Save / Restart** দিন (এতে cPanel অটোমেটিক `.htaccess` তৈরি করে দেবে)। আর যদি একই ফোল্ডারে `index.html` থাকে, তাহলে `.htaccess`-এর নিচে `DirectoryIndex disabled` লাইনটি যোগ করুন।
+5. যদি ডোমেইন ওপেন করলে **`403 Forbidden (Access to this resource on the server is denied)`** বা **`404 Not Found`** দেখায়:
+   - **কারণ ১ (`.htaccess`-এ `Options -Indexes`, `DirectoryIndex disabled` বা `app.cjs` ব্লক থাকা / Passenger লিংক নেই):** cPanel LiteSpeed সার্ভারে `.htaccess`-এর ভেতর `Options -Indexes`, `DirectoryIndex disabled` অথবা `app.cjs` ডিনাই করা থাকলে সরাসরি `403 Forbidden` আসে। এছাড়া ZIP ফাইল সরাসরি `public_html` বা ডোমেইন ফোল্ডারে Extract করলে cPanel-এর `CLOUDLINUX PASSENGER CONFIGURATION` নষ্ট হতে পারে।
+     - **সমাধান A (সবচেয়ে সহজ):** File Manager থেকে আপনার ডোমেইন ফোল্ডারের (`public_html` বা সাবডোমেইন ফোল্ডার) `.htaccess` ফাইলটি **Edit** বা **Delete** করে পরিষ্কার করুন (অথবা ভেতর থেকে `Options -Indexes`, `DirectoryIndex disabled`, এবং `app.cjs` ব্লক করার লাইনগুলো মুছে দিন)। তারপর **cPanel → Setup Node.js App → Edit → Save → Restart** ক্লিক করুন — cPanel নতুন করে সঠিক `.htaccess` তৈরি করে দেবে।
+     - **সমাধান B (সবচেয়ে নিরাপদ পদ্ধতি):** প্রজেক্টের ফাইলগুলো `public_html`-এ না রেখে আলাদা একটি ফোল্ডারে রাখুন (যেমন `/home/username/lottery-app`)। এরপর cPanel → **Setup Node.js App**-এ গিয়ে **Application root** = `lottery-app`, **Application URL** = আপনার ডোমেইন (`yourdomain.com`, পরের পাথ ঘর খালি), **Application startup file** = `app.cjs` দিয়ে **Save / Restart** দিন। এতে `public_html` সম্পূর্ণ ঝামেলামুক্ত থাকবে।
+   - **কারণ ২ (ফোল্ডার পারমিশন বা ডাবল সাব-ফোল্ডার):** ডোমেইন ফোল্ডার ও অ্যাপ ফোল্ডারের Permission `0755` এবং ফাইলগুলোর Permission `0644` আছে কিনা দেখুন; আর ZIP Extract করার পর যেন ফাইলগুলো ডাবল সাব-ফোল্ডারে (`lottery-app/lottery-app/app.cjs`) না থাকে।
 6. অ্যাপটি **Start / Restart** করুন।
 7. ব্রাউজারে `https://yourdomain.com/install` ওপেন করে ৩ ধাপে আপনার Site Name ও Admin Account সেট করে নিন। ইনস্টল শেষ হলে `/install` অটোমেটিক লক হয়ে যাবে।
 

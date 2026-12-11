@@ -1291,8 +1291,8 @@ var require_node = __commonJS({
           }
           break;
         case "FILE":
-          var fs11 = require("fs");
-          stream2 = new fs11.SyncWriteStream(fd2, { autoClose: false });
+          var fs12 = require("fs");
+          stream2 = new fs12.SyncWriteStream(fd2, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -14094,11 +14094,11 @@ var require_mime_types = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path9) {
-      if (!path9 || typeof path9 !== "string") {
+    function lookup(path11) {
+      if (!path11 || typeof path11 !== "string") {
         return false;
       }
-      var extension3 = extname("x." + path9).toLowerCase().substr(1);
+      var extension3 = extname("x." + path11).toLowerCase().substr(1);
       if (!extension3) {
         return false;
       }
@@ -18258,7 +18258,7 @@ var require_path_to_regexp = __commonJS({
   "node_modules/path-to-regexp/index.js"(exports2, module2) {
     module2.exports = pathToRegexp;
     var MATCHING_GROUP_REGEXP = /\\.|\((?:\?<(.*?)>)?(?!\?)/g;
-    function pathToRegexp(path9, keys, options) {
+    function pathToRegexp(path11, keys, options) {
       options = options || {};
       keys = keys || [];
       var strict = options.strict;
@@ -18272,8 +18272,8 @@ var require_path_to_regexp = __commonJS({
       var pos = 0;
       var backtrack = "";
       var m;
-      if (path9 instanceof RegExp) {
-        while (m = MATCHING_GROUP_REGEXP.exec(path9.source)) {
+      if (path11 instanceof RegExp) {
+        while (m = MATCHING_GROUP_REGEXP.exec(path11.source)) {
           if (m[0][0] === "\\") continue;
           keys.push({
             name: m[1] || name2++,
@@ -18281,18 +18281,18 @@ var require_path_to_regexp = __commonJS({
             offset: m.index
           });
         }
-        return path9;
+        return path11;
       }
-      if (Array.isArray(path9)) {
-        path9 = path9.map(function(value) {
+      if (Array.isArray(path11)) {
+        path11 = path11.map(function(value) {
           return pathToRegexp(value, keys, options).source;
         });
-        return new RegExp(path9.join("|"), flags);
+        return new RegExp(path11.join("|"), flags);
       }
-      if (typeof path9 !== "string") {
+      if (typeof path11 !== "string") {
         throw new TypeError("path must be a string, array of strings, or regular expression");
       }
-      path9 = path9.replace(
+      path11 = path11.replace(
         /\\.|(\/)?(\.)?:(\w+)(\(.*?\))?(\*)?(\?)?|[.*]|\/\(/g,
         function(match, slash, format, key, capture, star, optional, offset) {
           if (match[0] === "\\") {
@@ -18309,7 +18309,7 @@ var require_path_to_regexp = __commonJS({
           if (slash || format) {
             backtrack = "";
           } else {
-            backtrack += path9.slice(pos, offset);
+            backtrack += path11.slice(pos, offset);
           }
           pos = offset + match.length;
           if (match === "*") {
@@ -18339,7 +18339,7 @@ var require_path_to_regexp = __commonJS({
           return result;
         }
       );
-      while (m = MATCHING_GROUP_REGEXP.exec(path9)) {
+      while (m = MATCHING_GROUP_REGEXP.exec(path11)) {
         if (m[0][0] === "\\") continue;
         if (keysOffset + i === keys.length || keys[keysOffset + i].offset > m.index) {
           keys.splice(keysOffset + i, 0, {
@@ -18351,13 +18351,13 @@ var require_path_to_regexp = __commonJS({
         }
         i++;
       }
-      path9 += strict ? "" : path9[path9.length - 1] === "/" ? "?" : "/?";
+      path11 += strict ? "" : path11[path11.length - 1] === "/" ? "?" : "/?";
       if (end) {
-        path9 += "$";
-      } else if (path9[path9.length - 1] !== "/") {
-        path9 += lookahead ? "(?=/|$)" : "(?:/|$)";
+        path11 += "$";
+      } else if (path11[path11.length - 1] !== "/") {
+        path11 += lookahead ? "(?=/|$)" : "(?:/|$)";
       }
-      return new RegExp("^" + path9, flags);
+      return new RegExp("^" + path11, flags);
     }
   }
 });
@@ -18370,19 +18370,19 @@ var require_layer = __commonJS({
     var debug = require_src()("express:router:layer");
     var hasOwnProperty = Object.prototype.hasOwnProperty;
     module2.exports = Layer;
-    function Layer(path9, options, fn) {
+    function Layer(path11, options, fn) {
       if (!(this instanceof Layer)) {
-        return new Layer(path9, options, fn);
+        return new Layer(path11, options, fn);
       }
-      debug("new %o", path9);
+      debug("new %o", path11);
       var opts = options || {};
       this.handle = fn;
       this.name = fn.name || "<anonymous>";
       this.params = void 0;
       this.path = void 0;
-      this.regexp = pathRegexp(path9, this.keys = [], opts);
-      this.regexp.fast_star = path9 === "*";
-      this.regexp.fast_slash = path9 === "/" && opts.end === false;
+      this.regexp = pathRegexp(path11, this.keys = [], opts);
+      this.regexp.fast_star = path11 === "*";
+      this.regexp.fast_slash = path11 === "/" && opts.end === false;
     }
     Layer.prototype.handle_error = function handle_error(error2, req, res, next) {
       var fn = this.handle;
@@ -18406,20 +18406,20 @@ var require_layer = __commonJS({
         next(err);
       }
     };
-    Layer.prototype.match = function match(path9) {
+    Layer.prototype.match = function match(path11) {
       var match2;
-      if (path9 != null) {
+      if (path11 != null) {
         if (this.regexp.fast_slash) {
           this.params = {};
           this.path = "";
           return true;
         }
         if (this.regexp.fast_star) {
-          this.params = { "0": decode_param(path9) };
-          this.path = path9;
+          this.params = { "0": decode_param(path11) };
+          this.path = path11;
           return true;
         }
-        match2 = this.regexp.exec(path9);
+        match2 = this.regexp.exec(path11);
       }
       if (!match2) {
         this.params = void 0;
@@ -18512,10 +18512,10 @@ var require_route = __commonJS({
     var slice = Array.prototype.slice;
     var toString = Object.prototype.toString;
     module2.exports = Route;
-    function Route(path9) {
-      this.path = path9;
+    function Route(path11) {
+      this.path = path11;
       this.stack = [];
-      debug("new %o", path9);
+      debug("new %o", path11);
       this.methods = {};
     }
     Route.prototype._handles_method = function _handles_method(method) {
@@ -18727,8 +18727,8 @@ var require_router = __commonJS({
         if (++sync > 100) {
           return setImmediate(next, err);
         }
-        var path9 = getPathname(req);
-        if (path9 == null) {
+        var path11 = getPathname(req);
+        if (path11 == null) {
           return done(layerError);
         }
         var layer;
@@ -18736,7 +18736,7 @@ var require_router = __commonJS({
         var route;
         while (match !== true && idx < stack.length) {
           layer = stack[idx++];
-          match = matchLayer(layer, path9);
+          match = matchLayer(layer, path11);
           route = layer.route;
           if (typeof match !== "boolean") {
             layerError = layerError || match;
@@ -18774,18 +18774,18 @@ var require_router = __commonJS({
           } else if (route) {
             layer.handle_request(req, res, next);
           } else {
-            trim_prefix(layer, layerError, layerPath, path9);
+            trim_prefix(layer, layerError, layerPath, path11);
           }
           sync = 0;
         });
       }
-      function trim_prefix(layer, layerError, layerPath, path9) {
+      function trim_prefix(layer, layerError, layerPath, path11) {
         if (layerPath.length !== 0) {
-          if (layerPath !== path9.slice(0, layerPath.length)) {
+          if (layerPath !== path11.slice(0, layerPath.length)) {
             next(layerError);
             return;
           }
-          var c = path9[layerPath.length];
+          var c = path11[layerPath.length];
           if (c && c !== "/" && c !== ".") return next(layerError);
           debug("trim prefix (%s) from url %s", layerPath, req.url);
           removed = layerPath;
@@ -18863,7 +18863,7 @@ var require_router = __commonJS({
     };
     proto.use = function use(fn) {
       var offset = 0;
-      var path9 = "/";
+      var path11 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -18871,7 +18871,7 @@ var require_router = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path9 = fn;
+          path11 = fn;
         }
       }
       var callbacks = flatten(slice.call(arguments, offset));
@@ -18883,8 +18883,8 @@ var require_router = __commonJS({
         if (typeof fn !== "function") {
           throw new TypeError("Router.use() requires a middleware function but got a " + gettype(fn));
         }
-        debug("use %o %s", path9, fn.name || "<anonymous>");
-        var layer = new Layer(path9, {
+        debug("use %o %s", path11, fn.name || "<anonymous>");
+        var layer = new Layer(path11, {
           sensitive: this.caseSensitive,
           strict: false,
           end: false
@@ -18894,9 +18894,9 @@ var require_router = __commonJS({
       }
       return this;
     };
-    proto.route = function route(path9) {
-      var route2 = new Route(path9);
-      var layer = new Layer(path9, {
+    proto.route = function route(path11) {
+      var route2 = new Route(path11);
+      var layer = new Layer(path11, {
         sensitive: this.caseSensitive,
         strict: this.strict,
         end: true
@@ -18906,8 +18906,8 @@ var require_router = __commonJS({
       return route2;
     };
     methods.concat("all").forEach(function(method) {
-      proto[method] = function(path9) {
-        var route = this.route(path9);
+      proto[method] = function(path11) {
+        var route = this.route(path11);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
@@ -18943,9 +18943,9 @@ var require_router = __commonJS({
       }
       return toString.call(obj).replace(objectRegExp, "$1");
     }
-    function matchLayer(layer, path9) {
+    function matchLayer(layer, path11) {
       try {
-        return layer.match(path9);
+        return layer.match(path11);
       } catch (err) {
         return err;
       }
@@ -19063,13 +19063,13 @@ var require_view = __commonJS({
   "node_modules/express/lib/view.js"(exports2, module2) {
     "use strict";
     var debug = require_src()("express:view");
-    var path9 = require("path");
-    var fs11 = require("fs");
-    var dirname = path9.dirname;
-    var basename = path9.basename;
-    var extname = path9.extname;
-    var join = path9.join;
-    var resolve3 = path9.resolve;
+    var path11 = require("path");
+    var fs12 = require("fs");
+    var dirname = path11.dirname;
+    var basename = path11.basename;
+    var extname = path11.extname;
+    var join = path11.join;
+    var resolve3 = path11.resolve;
     module2.exports = View;
     function View(name2, options) {
       var opts = options || {};
@@ -19098,17 +19098,17 @@ var require_view = __commonJS({
       this.path = this.lookup(fileName);
     }
     View.prototype.lookup = function lookup(name2) {
-      var path10;
+      var path12;
       var roots = [].concat(this.root);
       debug('lookup "%s"', name2);
-      for (var i = 0; i < roots.length && !path10; i++) {
+      for (var i = 0; i < roots.length && !path12; i++) {
         var root = roots[i];
         var loc = resolve3(root, name2);
         var dir = dirname(loc);
         var file = basename(loc);
-        path10 = this.resolve(dir, file);
+        path12 = this.resolve(dir, file);
       }
-      return path10;
+      return path12;
     };
     View.prototype.render = function render(options, callback) {
       debug('render "%s"', this.path);
@@ -19116,21 +19116,21 @@ var require_view = __commonJS({
     };
     View.prototype.resolve = function resolve4(dir, file) {
       var ext = this.ext;
-      var path10 = join(dir, file);
-      var stat = tryStat(path10);
+      var path12 = join(dir, file);
+      var stat = tryStat(path12);
       if (stat && stat.isFile()) {
-        return path10;
+        return path12;
       }
-      path10 = join(dir, basename(file, ext), "index" + ext);
-      stat = tryStat(path10);
+      path12 = join(dir, basename(file, ext), "index" + ext);
+      stat = tryStat(path12);
       if (stat && stat.isFile()) {
-        return path10;
+        return path12;
       }
     };
-    function tryStat(path10) {
-      debug('stat "%s"', path10);
+    function tryStat(path12) {
+      debug('stat "%s"', path12);
       try {
-        return fs11.statSync(path10);
+        return fs12.statSync(path12);
       } catch (e) {
         return void 0;
       }
@@ -19484,8 +19484,8 @@ var require_types = __commonJS({
 // node_modules/mime/mime.js
 var require_mime = __commonJS({
   "node_modules/mime/mime.js"(exports2, module2) {
-    var path9 = require("path");
-    var fs11 = require("fs");
+    var path11 = require("path");
+    var fs12 = require("fs");
     function Mime() {
       this.types = /* @__PURE__ */ Object.create(null);
       this.extensions = /* @__PURE__ */ Object.create(null);
@@ -19506,7 +19506,7 @@ var require_mime = __commonJS({
     };
     Mime.prototype.load = function(file) {
       this._loading = file;
-      var map2 = {}, content = fs11.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
+      var map2 = {}, content = fs12.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
       lines.forEach(function(line) {
         var fields = line.replace(/\s*#.*|^\s*|\s*$/g, "").split(/\s+/);
         map2[fields.shift()] = fields;
@@ -19514,8 +19514,8 @@ var require_mime = __commonJS({
       this.define(map2);
       this._loading = null;
     };
-    Mime.prototype.lookup = function(path10, fallback) {
-      var ext = path10.replace(/^.*[\.\/\\]/, "").toLowerCase();
+    Mime.prototype.lookup = function(path12, fallback) {
+      var ext = path12.replace(/^.*[\.\/\\]/, "").toLowerCase();
       return this.types[ext] || fallback || this.default_type;
     };
     Mime.prototype.extension = function(mimeType) {
@@ -19744,33 +19744,33 @@ var require_send = __commonJS({
     var escapeHtml2 = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs11 = require("fs");
+    var fs12 = require("fs");
     var mime = require_mime();
     var ms = require_ms2();
     var onFinished = require_on_finished();
     var parseRange = require_range_parser();
-    var path9 = require("path");
+    var path11 = require("path");
     var statuses = require_statuses();
     var Stream2 = require("stream");
     var util3 = require("util");
-    var extname = path9.extname;
-    var join = path9.join;
-    var normalize = path9.normalize;
-    var resolve3 = path9.resolve;
-    var sep = path9.sep;
+    var extname = path11.extname;
+    var join = path11.join;
+    var normalize = path11.normalize;
+    var resolve3 = path11.resolve;
+    var sep = path11.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
     module2.exports = send;
     module2.exports.mime = mime;
-    function send(req, path10, options) {
-      return new SendStream(req, path10, options);
+    function send(req, path12, options) {
+      return new SendStream(req, path12, options);
     }
-    function SendStream(req, path10, options) {
+    function SendStream(req, path12, options) {
       Stream2.call(this);
       var opts = options || {};
       this.options = opts;
-      this.path = path10;
+      this.path = path12;
       this.req = req;
       this._acceptRanges = opts.acceptRanges !== void 0 ? Boolean(opts.acceptRanges) : true;
       this._cacheControl = opts.cacheControl !== void 0 ? Boolean(opts.cacheControl) : true;
@@ -19816,8 +19816,8 @@ var require_send = __commonJS({
       this._index = index2;
       return this;
     }, "send.index: pass index as option");
-    SendStream.prototype.root = function root(path10) {
-      this._root = resolve3(String(path10));
+    SendStream.prototype.root = function root(path12) {
+      this._root = resolve3(String(path12));
       debug("root %s", this._root);
       return this;
     };
@@ -19930,10 +19930,10 @@ var require_send = __commonJS({
       var lastModified = this.res.getHeader("Last-Modified");
       return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
     };
-    SendStream.prototype.redirect = function redirect(path10) {
+    SendStream.prototype.redirect = function redirect(path12) {
       var res = this.res;
       if (hasListeners(this, "directory")) {
-        this.emit("directory", res, path10);
+        this.emit("directory", res, path12);
         return;
       }
       if (this.hasTrailingSlash()) {
@@ -19953,42 +19953,42 @@ var require_send = __commonJS({
     SendStream.prototype.pipe = function pipe(res) {
       var root = this._root;
       this.res = res;
-      var path10 = decode2(this.path);
-      if (path10 === -1) {
+      var path12 = decode2(this.path);
+      if (path12 === -1) {
         this.error(400);
         return res;
       }
-      if (~path10.indexOf("\0")) {
+      if (~path12.indexOf("\0")) {
         this.error(400);
         return res;
       }
       var parts;
       if (root !== null) {
-        if (path10) {
-          path10 = normalize("." + sep + path10);
+        if (path12) {
+          path12 = normalize("." + sep + path12);
         }
-        if (UP_PATH_REGEXP.test(path10)) {
-          debug('malicious path "%s"', path10);
+        if (UP_PATH_REGEXP.test(path12)) {
+          debug('malicious path "%s"', path12);
           this.error(403);
           return res;
         }
-        parts = path10.split(sep);
-        path10 = normalize(join(root, path10));
+        parts = path12.split(sep);
+        path12 = normalize(join(root, path12));
       } else {
-        if (UP_PATH_REGEXP.test(path10)) {
-          debug('malicious path "%s"', path10);
+        if (UP_PATH_REGEXP.test(path12)) {
+          debug('malicious path "%s"', path12);
           this.error(403);
           return res;
         }
-        parts = normalize(path10).split(sep);
-        path10 = resolve3(path10);
+        parts = normalize(path12).split(sep);
+        path12 = resolve3(path12);
       }
       if (containsDotFile(parts)) {
         var access = this._dotfiles;
         if (access === void 0) {
           access = parts[parts.length - 1][0] === "." ? this._hidden ? "allow" : "ignore" : "allow";
         }
-        debug('%s dotfile "%s"', access, path10);
+        debug('%s dotfile "%s"', access, path12);
         switch (access) {
           case "allow":
             break;
@@ -20002,13 +20002,13 @@ var require_send = __commonJS({
         }
       }
       if (this._index.length && this.hasTrailingSlash()) {
-        this.sendIndex(path10);
+        this.sendIndex(path12);
         return res;
       }
-      this.sendFile(path10);
+      this.sendFile(path12);
       return res;
     };
-    SendStream.prototype.send = function send2(path10, stat) {
+    SendStream.prototype.send = function send2(path12, stat) {
       var len = stat.size;
       var options = this.options;
       var opts = {};
@@ -20020,9 +20020,9 @@ var require_send = __commonJS({
         this.headersAlreadySent();
         return;
       }
-      debug('pipe "%s"', path10);
-      this.setHeader(path10, stat);
-      this.type(path10);
+      debug('pipe "%s"', path12);
+      this.setHeader(path12, stat);
+      this.type(path12);
       if (this.isConditionalGET()) {
         if (this.isPreconditionFailure()) {
           this.error(412);
@@ -20071,28 +20071,28 @@ var require_send = __commonJS({
         res.end();
         return;
       }
-      this.stream(path10, opts);
+      this.stream(path12, opts);
     };
-    SendStream.prototype.sendFile = function sendFile(path10) {
+    SendStream.prototype.sendFile = function sendFile(path12) {
       var i = 0;
       var self = this;
-      debug('stat "%s"', path10);
-      fs11.stat(path10, function onstat(err, stat) {
-        if (err && err.code === "ENOENT" && !extname(path10) && path10[path10.length - 1] !== sep) {
+      debug('stat "%s"', path12);
+      fs12.stat(path12, function onstat(err, stat) {
+        if (err && err.code === "ENOENT" && !extname(path12) && path12[path12.length - 1] !== sep) {
           return next(err);
         }
         if (err) return self.onStatError(err);
-        if (stat.isDirectory()) return self.redirect(path10);
-        self.emit("file", path10, stat);
-        self.send(path10, stat);
+        if (stat.isDirectory()) return self.redirect(path12);
+        self.emit("file", path12, stat);
+        self.send(path12, stat);
       });
       function next(err) {
         if (self._extensions.length <= i) {
           return err ? self.onStatError(err) : self.error(404);
         }
-        var p = path10 + "." + self._extensions[i++];
+        var p = path12 + "." + self._extensions[i++];
         debug('stat "%s"', p);
-        fs11.stat(p, function(err2, stat) {
+        fs12.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self.emit("file", p, stat);
@@ -20100,7 +20100,7 @@ var require_send = __commonJS({
         });
       }
     };
-    SendStream.prototype.sendIndex = function sendIndex(path10) {
+    SendStream.prototype.sendIndex = function sendIndex(path12) {
       var i = -1;
       var self = this;
       function next(err) {
@@ -20108,9 +20108,9 @@ var require_send = __commonJS({
           if (err) return self.onStatError(err);
           return self.error(404);
         }
-        var p = join(path10, self._index[i]);
+        var p = join(path12, self._index[i]);
         debug('stat "%s"', p);
-        fs11.stat(p, function(err2, stat) {
+        fs12.stat(p, function(err2, stat) {
           if (err2) return next(err2);
           if (stat.isDirectory()) return next();
           self.emit("file", p, stat);
@@ -20119,10 +20119,10 @@ var require_send = __commonJS({
       }
       next();
     };
-    SendStream.prototype.stream = function stream(path10, options) {
+    SendStream.prototype.stream = function stream(path12, options) {
       var self = this;
       var res = this.res;
-      var stream2 = fs11.createReadStream(path10, options);
+      var stream2 = fs12.createReadStream(path12, options);
       this.emit("stream", stream2);
       stream2.pipe(res);
       function cleanup() {
@@ -20137,10 +20137,10 @@ var require_send = __commonJS({
         self.emit("end");
       });
     };
-    SendStream.prototype.type = function type(path10) {
+    SendStream.prototype.type = function type(path12) {
       var res = this.res;
       if (res.getHeader("Content-Type")) return;
-      var type2 = mime.lookup(path10);
+      var type2 = mime.lookup(path12);
       if (!type2) {
         debug("no content-type");
         return;
@@ -20149,9 +20149,9 @@ var require_send = __commonJS({
       debug("content-type %s", type2);
       res.setHeader("Content-Type", type2 + (charset ? "; charset=" + charset : ""));
     };
-    SendStream.prototype.setHeader = function setHeader(path10, stat) {
+    SendStream.prototype.setHeader = function setHeader(path12, stat) {
       var res = this.res;
-      this.emit("headers", res, path10, stat);
+      this.emit("headers", res, path12, stat);
       if (this._acceptRanges && !res.getHeader("Accept-Ranges")) {
         debug("accept ranges");
         res.setHeader("Accept-Ranges", "bytes");
@@ -20210,9 +20210,9 @@ var require_send = __commonJS({
       }
       return err instanceof Error ? createError(status, err, { expose: false }) : createError(status, err);
     }
-    function decode2(path10) {
+    function decode2(path12) {
       try {
-        return decodeURIComponent(path10);
+        return decodeURIComponent(path12);
       } catch (err) {
         return -1;
       }
@@ -21137,10 +21137,10 @@ var require_utils2 = __commonJS({
     var querystring = require("querystring");
     exports2.etag = createETagGenerator({ weak: false });
     exports2.wetag = createETagGenerator({ weak: true });
-    exports2.isAbsolute = function(path9) {
-      if ("/" === path9[0]) return true;
-      if (":" === path9[1] && ("\\" === path9[2] || "/" === path9[2])) return true;
-      if ("\\\\" === path9.substring(0, 2)) return true;
+    exports2.isAbsolute = function(path11) {
+      if ("/" === path11[0]) return true;
+      if (":" === path11[1] && ("\\" === path11[2] || "/" === path11[2])) return true;
+      if ("\\\\" === path11.substring(0, 2)) return true;
     };
     exports2.flatten = deprecate.function(
       flatten,
@@ -21352,7 +21352,7 @@ var require_application = __commonJS({
     };
     app.use = function use(fn) {
       var offset = 0;
-      var path9 = "/";
+      var path11 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -21360,7 +21360,7 @@ var require_application = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path9 = fn;
+          path11 = fn;
         }
       }
       var fns = flatten(slice.call(arguments, offset));
@@ -21371,12 +21371,12 @@ var require_application = __commonJS({
       var router = this._router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router.use(path9, fn2);
+          return router.use(path11, fn2);
         }
-        debug(".use app under %s", path9);
-        fn2.mountpath = path9;
+        debug(".use app under %s", path11);
+        fn2.mountpath = path11;
         fn2.parent = this;
-        router.use(path9, function mounted_app(req, res, next) {
+        router.use(path11, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             setPrototypeOf(req, orig.request);
@@ -21388,9 +21388,9 @@ var require_application = __commonJS({
       }, this);
       return this;
     };
-    app.route = function route(path9) {
+    app.route = function route(path11) {
       this.lazyrouter();
-      return this._router.route(path9);
+      return this._router.route(path11);
     };
     app.engine = function engine(ext, fn) {
       if (typeof fn !== "function") {
@@ -21441,7 +21441,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app.path = function path9() {
+    app.path = function path11() {
       return this.parent ? this.parent.path() + this.mountpath : "";
     };
     app.enabled = function enabled(setting) {
@@ -21457,19 +21457,19 @@ var require_application = __commonJS({
       return this.set(setting, false);
     };
     methods.forEach(function(method) {
-      app[method] = function(path9) {
+      app[method] = function(path11) {
         if (method === "get" && arguments.length === 1) {
-          return this.set(path9);
+          return this.set(path11);
         }
         this.lazyrouter();
-        var route = this._router.route(path9);
+        var route = this._router.route(path11);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
     });
-    app.all = function all(path9) {
+    app.all = function all(path11) {
       this.lazyrouter();
-      var route = this._router.route(path9);
+      var route = this._router.route(path11);
       var args = slice.call(arguments, 1);
       for (var i = 0; i < methods.length; i++) {
         route[methods[i]].apply(route, args);
@@ -22228,7 +22228,7 @@ var require_request = __commonJS({
       var subdomains2 = !isIP(hostname) ? hostname.split(".").reverse() : [hostname];
       return subdomains2.slice(offset);
     });
-    defineGetter(req, "path", function path9() {
+    defineGetter(req, "path", function path11() {
       return parse2(this).pathname;
     });
     defineGetter(req, "hostname", function hostname() {
@@ -22550,7 +22550,7 @@ var require_response = __commonJS({
     var http3 = require("http");
     var isAbsolute = require_utils2().isAbsolute;
     var onFinished = require_on_finished();
-    var path9 = require("path");
+    var path11 = require("path");
     var statuses = require_statuses();
     var merge = require_utils_merge();
     var sign2 = require_cookie_signature().sign;
@@ -22559,9 +22559,9 @@ var require_response = __commonJS({
     var setCharset = require_utils2().setCharset;
     var cookie = require_cookie();
     var send = require_send();
-    var extname = path9.extname;
+    var extname = path11.extname;
     var mime = send.mime;
-    var resolve3 = path9.resolve;
+    var resolve3 = path11.resolve;
     var vary = require_vary();
     var res = Object.create(http3.ServerResponse.prototype);
     module2.exports = res;
@@ -22738,26 +22738,26 @@ var require_response = __commonJS({
       this.type("txt");
       return this.send(body);
     };
-    res.sendFile = function sendFile(path10, options, callback) {
+    res.sendFile = function sendFile(path12, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
       var next = req.next;
       var opts = options || {};
-      if (!path10) {
+      if (!path12) {
         throw new TypeError("path argument is required to res.sendFile");
       }
-      if (typeof path10 !== "string") {
+      if (typeof path12 !== "string") {
         throw new TypeError("path must be a string to res.sendFile");
       }
       if (typeof options === "function") {
         done = options;
         opts = {};
       }
-      if (!opts.root && !isAbsolute(path10)) {
+      if (!opts.root && !isAbsolute(path12)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
-      var pathname = encodeURI(path10);
+      var pathname = encodeURI(path12);
       var file = send(req, pathname, opts);
       sendfile(res2, file, opts, function(err) {
         if (done) return done(err);
@@ -22767,7 +22767,7 @@ var require_response = __commonJS({
         }
       });
     };
-    res.sendfile = function(path10, options, callback) {
+    res.sendfile = function(path12, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
@@ -22777,7 +22777,7 @@ var require_response = __commonJS({
         done = options;
         opts = {};
       }
-      var file = send(req, path10, opts);
+      var file = send(req, path12, opts);
       sendfile(res2, file, opts, function(err) {
         if (done) return done(err);
         if (err && err.code === "EISDIR") return next();
@@ -22790,7 +22790,7 @@ var require_response = __commonJS({
       res.sendfile,
       "res.sendfile: Use res.sendFile instead"
     );
-    res.download = function download(path10, filename, options, callback) {
+    res.download = function download(path12, filename, options, callback) {
       var done = callback;
       var name2 = filename;
       var opts = options || null;
@@ -22807,7 +22807,7 @@ var require_response = __commonJS({
         opts = filename;
       }
       var headers = {
-        "Content-Disposition": contentDisposition(name2 || path10)
+        "Content-Disposition": contentDisposition(name2 || path12)
       };
       if (opts && opts.headers) {
         var keys = Object.keys(opts.headers);
@@ -22820,7 +22820,7 @@ var require_response = __commonJS({
       }
       opts = Object.create(opts);
       opts.headers = headers;
-      var fullPath = !opts.root ? resolve3(path10) : path10;
+      var fullPath = !opts.root ? resolve3(path12) : path12;
       return this.sendFile(fullPath, opts, done);
     };
     res.contentType = res.type = function contentType(type) {
@@ -23121,11 +23121,11 @@ var require_serve_static = __commonJS({
         }
         var forwardError = !fallthrough;
         var originalUrl = parseUrl.original(req);
-        var path9 = parseUrl(req).pathname;
-        if (path9 === "/" && originalUrl.pathname.substr(-1) !== "/") {
-          path9 = "";
+        var path11 = parseUrl(req).pathname;
+        if (path11 === "/" && originalUrl.pathname.substr(-1) !== "/") {
+          path11 = "";
         }
-        var stream = send(req, path9, opts);
+        var stream = send(req, path11, opts);
         stream.on("directory", onDirectory);
         if (setHeaders) {
           stream.on("headers", setHeaders);
@@ -27558,11 +27558,11 @@ var init_cookies = __esm({
       getPath(pathname) {
         const pathParts = (pathname || "/").split("/");
         pathParts.pop();
-        const path9 = pathParts.join("/").trim();
-        if (path9.charAt(0) !== "/") {
+        const path11 = pathParts.join("/").trim();
+        if (path11.charAt(0) !== "/") {
           return "/";
         }
-        return path9;
+        return path11;
       }
     };
     cookies_default = Cookies;
@@ -40894,25 +40894,25 @@ var require_utils3 = __commonJS({
       }
       mkdirSync(folder);
     };
-    Utils.prototype.writeFileTo = function(path9, content, overwrite, attr) {
+    Utils.prototype.writeFileTo = function(path11, content, overwrite, attr) {
       const self = this;
-      if (self.fs.existsSync(path9)) {
+      if (self.fs.existsSync(path11)) {
         if (!overwrite) return false;
-        var stat = self.fs.statSync(path9);
+        var stat = self.fs.statSync(path11);
         if (stat.isDirectory()) {
           return false;
         }
       }
-      var folder = pth.dirname(path9);
+      var folder = pth.dirname(path11);
       if (!self.fs.existsSync(folder)) {
         self.makeDir(folder);
       }
       var fd;
       try {
-        fd = self.fs.openSync(path9, "w", 438);
+        fd = self.fs.openSync(path11, "w", 438);
       } catch (e) {
-        self.fs.chmodSync(path9, 438);
-        fd = self.fs.openSync(path9, "w", 438);
+        self.fs.chmodSync(path11, 438);
+        fd = self.fs.openSync(path11, "w", 438);
       }
       if (fd) {
         try {
@@ -40921,22 +40921,22 @@ var require_utils3 = __commonJS({
           self.fs.closeSync(fd);
         }
       }
-      self.fs.chmodSync(path9, attr || 438);
+      self.fs.chmodSync(path11, attr || 438);
       return true;
     };
-    Utils.prototype.writeFileToAsync = function(path9, content, overwrite, attr, callback) {
+    Utils.prototype.writeFileToAsync = function(path11, content, overwrite, attr, callback) {
       if (typeof attr === "function") {
         callback = attr;
         attr = void 0;
       }
       const self = this;
-      self.fs.exists(path9, function(exist) {
+      self.fs.exists(path11, function(exist) {
         if (exist && !overwrite) return callback(false);
-        self.fs.stat(path9, function(err, stat) {
+        self.fs.stat(path11, function(err, stat) {
           if (exist && stat && stat.isDirectory()) {
             return callback(false);
           }
-          var folder = pth.dirname(path9);
+          var folder = pth.dirname(path11);
           self.fs.exists(folder, function(exists) {
             if (!exists) {
               try {
@@ -40949,16 +40949,16 @@ var require_utils3 = __commonJS({
               self.fs.write(fd, content, 0, content.length, 0, function(writeErr) {
                 self.fs.close(fd, function() {
                   if (writeErr) return callback(false);
-                  self.fs.chmod(path9, attr || 438, function() {
+                  self.fs.chmod(path11, attr || 438, function() {
                     callback(true);
                   });
                 });
               });
             };
-            self.fs.open(path9, "w", 438, function(err2, fd) {
+            self.fs.open(path11, "w", 438, function(err2, fd) {
               if (err2) {
-                self.fs.chmod(path9, 438, function() {
-                  self.fs.open(path9, "w", 438, function(retryErr, fd2) {
+                self.fs.chmod(path11, 438, function() {
+                  self.fs.open(path11, "w", 438, function(retryErr, fd2) {
                     if (retryErr || !fd2) return callback(false);
                     writeToFd(fd2);
                   });
@@ -40994,10 +40994,10 @@ var require_utils3 = __commonJS({
         if (stat.isSymbolicLink()) throw Errors.FILE_IN_THE_WAY(`"${cur}"`);
       }
     };
-    Utils.prototype.findFiles = function(path9) {
+    Utils.prototype.findFiles = function(path11) {
       const self = this;
       const canLstat = typeof self.fs.lstatSync === "function";
-      const rootReal = self.fs.realpathSync(path9);
+      const rootReal = self.fs.realpathSync(path11);
       function escapesRoot(p) {
         if (!canLstat) return false;
         if (!self.fs.lstatSync(p).isSymbolicLink()) return false;
@@ -41016,23 +41016,23 @@ var require_utils3 = __commonJS({
         }
         let files = [];
         self.fs.readdirSync(dir).forEach(function(file) {
-          const path10 = pth.join(dir, file);
-          if (escapesRoot(path10)) return;
-          const stat = self.fs.statSync(path10);
-          if (!pattern || pattern.test(path10)) {
-            files.push(pth.normalize(path10) + (stat.isDirectory() ? self.sep : ""));
+          const path12 = pth.join(dir, file);
+          if (escapesRoot(path12)) return;
+          const stat = self.fs.statSync(path12);
+          if (!pattern || pattern.test(path12)) {
+            files.push(pth.normalize(path12) + (stat.isDirectory() ? self.sep : ""));
           }
           if (stat.isDirectory() && recursive) {
-            const realDir = self.fs.realpathSync(path10);
+            const realDir = self.fs.realpathSync(path12);
             if (!visited.has(realDir)) {
               visited.add(realDir);
-              files = files.concat(findSync(path10, pattern, recursive, visited));
+              files = files.concat(findSync(path12, pattern, recursive, visited));
             }
           }
         });
         return files;
       }
-      return findSync(path9, void 0, true, /* @__PURE__ */ new Set([rootReal]));
+      return findSync(path11, void 0, true, /* @__PURE__ */ new Set([rootReal]));
     };
     Utils.prototype.findFilesAsync = function(dir, cb) {
       const self = this;
@@ -41129,14 +41129,14 @@ var require_utils3 = __commonJS({
           return "UNSUPPORTED (" + method + ")";
       }
     };
-    Utils.canonical = function(path9) {
-      if (!path9) return "";
-      const safeSuffix = pth.posix.normalize("/" + path9.split("\\").join("/"));
+    Utils.canonical = function(path11) {
+      if (!path11) return "";
+      const safeSuffix = pth.posix.normalize("/" + path11.split("\\").join("/"));
       return pth.join(".", safeSuffix);
     };
-    Utils.zipnamefix = function(path9) {
-      if (!path9) return "";
-      const safeSuffix = pth.posix.normalize("/" + path9.split("\\").join("/"));
+    Utils.zipnamefix = function(path11) {
+      if (!path11) return "";
+      const safeSuffix = pth.posix.normalize("/" + path11.split("\\").join("/"));
       return pth.posix.join(".", safeSuffix);
     };
     Utils.findLast = function(arr, callback) {
@@ -41153,9 +41153,9 @@ var require_utils3 = __commonJS({
       prefix = pth.resolve(pth.normalize(prefix));
       var parts = name2.split("/");
       for (var i = 0, l = parts.length; i < l; i++) {
-        var path9 = pth.normalize(pth.join(prefix, parts.slice(i, l).join(pth.sep)));
-        if (path9 === prefix || path9.startsWith(prefix + pth.sep)) {
-          return path9;
+        var path11 = pth.normalize(pth.join(prefix, parts.slice(i, l).join(pth.sep)));
+        if (path11 === prefix || path11.startsWith(prefix + pth.sep)) {
+          return path11;
         }
       }
       return pth.normalize(pth.join(prefix, pth.basename(name2)));
@@ -41205,8 +41205,8 @@ var require_utils3 = __commonJS({
 var require_fattr = __commonJS({
   "node_modules/adm-zip/util/fattr.js"(exports2, module2) {
     var pth = require("path");
-    module2.exports = function(path9, { fs: fs11 }) {
-      var _path = path9 || "", _obj = newAttr(), _stat = null;
+    module2.exports = function(path11, { fs: fs12 }) {
+      var _path = path11 || "", _obj = newAttr(), _stat = null;
       function newAttr() {
         return {
           directory: false,
@@ -41217,8 +41217,8 @@ var require_fattr = __commonJS({
           atime: 0
         };
       }
-      if (_path && fs11.existsSync(_path)) {
-        _stat = fs11.statSync(_path);
+      if (_path && fs12.existsSync(_path)) {
+        _stat = fs12.statSync(_path);
         _obj.directory = _stat.isDirectory();
         _obj.mtime = _stat.mtime;
         _obj.atime = _stat.atime;
@@ -43392,9 +43392,9 @@ var require_adm_zip = __commonJS({
 
 // server.ts
 var import_express4 = __toESM(require_express2(), 1);
-var import_fs7 = __toESM(require("fs"), 1);
+var import_fs8 = __toESM(require("fs"), 1);
 var import_http = __toESM(require("http"), 1);
-var import_path6 = __toESM(require("path"), 1);
+var import_path8 = __toESM(require("path"), 1);
 
 // server/db.ts
 var import_fs = __toESM(require("fs"), 1);
@@ -48614,6 +48614,28 @@ async function withTransaction(fn) {
   writeQueue = next.catch(() => void 0);
   return next;
 }
+async function replaceFullDatabaseSnapshot(nextDb) {
+  const run = async () => {
+    if (!import_fs.default.existsSync(DATA_DIR)) {
+      import_fs.default.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    let safetyBackupFile = null;
+    if (import_fs.default.existsSync(DB_FILE)) {
+      const fileName = `lottery_db.pre-restore.${Date.now()}.json`;
+      const target = import_path.default.join(DATA_DIR, fileName);
+      import_fs.default.copyFileSync(DB_FILE, target);
+      safetyBackupFile = fileName;
+    }
+    const cloned = structuredClone(nextDb);
+    persistDbToDisk(cloned);
+    memoryDb = null;
+    const restoredDb = loadDbFromDisk();
+    return { safetyBackupFile, restoredDb };
+  };
+  const next = writeQueue.then(run, run);
+  writeQueue = next.catch(() => void 0);
+  return next;
+}
 function toPublicUser(user) {
   return {
     id: user.id,
@@ -49161,10 +49183,10 @@ function attachSupportWebSocket(server) {
 var import_child_process = require("child_process");
 var import_crypto8 = __toESM(require("crypto"), 1);
 var import_dns = __toESM(require("dns"), 1);
-var import_fs6 = __toESM(require("fs"), 1);
+var import_fs7 = __toESM(require("fs"), 1);
 var import_net = __toESM(require("net"), 1);
 var import_os = __toESM(require("os"), 1);
-var import_path5 = __toESM(require("path"), 1);
+var import_path7 = __toESM(require("path"), 1);
 var import_express3 = __toESM(require_express2(), 1);
 
 // server/services/messagePushService.ts
@@ -52572,6 +52594,16 @@ function issueTicketsForPurchase(db, userId, lotteryIdOrSlug, quantity, requeste
 
 // server/services/smtpService.ts
 var import_fs5 = __toESM(require("fs"), 1);
+var import_path5 = __toESM(require("path"), 1);
+var activeSmtpLogIds = /* @__PURE__ */ new Set();
+var STALE_SENDING_MS = 45e3;
+var MAX_HTTP_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+function isHttpMailApiPreset(preset) {
+  return preset === "brevo_api" || preset === "resend_api" || preset === "cpanel_https";
+}
+function isSmtpLogInFlight(logId) {
+  return activeSmtpLogIds.has(logId);
+}
 function createDefaultSmtpConfig(siteName = "Lottery Winner") {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const envHost = (process.env.SMTP_HOST || "").trim();
@@ -52598,7 +52630,7 @@ function createDefaultSmtpConfig(siteName = "Lottery Winner") {
       cyberPackSent: true
     },
     lastHealthStatus: hasEnv ? "connected" : "not_configured",
-    lastHealthMessage: hasEnv ? "Configured from server environment variables." : "Enter your SMTP Host, Username & App Password to enable live email delivery.",
+    lastHealthMessage: hasEnv ? "Configured from server environment variables." : "Enter your SMTP Host, Username & App Password (or choose Brevo/Resend HTTP API) to enable live email delivery.",
     lastHealthLatencyMs: null,
     lastCheckedAt: null,
     updatedAt: now
@@ -52620,6 +52652,25 @@ function ensureSmtpConfig(db) {
     db.smtpLogs = [];
   }
   return db.smtpConfig;
+}
+function recoverStuckSmtpLogsInDb(db) {
+  const logs = Array.isArray(db.smtpLogs) ? db.smtpLogs : [];
+  if (logs.length === 0) return 0;
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  let recovered = 0;
+  for (const rec of logs) {
+    if (rec.status !== "sending") continue;
+    if (activeSmtpLogIds.has(rec.id)) continue;
+    const createdMs = Date.parse(rec.createdAt || "");
+    if (!Number.isFinite(createdMs) || now - createdMs >= STALE_SENDING_MS) {
+      rec.status = "failed";
+      rec.errorMessage = rec.errorMessage || "Delivery timed out or was interrupted before completion. Click Retry to resend.";
+      rec.completedAt = nowIso;
+      recovered += 1;
+    }
+  }
+  return recovered;
 }
 function toPublicSmtpConfig(cfg) {
   const { password, ...rest } = cfg;
@@ -52645,34 +52696,171 @@ function isSmtpTriggerEnabled(cfg, trigger) {
       return true;
   }
 }
+function validateCpanelBridgeUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Enter a valid https:// URL for your cPanel smtp-bridge.php file.");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Bridge URL must start with https:// or http://.");
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (!hostname || hostname === "localhost" || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname === "::1" || hostname.startsWith("127.") || hostname.startsWith("10.") || hostname.startsWith("192.168.") || hostname.startsWith("169.254.") || hostname.startsWith("0.") || hostname.startsWith("fc") || hostname.startsWith("fd") || hostname.startsWith("fe80:")) {
+    throw new Error("Private or localhost Bridge URLs are not allowed.");
+  }
+  const m172 = hostname.match(/^172\.(\d+)\./);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) {
+      throw new Error("Private network Bridge URLs are not allowed.");
+    }
+  }
+  return parsed.toString();
+}
 function hasCompleteSmtpCredentials(cfg) {
+  const hasSecret = Boolean(cfg.password && cfg.password.trim().length > 0);
+  if (cfg.providerPreset === "cpanel_https") {
+    const sender = (cfg.fromEmail || cfg.username || "").trim();
+    const bridge = (cfg.host || "").trim();
+    return Boolean(hasSecret && sender.includes("@") && bridge.startsWith("http"));
+  }
+  if (isHttpMailApiPreset(cfg.providerPreset)) {
+    const sender = (cfg.fromEmail || cfg.username || "").trim();
+    return Boolean(hasSecret && sender.includes("@"));
+  }
   return Boolean(
-    cfg.host && cfg.host.trim().length >= 3 && Number.isFinite(cfg.port) && cfg.port > 0 && cfg.username && cfg.username.trim().length > 0 && cfg.password && cfg.password.trim().length > 0
+    cfg.host && cfg.host.trim().length >= 3 && Number.isFinite(cfg.port) && cfg.port > 0 && cfg.username && cfg.username.trim().length > 0 && hasSecret
   );
 }
-async function buildTransporter(cfg) {
+function normalizeSmtpPassword(cfg) {
+  const raw = String(cfg.password || "").trim();
+  const hostLower = String(cfg.host || "").toLowerCase();
+  if (cfg.providerPreset === "gmail" || hostLower.includes("gmail.com")) {
+    return raw.replace(/\s+/g, "");
+  }
+  return raw;
+}
+function buildTransportCandidates(cfg) {
+  const primaryPort = Number(cfg.port) || 587;
+  const primarySecure = Boolean(cfg.secure) || primaryPort === 465;
+  const allowLaxTlsFirst = cfg.providerPreset === "cpanel" || cfg.providerPreset === "custom";
+  const seen = /* @__PURE__ */ new Set();
+  const list = [];
+  const pushCandidate = (c) => {
+    const key = `${c.port}:${c.secure}:${c.rejectUnauthorized}:${c.authMethod || "auto"}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(c);
+    }
+  };
+  pushCandidate({
+    label: `port ${primaryPort} (${primarySecure ? "SSL" : "STARTTLS"})`,
+    port: primaryPort,
+    secure: primarySecure,
+    rejectUnauthorized: !allowLaxTlsFirst
+  });
+  if (!allowLaxTlsFirst) {
+    pushCandidate({
+      label: `port ${primaryPort} (${primarySecure ? "SSL" : "STARTTLS"}, flexible TLS)`,
+      port: primaryPort,
+      secure: primarySecure,
+      rejectUnauthorized: false
+    });
+  }
+  pushCandidate({
+    label: `port ${primaryPort} (AUTH LOGIN)`,
+    port: primaryPort,
+    secure: primarySecure,
+    rejectUnauthorized: false,
+    authMethod: "LOGIN"
+  });
+  if (primaryPort !== 587) {
+    pushCandidate({
+      label: "port 587 (STARTTLS)",
+      port: 587,
+      secure: false,
+      rejectUnauthorized: false
+    });
+  }
+  if (primaryPort !== 465) {
+    pushCandidate({
+      label: "port 465 (SSL)",
+      port: 465,
+      secure: true,
+      rejectUnauthorized: false
+    });
+  }
+  if (primaryPort !== 2525 && (cfg.providerPreset === "brevo" || cfg.providerPreset === "custom")) {
+    pushCandidate({
+      label: "port 2525 (STARTTLS)",
+      port: 2525,
+      secure: false,
+      rejectUnauthorized: false
+    });
+  }
+  return list;
+}
+async function createNodemailerTransport(cfg, candidate) {
   let nodemailerMod;
   try {
     nodemailerMod = await Promise.resolve().then(() => (init_nodemailer(), nodemailer_exports));
   } catch {
-    throw new Error("SMTP email module (nodemailer) is not installed on the server. Run npm install to enable live emails.");
+    throw new Error(
+      "SMTP email module (nodemailer) is not installed on the server. Run npm install to enable live emails."
+    );
   }
   const createTransport2 = nodemailerMod.default?.createTransport || nodemailerMod.createTransport;
   if (typeof createTransport2 !== "function") {
     throw new Error("SMTP transport initializer is unavailable.");
   }
+  const normalizedPass = normalizeSmtpPassword(cfg);
   return createTransport2({
     host: cfg.host.trim(),
-    port: Number(cfg.port) || 587,
-    secure: Boolean(cfg.secure) || Number(cfg.port) === 465,
+    port: candidate.port,
+    secure: candidate.secure,
+    ...candidate.authMethod ? { authMethod: candidate.authMethod } : {},
     auth: {
       user: cfg.username.trim(),
-      pass: cfg.password
+      pass: normalizedPass
     },
-    connectionTimeout: 1e4,
-    greetingTimeout: 1e4,
-    socketTimeout: 15e3
+    tls: {
+      rejectUnauthorized: candidate.rejectUnauthorized,
+      minVersion: "TLSv1.2"
+    },
+    connectionTimeout: 7500,
+    greetingTimeout: 7500,
+    socketTimeout: 14e3
   });
+}
+function classifySmtpError(err) {
+  const rawMessage = err instanceof Error ? err.message : String(err || "SMTP error");
+  const lower = rawMessage.toLowerCase();
+  const code = String(err?.code || "").toLowerCase();
+  const responseCode = Number(err?.responseCode || 0);
+  const isAuthError = responseCode === 535 || responseCode === 534 || code === "eauth" || lower.includes("535") || lower.includes("invalid login") || lower.includes("authentication");
+  const isTlsError = lower.includes("certificate") || lower.includes("self signed") || lower.includes("altnames") || lower.includes("wrong version number");
+  const isTimeoutOrSocket = code === "etimedout" || code === "econnrefused" || code === "ehostunreach" || code === "enetunreach" || code === "esocket" || code === "econnreset" || lower.includes("timeout") || lower.includes("econnrefused") || lower.includes("socket close");
+  return { rawMessage, isTimeoutOrSocket, isAuthError, isTlsError };
+}
+function formatFriendlySmtpFailure(cfg, lastRawError, triedPorts) {
+  const lower = lastRawError.toLowerCase();
+  if (lower.includes("timeout") || lower.includes("econnrefused") || lower.includes("socket")) {
+    const portList = Array.from(new Set(triedPorts)).join(", ");
+    return `${lastRawError} (tried ports: ${portList}). Cloud Run / AI Studio preview blocks outbound SMTP ports (25/465/587) \u2014 use "cPanel HTTPS (443)" (upload smtp-bridge.php to your cPanel) or "Brevo API (443)" / "Resend API (443)" to deliver over HTTPS.`;
+  }
+  if (lower.includes("535") || lower.includes("invalid login") || lower.includes("authentication")) {
+    if (cfg.providerPreset === "gmail" || cfg.host.toLowerCase().includes("gmail")) {
+      return `${lastRawError}. For Gmail SMTP, enable 2-Step Verification and paste a 16-character Google App Password (not your regular Gmail password).`;
+    }
+    if (cfg.providerPreset === "cpanel") {
+      return `${lastRawError}. Verify your full webmail email address as Username and exact email mailbox password in cPanel -> Email Accounts.`;
+    }
+    return `${lastRawError}. Double-check SMTP username and password/API key.`;
+  }
+  return lastRawError;
 }
 function escapeHtml(text) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -52720,12 +52908,116 @@ function buildHtmlEmail(opts) {
   </body>
 </html>`;
 }
+async function fetchWithTimeout(url, init, timeoutMs = 1e4) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function verifyHttpApiConnection(cfg, started) {
+  const apiKey = cfg.password.trim();
+  if (cfg.providerPreset === "cpanel_https") {
+    const bridgeUrl = validateCpanelBridgeUrl(cfg.host);
+    const resp2 = await fetchWithTimeout(bridgeUrl, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Bridge-Key": apiKey
+      },
+      body: JSON.stringify({ action: "ping" })
+    });
+    const latencyMs2 = Math.max(1, Date.now() - started);
+    const data2 = await resp2.json().catch(() => null);
+    if (!resp2.ok || data2?.ok === false) {
+      return {
+        ok: false,
+        status: "error",
+        message: data2?.message || `cPanel HTTPS Bridge returned HTTP ${resp2.status}. Make sure smtp-bridge.php is uploaded and the Bridge Key matches.`,
+        latencyMs: latencyMs2
+      };
+    }
+    if (!data2) {
+      return {
+        ok: false,
+        status: "error",
+        message: "Bridge URL did not return valid JSON from smtp-bridge.php. Check the URL.",
+        latencyMs: latencyMs2
+      };
+    }
+    return {
+      ok: true,
+      status: "connected",
+      message: data2.message || (data2.smtpMode === "smtp_auth" ? `Authenticated cPanel SMTP Bridge connected (Port 443 -> Local Exim Auth) in ${latencyMs2} ms.` : `Connected to cPanel HTTPS Bridge (Port 443) in ${latencyMs2} ms. Add your cPanel email password in smtp-bridge.php if emails don't arrive in Gmail.`),
+      latencyMs: latencyMs2
+    };
+  }
+  if (cfg.providerPreset === "brevo_api") {
+    const resp2 = await fetchWithTimeout("https://api.brevo.com/v3/account", {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "api-key": apiKey
+      }
+    });
+    const latencyMs2 = Math.max(1, Date.now() - started);
+    const data2 = await resp2.json().catch(() => null);
+    if (!resp2.ok) {
+      return {
+        ok: false,
+        status: "error",
+        message: data2?.message || `Brevo API rejected key (HTTP ${resp2.status}).`,
+        latencyMs: latencyMs2
+      };
+    }
+    return {
+      ok: true,
+      status: "connected",
+      message: `Connected to Brevo HTTPS API (Port 443${data2?.email ? ` \xB7 ${data2.email}` : ""}) in ${latencyMs2} ms.`,
+      latencyMs: latencyMs2
+    };
+  }
+  const resp = await fetchWithTimeout("https://api.resend.com/domains", {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${apiKey}`
+    }
+  });
+  const latencyMs = Math.max(1, Date.now() - started);
+  const data = await resp.json().catch(() => null);
+  if (resp.status === 401 || resp.status === 403) {
+    return {
+      ok: false,
+      status: "error",
+      message: data?.message || `Resend API key rejected (HTTP ${resp.status}).`,
+      latencyMs
+    };
+  }
+  if (!resp.ok && resp.status !== 404) {
+    return {
+      ok: false,
+      status: "error",
+      message: data?.message || `Resend API error (HTTP ${resp.status}).`,
+      latencyMs
+    };
+  }
+  return {
+    ok: true,
+    status: "connected",
+    message: `Connected to Resend HTTPS API (Port 443) in ${latencyMs} ms. Ready to send live emails.`,
+    latencyMs
+  };
+}
 async function verifySmtpConnection(cfg) {
   if (!cfg.enabled) {
     return {
       ok: false,
       status: "disabled",
-      message: "SMTP delivery is currently toggled OFF.",
+      message: "Mail delivery is currently toggled OFF.",
       latencyMs: null
     };
   }
@@ -52733,31 +53025,63 @@ async function verifySmtpConnection(cfg) {
     return {
       ok: false,
       status: "not_configured",
-      message: "Missing SMTP Host, Port, Username, or Password.",
+      message: isHttpMailApiPreset(cfg.providerPreset) ? "Missing API Key or From Email address." : "Missing SMTP Host, Port, Username, or Password.",
       latencyMs: null
     };
   }
   const started = Date.now();
-  try {
-    const transporter = await buildTransporter(cfg);
-    await transporter.verify();
-    const latencyMs = Math.max(1, Date.now() - started);
-    return {
-      ok: true,
-      status: "connected",
-      message: `Connected to ${cfg.host}:${cfg.port} (${latencyMs} ms). Ready to deliver live emails.`,
-      latencyMs
-    };
-  } catch (err) {
-    const latencyMs = Math.max(1, Date.now() - started);
-    const msg = err instanceof Error ? err.message : "SMTP handshake failed.";
-    return {
-      ok: false,
-      status: "error",
-      message: msg,
-      latencyMs
-    };
+  if (isHttpMailApiPreset(cfg.providerPreset)) {
+    try {
+      return await verifyHttpApiConnection(cfg, started);
+    } catch (err) {
+      return {
+        ok: false,
+        status: "error",
+        message: err instanceof Error ? err.message : "HTTPS mail API verification failed.",
+        latencyMs: Math.max(1, Date.now() - started)
+      };
+    }
   }
+  const candidates = buildTransportCandidates(cfg);
+  const triedPorts = [];
+  let lastErrorMsg = "SMTP handshake failed.";
+  let authFailedOnWorkingSocket = false;
+  for (const candidate of candidates) {
+    triedPorts.push(candidate.port);
+    try {
+      const transporter = await createNodemailerTransport(cfg, candidate);
+      await transporter.verify();
+      const latencyMs2 = Math.max(1, Date.now() - started);
+      const fallbackNote = candidate.port !== Number(cfg.port) ? ` [auto-fallback from port ${cfg.port}]` : "";
+      return {
+        ok: true,
+        status: "connected",
+        message: `Connected to ${cfg.host.trim()} via ${candidate.label}${fallbackNote} (${latencyMs2} ms). Ready to deliver live emails.`,
+        latencyMs: latencyMs2
+      };
+    } catch (err) {
+      const info = classifySmtpError(err);
+      lastErrorMsg = info.rawMessage;
+      if (info.isAuthError) {
+        authFailedOnWorkingSocket = true;
+        if (candidate.authMethod === "LOGIN") {
+          break;
+        }
+        continue;
+      }
+      if (!info.isTimeoutOrSocket && !info.isTlsError) {
+        break;
+      }
+      if (authFailedOnWorkingSocket) break;
+    }
+  }
+  const latencyMs = Math.max(1, Date.now() - started);
+  return {
+    ok: false,
+    status: "error",
+    message: formatFriendlySmtpFailure(cfg, lastErrorMsg, triedPorts),
+    latencyMs
+  };
 }
 function recordSmtpLogInDb(db, opts) {
   const cfg = ensureSmtpConfig(db);
@@ -52777,7 +53101,7 @@ function recordSmtpLogInDb(db, opts) {
     attachmentPath: opts.attachmentPath || null,
     status: canSendLive ? "sending" : "logged_only",
     providerMessageId: null,
-    errorMessage: canSendLive ? null : !triggerOn ? "Trigger disabled in SMTP settings (logged locally)." : !cfg.enabled ? "SMTP disabled (logged in Shop Email History)." : "SMTP credentials not configured yet (logged locally).",
+    errorMessage: canSendLive ? null : !triggerOn ? "Trigger disabled in SMTP settings (logged locally)." : !cfg.enabled ? "SMTP disabled (logged in Shop Email History)." : "SMTP / Mail API credentials not configured yet (logged locally).",
     latencyMs: null,
     createdAt: nowIso,
     completedAt: canSendLive ? null : nowIso
@@ -52805,36 +53129,161 @@ function recordSmtpLogInDb(db, opts) {
     }
   };
 }
+function readOptionalAttachmentBase64(job) {
+  if (!job.attachmentPath || !import_fs5.default.existsSync(job.attachmentPath)) return null;
+  try {
+    const stat = import_fs5.default.statSync(job.attachmentPath);
+    if (!stat.isFile() || stat.size > MAX_HTTP_ATTACHMENT_BYTES) return null;
+    const raw = import_fs5.default.readFileSync(job.attachmentPath);
+    return {
+      filename: job.attachmentName || import_path5.default.basename(job.attachmentPath) || "digital-file",
+      content: raw.toString("base64")
+    };
+  } catch {
+    return null;
+  }
+}
+async function sendViaHttpApi(job, cfg, html) {
+  const apiKey = cfg.password.trim();
+  const fromEmail = (cfg.fromEmail || cfg.username).trim();
+  const fromName = (cfg.fromName || job.siteName || "Store").replace(/"/g, "").trim();
+  const replyToEmail = (cfg.replyToEmail || fromEmail).trim();
+  const attachment = readOptionalAttachmentBase64(job);
+  if (cfg.providerPreset === "cpanel_https") {
+    const bridgeUrl = validateCpanelBridgeUrl(cfg.host);
+    const payload2 = {
+      action: "send",
+      fromName,
+      fromEmail,
+      replyTo: replyToEmail || fromEmail,
+      to: job.toEmail,
+      subject: job.subject,
+      text: job.body,
+      html,
+      attachments: attachment ? [{ filename: attachment.filename, contentBase64: attachment.content }] : []
+    };
+    const resp2 = await fetchWithTimeout(bridgeUrl, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Bridge-Key": apiKey
+      },
+      body: JSON.stringify(payload2)
+    });
+    const data2 = await resp2.json().catch(() => null);
+    if (!resp2.ok || data2?.ok === false) {
+      throw new Error(
+        data2?.message || `cPanel HTTPS Bridge send failed (HTTP ${resp2.status}).`
+      );
+    }
+    return { messageId: data2?.messageId || null };
+  }
+  if (cfg.providerPreset === "brevo_api") {
+    const payload2 = {
+      sender: { name: fromName, email: fromEmail },
+      to: [{ email: job.toEmail }],
+      ...replyToEmail ? { replyTo: { email: replyToEmail } } : {},
+      subject: job.subject,
+      htmlContent: html,
+      textContent: job.body,
+      ...attachment ? { attachment: [{ name: attachment.filename, content: attachment.content }] } : {}
+    };
+    const resp2 = await fetchWithTimeout("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "api-key": apiKey
+      },
+      body: JSON.stringify(payload2)
+    });
+    const data2 = await resp2.json().catch(() => null);
+    if (!resp2.ok) {
+      throw new Error(data2?.message || `Brevo HTTPS send failed (HTTP ${resp2.status}).`);
+    }
+    return { messageId: data2?.messageId || null };
+  }
+  const fromHeader = fromName ? `${fromName} <${fromEmail}>` : fromEmail;
+  const payload = {
+    from: fromHeader,
+    to: [job.toEmail],
+    ...replyToEmail ? { reply_to: replyToEmail } : {},
+    subject: job.subject,
+    html,
+    text: job.body,
+    ...attachment ? { attachments: [{ filename: attachment.filename, content: attachment.content }] } : {}
+  };
+  const resp = await fetchWithTimeout("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    throw new Error(data?.message || `Resend HTTPS send failed (HTTP ${resp.status}).`);
+  }
+  return { messageId: data?.id || null };
+}
+async function sendViaNodemailerWithFallback(job, cfg, html) {
+  const fromEmail = (cfg.fromEmail || cfg.username).trim();
+  const fromHeader = cfg.fromName ? `"${cfg.fromName.replace(/"/g, "")}" <${fromEmail}>` : fromEmail;
+  const attachments = [];
+  if (job.attachmentPath && import_fs5.default.existsSync(job.attachmentPath)) {
+    attachments.push({
+      filename: job.attachmentName || "digital-file",
+      path: job.attachmentPath
+    });
+  }
+  const candidates = buildTransportCandidates(cfg);
+  const triedPorts = [];
+  let lastRawError = "SMTP send failed.";
+  for (const candidate of candidates) {
+    triedPorts.push(candidate.port);
+    try {
+      const transporter = await createNodemailerTransport(cfg, candidate);
+      const info = await transporter.sendMail({
+        from: fromHeader,
+        to: job.toEmail,
+        replyTo: cfg.replyToEmail || fromEmail,
+        subject: job.subject,
+        text: job.body,
+        html,
+        attachments: attachments.length > 0 ? attachments : void 0
+      });
+      return { messageId: info?.messageId || null };
+    } catch (err) {
+      const classified = classifySmtpError(err);
+      lastRawError = classified.rawMessage;
+      if (classified.isAuthError) {
+        if (candidate.authMethod === "LOGIN") break;
+        continue;
+      }
+      if (!classified.isTimeoutOrSocket && !classified.isTlsError) {
+        break;
+      }
+    }
+  }
+  throw new Error(formatFriendlySmtpFailure(cfg, lastRawError, triedPorts));
+}
 async function deliverSmtpJob(job) {
   const cfg = job.configSnapshot;
   const started = Date.now();
+  activeSmtpLogIds.add(job.logId);
   try {
-    const transporter = await buildTransporter(cfg);
-    const fromEmail = cfg.fromEmail || cfg.username;
-    const fromHeader = cfg.fromName ? `"${cfg.fromName.replace(/"/g, "")}" <${fromEmail}>` : fromEmail;
-    const attachments = [];
-    if (job.attachmentPath && import_fs5.default.existsSync(job.attachmentPath)) {
-      attachments.push({
-        filename: job.attachmentName || "digital-file",
-        path: job.attachmentPath
-      });
-    }
-    const info = await transporter.sendMail({
-      from: fromHeader,
-      to: job.toEmail,
-      replyTo: cfg.replyToEmail || fromEmail,
+    const html = buildHtmlEmail({
+      siteName: job.siteName,
       subject: job.subject,
-      text: job.body,
-      html: buildHtmlEmail({
-        siteName: job.siteName,
-        subject: job.subject,
-        body: job.body,
-        trigger: job.trigger,
-        orderId: job.orderId,
-        attachmentName: job.attachmentName
-      }),
-      attachments: attachments.length > 0 ? attachments : void 0
+      body: job.body,
+      trigger: job.trigger,
+      orderId: job.orderId,
+      attachmentName: job.attachmentName
     });
+    const result = isHttpMailApiPreset(cfg.providerPreset) ? await sendViaHttpApi(job, cfg, html) : await sendViaNodemailerWithFallback(job, cfg, html);
     const latencyMs = Math.max(1, Date.now() - started);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     await withTransaction((db) => {
@@ -52846,13 +53295,13 @@ async function deliverSmtpJob(job) {
       const rec = (db.smtpLogs || []).find((l) => l.id === job.logId);
       if (rec) {
         rec.status = "sent";
-        rec.providerMessageId = info.messageId || null;
+        rec.providerMessageId = result.messageId || null;
         rec.errorMessage = null;
         rec.latencyMs = latencyMs;
         rec.completedAt = nowIso;
       }
     });
-    return { ok: true, messageId: info.messageId || null, errorMessage: null, latencyMs };
+    return { ok: true, messageId: result.messageId || null, errorMessage: null, latencyMs };
   } catch (err) {
     const latencyMs = Math.max(1, Date.now() - started);
     const errorMessage = err instanceof Error ? err.message : "SMTP send failed.";
@@ -52872,6 +53321,8 @@ async function deliverSmtpJob(job) {
       }
     });
     return { ok: false, messageId: null, errorMessage, latencyMs };
+  } finally {
+    activeSmtpLogIds.delete(job.logId);
   }
 }
 function dispatchSmtpJobsInBackground(jobs) {
@@ -52880,6 +53331,934 @@ function dispatchSmtpJobsInBackground(jobs) {
       console.error("[SMTP Async Delivery Error]", err);
     });
   }
+}
+
+// server/services/backupService.ts
+var import_fs6 = __toESM(require("fs"), 1);
+var import_path6 = __toESM(require("path"), 1);
+var import_adm_zip = __toESM(require_adm_zip(), 1);
+var BACKUP_FORMAT_VERSION = "lottery-winner-full-backup-v1";
+var MODULE_FORMAT_VERSION = "lottery-winner-module-v1";
+var MAX_ZIP_ENTRIES = 2500;
+var MAX_ZIP_UNCOMPRESSED_BYTES = 250 * 1024 * 1024;
+var MANAGED_ASSET_DIRS = [
+  "brand_media",
+  "shop_cover_images",
+  "shop_digital_files",
+  "gateway_qr_images",
+  "support_attachments",
+  "app_releases",
+  "micro_task_proofs"
+];
+function getAgentRoleIds(db, tier) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const a of db.agents || []) {
+    const aTier = a.tier || "agent";
+    if (aTier === tier && a.id) ids.add(a.id);
+  }
+  return ids;
+}
+var BACKUP_MODULE_SPECS = [
+  {
+    id: "categories",
+    label: "Categories",
+    description: "All lottery categories & prize tier templates",
+    fileName: "categories.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.categories || []).length,
+    extractData: (db) => ({
+      categories: structuredClone(db.categories || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.categories)) {
+        targetDb.categories = data.categories;
+      }
+    }
+  },
+  {
+    id: "campaigns",
+    label: "Campaigns & Winners",
+    description: "Lotteries, prize tiers, draw results & winners hall",
+    fileName: "campaigns.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.lotteries || []).length + (db.lotteryResults || []).length + (db.winners || []).length,
+    extractData: (db) => ({
+      lotteries: structuredClone(db.lotteries || []),
+      prizes: structuredClone(db.prizes || []),
+      lotteryResults: structuredClone(db.lotteryResults || []),
+      winners: structuredClone(db.winners || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.lotteries)) targetDb.lotteries = data.lotteries;
+      if (Array.isArray(data.prizes)) targetDb.prizes = data.prizes;
+      if (Array.isArray(data.lotteryResults))
+        targetDb.lotteryResults = data.lotteryResults;
+      if (Array.isArray(data.winners)) targetDb.winners = data.winners;
+    }
+  },
+  {
+    id: "tickets_purchases",
+    label: "Tickets & Purchases",
+    description: "Issued tickets, slot reservations & checkout purchases",
+    fileName: "tickets_purchases.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.tickets || []).length + (db.ticketReservations || []).length + (db.purchases || []).length,
+    extractData: (db) => ({
+      tickets: structuredClone(db.tickets || []),
+      ticketReservations: structuredClone(db.ticketReservations || []),
+      purchases: structuredClone(db.purchases || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.tickets)) targetDb.tickets = data.tickets;
+      if (Array.isArray(data.ticketReservations))
+        targetDb.ticketReservations = data.ticketReservations;
+      if (Array.isArray(data.purchases)) targetDb.purchases = data.purchases;
+    }
+  },
+  {
+    id: "users",
+    label: "Users & Staff",
+    description: "Player, moderator & admin accounts, global chat, follows, DMs & notifications",
+    fileName: "users.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.users || []).filter((u) => u.role !== "agent" && u.role !== "sub_agent").length,
+    extractData: (db) => ({
+      users: structuredClone(
+        (db.users || []).filter((u) => u.role !== "agent" && u.role !== "sub_agent")
+      ),
+      notifications: structuredClone(db.notifications || []),
+      chatMessages: structuredClone(db.chatMessages || []),
+      follows: structuredClone(db.follows || []),
+      friendRequests: structuredClone(db.friendRequests || []),
+      directMessages: structuredClone(db.directMessages || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.users)) {
+        const preservedAgents = (targetDb.users || []).filter(
+          (u) => u.role === "agent" || u.role === "sub_agent"
+        );
+        const incoming = data.users.filter(Boolean);
+        const hasAdmin = incoming.some((u) => u.role === "admin" && u.status !== "blocked");
+        const fallbackAdmins = hasAdmin ? [] : (targetDb.users || []).filter((u) => u.role === "admin" && u.status !== "blocked");
+        const mergedMap = /* @__PURE__ */ new Map();
+        for (const u of [...preservedAgents, ...fallbackAdmins, ...incoming]) {
+          mergedMap.set(u.id, u);
+        }
+        targetDb.users = Array.from(mergedMap.values());
+      }
+      if (Array.isArray(data.notifications))
+        targetDb.notifications = data.notifications;
+      if (Array.isArray(data.chatMessages))
+        targetDb.chatMessages = data.chatMessages;
+      if (Array.isArray(data.follows)) targetDb.follows = data.follows;
+      if (Array.isArray(data.friendRequests))
+        targetDb.friendRequests = data.friendRequests;
+      if (Array.isArray(data.directMessages))
+        targetDb.directMessages = data.directMessages;
+    }
+  },
+  {
+    id: "agents",
+    label: "Master Agents",
+    description: "District Master Agents, logins, applications, program policy & agent SMS sync",
+    fileName: "agents.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.agents || []).filter((a) => (a.tier || "agent") === "agent").length,
+    extractData: (db) => {
+      const subIds = getAgentRoleIds(db, "sub_agent");
+      return {
+        agents: structuredClone((db.agents || []).filter((a) => (a.tier || "agent") === "agent")),
+        agentUsers: structuredClone((db.users || []).filter((u) => u.role === "agent")),
+        agentProgram: structuredClone(db.agentProgram),
+        agentApplications: structuredClone(db.agentApplications || []),
+        agentSmsConfigs: structuredClone(
+          (db.agentSmsConfigs || []).filter((c) => !subIds.has(c.agentId))
+        ),
+        agentSmsLogs: structuredClone(
+          (db.agentSmsLogs || []).filter((l) => !subIds.has(l.agentId))
+        )
+      };
+    },
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.agents)) {
+        const subAgents = (targetDb.agents || []).filter((a) => a.tier === "sub_agent");
+        const incomingMasters = data.agents.map((a) => ({
+          ...a,
+          tier: a.tier || "agent"
+        }));
+        targetDb.agents = [...incomingMasters, ...subAgents];
+      }
+      if (Array.isArray(data.agentUsers)) {
+        const otherUsers = (targetDb.users || []).filter((u) => u.role !== "agent");
+        const incomingUsers = data.agentUsers;
+        const merged = /* @__PURE__ */ new Map();
+        for (const u of [...otherUsers, ...incomingUsers]) merged.set(u.id, u);
+        targetDb.users = Array.from(merged.values());
+      }
+      if (data.agentProgram && typeof data.agentProgram === "object") {
+        targetDb.agentProgram = data.agentProgram;
+      }
+      if (Array.isArray(data.agentApplications)) {
+        targetDb.agentApplications = data.agentApplications;
+      }
+      const subIds = getAgentRoleIds(targetDb, "sub_agent");
+      if (Array.isArray(data.agentSmsConfigs)) {
+        const subCfgs = (targetDb.agentSmsConfigs || []).filter((c) => subIds.has(c.agentId));
+        targetDb.agentSmsConfigs = [
+          ...data.agentSmsConfigs,
+          ...subCfgs
+        ];
+      }
+      if (Array.isArray(data.agentSmsLogs)) {
+        const subLogs = (targetDb.agentSmsLogs || []).filter((l) => subIds.has(l.agentId));
+        targetDb.agentSmsLogs = [
+          ...data.agentSmsLogs,
+          ...subLogs
+        ];
+      }
+    }
+  },
+  {
+    id: "sub_agents",
+    label: "Sub-Agents",
+    description: "Sub-Agents network, linked logins & sub-agent SMS configs",
+    fileName: "sub_agents.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.agents || []).filter((a) => a.tier === "sub_agent").length,
+    extractData: (db) => {
+      const subIds = getAgentRoleIds(db, "sub_agent");
+      return {
+        subAgents: structuredClone((db.agents || []).filter((a) => a.tier === "sub_agent")),
+        subAgentUsers: structuredClone((db.users || []).filter((u) => u.role === "sub_agent")),
+        subAgentSmsConfigs: structuredClone(
+          (db.agentSmsConfigs || []).filter((c) => subIds.has(c.agentId))
+        ),
+        subAgentSmsLogs: structuredClone(
+          (db.agentSmsLogs || []).filter((l) => subIds.has(l.agentId))
+        )
+      };
+    },
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.subAgents)) {
+        const masterAgents = (targetDb.agents || []).filter((a) => (a.tier || "agent") !== "sub_agent");
+        const incomingSubs = data.subAgents.map((a) => ({
+          ...a,
+          tier: "sub_agent"
+        }));
+        targetDb.agents = [...masterAgents, ...incomingSubs];
+      }
+      if (Array.isArray(data.subAgentUsers)) {
+        const otherUsers = (targetDb.users || []).filter((u) => u.role !== "sub_agent");
+        const incomingUsers = data.subAgentUsers;
+        const merged = /* @__PURE__ */ new Map();
+        for (const u of [...otherUsers, ...incomingUsers]) merged.set(u.id, u);
+        targetDb.users = Array.from(merged.values());
+      }
+      const prevSubIds = getAgentRoleIds(targetDb, "sub_agent");
+      if (Array.isArray(data.subAgentSmsConfigs)) {
+        const nonSubCfgs = (targetDb.agentSmsConfigs || []).filter((c) => !prevSubIds.has(c.agentId));
+        targetDb.agentSmsConfigs = [
+          ...nonSubCfgs,
+          ...data.subAgentSmsConfigs
+        ];
+      }
+      if (Array.isArray(data.subAgentSmsLogs)) {
+        const nonSubLogs = (targetDb.agentSmsLogs || []).filter((l) => !prevSubIds.has(l.agentId));
+        targetDb.agentSmsLogs = [
+          ...nonSubLogs,
+          ...data.subAgentSmsLogs
+        ];
+      }
+    }
+  },
+  {
+    id: "blog",
+    label: "Blog & Comments",
+    description: "Published articles, SEO blog posts & reader comments",
+    fileName: "blog.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.blogPosts || []).length + (db.blogComments || []).length,
+    extractData: (db) => ({
+      blogPosts: structuredClone(db.blogPosts || []),
+      blogComments: structuredClone(db.blogComments || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.blogPosts)) targetDb.blogPosts = data.blogPosts;
+      if (Array.isArray(data.blogComments))
+        targetDb.blogComments = data.blogComments;
+    }
+  },
+  {
+    id: "shop_catalog",
+    label: "Shop Products & Coupons",
+    description: "Shop items, coupons, product cover images & digital asset files",
+    fileName: "shop_catalog.json",
+    mediaDirs: ["shop_cover_images", "shop_digital_files"],
+    countRecords: (db) => (db.shopItems || []).length + (db.shopCoupons || []).length,
+    extractData: (db) => ({
+      shopItems: structuredClone(db.shopItems || []),
+      shopCoupons: structuredClone(db.shopCoupons || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.shopItems)) targetDb.shopItems = data.shopItems;
+      if (Array.isArray(data.shopCoupons))
+        targetDb.shopCoupons = data.shopCoupons;
+    }
+  },
+  {
+    id: "shop_orders",
+    label: "Shop Orders & Inbox",
+    description: "Shop order history, fulfillment & buyer inbox messages",
+    fileName: "shop_orders.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.shopOrders || []).length + (db.shopInboxMessages || []).length,
+    extractData: (db) => ({
+      shopOrders: structuredClone(db.shopOrders || []),
+      shopInboxMessages: structuredClone(db.shopInboxMessages || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.shopOrders)) targetDb.shopOrders = data.shopOrders;
+      if (Array.isArray(data.shopInboxMessages))
+        targetDb.shopInboxMessages = data.shopInboxMessages;
+    }
+  },
+  {
+    id: "finance",
+    label: "Deposits & Withdrawals",
+    description: "Payment deposits, withdrawal requests & wallet transactions",
+    fileName: "finance.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.payments || []).length + (db.withdrawals || []).length + (db.transactions || []).length,
+    extractData: (db) => ({
+      payments: structuredClone(db.payments || []),
+      withdrawals: structuredClone(db.withdrawals || []),
+      transactions: structuredClone(db.transactions || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.payments)) targetDb.payments = data.payments;
+      if (Array.isArray(data.withdrawals))
+        targetDb.withdrawals = data.withdrawals;
+      if (Array.isArray(data.transactions))
+        targetDb.transactions = data.transactions;
+    }
+  },
+  {
+    id: "gateways",
+    label: "Payment Gateways & QR",
+    description: "MFS/Bank gateway configs & uploaded QR images",
+    fileName: "gateways.json",
+    mediaDirs: ["gateway_qr_images"],
+    countRecords: (db) => (db.paymentGateways || []).length,
+    extractData: (db) => ({
+      paymentGateways: structuredClone(db.paymentGateways || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.paymentGateways))
+        targetDb.paymentGateways = data.paymentGateways;
+    }
+  },
+  {
+    id: "banners_tasks_promos",
+    label: "Banners, Tasks & Promos",
+    description: "Hero banners, Lucky Wheel, Daily Tasks, Micro Tasks, Proof Uploads & Video Promos",
+    fileName: "banners_tasks_promos.json",
+    mediaDirs: ["micro_task_proofs"],
+    countRecords: (db) => (db.banners || []).length + (db.microTasks || []).length + (db.microTaskSubmissions || []).length + (db.wheelSpins || []).length + (db.dailyTaskClaims || []).length + (db.videoPromotions || []).length,
+    extractData: (db) => ({
+      banners: structuredClone(db.banners || []),
+      wheelSpins: structuredClone(db.wheelSpins || []),
+      dailyTaskClaims: structuredClone(db.dailyTaskClaims || []),
+      microTasks: structuredClone(db.microTasks || []),
+      microTaskSubmissions: structuredClone(db.microTaskSubmissions || []),
+      videoPromotions: structuredClone(db.videoPromotions || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (Array.isArray(data.banners)) targetDb.banners = data.banners;
+      if (Array.isArray(data.wheelSpins)) targetDb.wheelSpins = data.wheelSpins;
+      if (Array.isArray(data.dailyTaskClaims))
+        targetDb.dailyTaskClaims = data.dailyTaskClaims;
+      if (Array.isArray(data.microTasks)) targetDb.microTasks = data.microTasks;
+      if (Array.isArray(data.microTaskSubmissions))
+        targetDb.microTaskSubmissions = data.microTaskSubmissions;
+      if (Array.isArray(data.videoPromotions))
+        targetDb.videoPromotions = data.videoPromotions;
+    }
+  },
+  {
+    id: "referrals",
+    label: "Referrals & Commissions",
+    description: "Referral bonus policy & earned commission ledger",
+    fileName: "referrals.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.referrals?.commissions || []).length + (db.referrals ? 1 : 0),
+    extractData: (db) => ({
+      referrals: structuredClone(db.referrals)
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (data.referrals && typeof data.referrals === "object") {
+        targetDb.referrals = data.referrals;
+      }
+    }
+  },
+  {
+    id: "settings_brand",
+    label: "Settings, Brand, SEO & APKs",
+    description: "Site settings, checkout brand, SEO/OG, plugins, server, security & APK releases",
+    fileName: "settings_brand.json",
+    mediaDirs: ["brand_media", "app_releases"],
+    includeInstalledLock: true,
+    countRecords: (db) => 1 + (db.plugins || []).length,
+    extractData: (db) => ({
+      settings: structuredClone(db.settings),
+      plugins: structuredClone(db.plugins || []),
+      serverCluster: structuredClone(db.serverCluster),
+      security: structuredClone(db.security)
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (data.settings && typeof data.settings === "object") {
+        targetDb.settings = data.settings;
+      }
+      if (Array.isArray(data.plugins)) targetDb.plugins = data.plugins;
+      if (data.serverCluster && typeof data.serverCluster === "object") {
+        targetDb.serverCluster = data.serverCluster;
+      }
+      if (data.security && typeof data.security === "object") {
+        targetDb.security = data.security;
+      }
+    }
+  },
+  {
+    id: "integrations",
+    label: "SMTP, Telegram & SMS Sync",
+    description: "SMTP/API mail config & logs, Telegram bot & Admin SMS forwarder",
+    fileName: "integrations.json",
+    mediaDirs: [],
+    countRecords: (db) => (db.smtpConfig?.host || db.smtpConfig?.username || db.smtpConfig?.fromEmail ? 1 : 0) + (db.telegramBotConfig?.botToken ? 1 : 0) + (db.smsForwarderConfig?.secretKey ? 1 : 0) + (db.smtpLogs || []).length + (db.smsLogs || []).length + (db.telegramBotLogs || []).length,
+    extractData: (db) => ({
+      smtpConfig: structuredClone(db.smtpConfig),
+      smtpLogs: structuredClone(db.smtpLogs || []),
+      telegramBotConfig: structuredClone(db.telegramBotConfig),
+      telegramBotLogs: structuredClone(db.telegramBotLogs || []),
+      smsForwarderConfig: structuredClone(db.smsForwarderConfig),
+      smsLogs: structuredClone(db.smsLogs || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (data.smtpConfig && typeof data.smtpConfig === "object")
+        targetDb.smtpConfig = data.smtpConfig;
+      if (Array.isArray(data.smtpLogs)) targetDb.smtpLogs = data.smtpLogs;
+      if (data.telegramBotConfig && typeof data.telegramBotConfig === "object")
+        targetDb.telegramBotConfig = data.telegramBotConfig;
+      if (Array.isArray(data.telegramBotLogs))
+        targetDb.telegramBotLogs = data.telegramBotLogs;
+      if (data.smsForwarderConfig && typeof data.smsForwarderConfig === "object")
+        targetDb.smsForwarderConfig = data.smsForwarderConfig;
+      if (Array.isArray(data.smsLogs)) targetDb.smsLogs = data.smsLogs;
+    }
+  },
+  {
+    id: "support_audit",
+    label: "Live Support & Audit Logs",
+    description: "Support tickets, staff reps, support attachments & audit trail",
+    fileName: "support_audit.json",
+    mediaDirs: ["support_attachments"],
+    countRecords: (db) => (db.liveSupport?.chats || []).length + (db.auditLogs || []).length,
+    extractData: (db) => ({
+      liveSupport: structuredClone(db.liveSupport),
+      auditLogs: structuredClone(db.auditLogs || [])
+    }),
+    mergeIntoDb: (targetDb, data) => {
+      if (data.liveSupport && typeof data.liveSupport === "object")
+        targetDb.liveSupport = data.liveSupport;
+      if (Array.isArray(data.auditLogs))
+        targetDb.auditLogs = data.auditLogs;
+    }
+  }
+];
+var MODULE_SPEC_BY_ID = new Map(
+  BACKUP_MODULE_SPECS.map((m) => [m.id, m])
+);
+var ALL_BACKUP_MODULE_IDS = BACKUP_MODULE_SPECS.map((m) => m.id);
+function getDataDir() {
+  return import_path6.default.resolve(process.cwd(), "data");
+}
+function isExcludedRootDbFile(fileName) {
+  if (fileName === "lottery_db.json" || fileName === "lottery_db.backup.json") return true;
+  if (fileName.endsWith(".tmp")) return true;
+  if (fileName.startsWith("lottery_db.corrupt.") && fileName.endsWith(".json")) return true;
+  if (fileName.startsWith("lottery_db.pre-restore.") && fileName.endsWith(".json")) return true;
+  return false;
+}
+function collectDataFiles(dataDir) {
+  const results = [];
+  if (!import_fs6.default.existsSync(dataDir)) return results;
+  const walk = (dir, relBase) => {
+    const entries = import_fs6.default.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      if (!relBase && isExcludedRootDbFile(entry.name)) continue;
+      const absPath = import_path6.default.join(dir, entry.name);
+      const relPosix = relBase ? `${relBase}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        walk(absPath, relPosix);
+      } else if (entry.isFile()) {
+        const stat = import_fs6.default.statSync(absPath);
+        const topDir = relPosix.includes("/") ? relPosix.split("/")[0] : ".";
+        results.push({
+          absPath,
+          relPosixPath: relPosix,
+          sizeBytes: stat.size,
+          topDir
+        });
+      }
+    }
+  };
+  walk(dataDir, "");
+  results.sort((a, b) => a.relPosixPath.localeCompare(b.relPosixPath));
+  return results;
+}
+function buildCounts(db) {
+  return {
+    users: (db.users || []).filter((u) => u.role !== "agent" && u.role !== "sub_agent").length,
+    agents: (db.agents || []).filter((a) => (a.tier || "agent") === "agent").length,
+    subAgents: (db.agents || []).filter((a) => a.tier === "sub_agent").length,
+    agentApplications: (db.agentApplications || []).length,
+    categories: (db.categories || []).length,
+    lotteries: (db.lotteries || []).length,
+    tickets: (db.tickets || []).length,
+    payments: (db.payments || []).length,
+    withdrawals: (db.withdrawals || []).length,
+    shopItems: (db.shopItems || []).length,
+    shopCoupons: (db.shopCoupons || []).length,
+    shopOrders: (db.shopOrders || []).length,
+    blogPosts: (db.blogPosts || []).length,
+    blogComments: (db.blogComments || []).length,
+    paymentGateways: (db.paymentGateways || []).length,
+    banners: (db.banners || []).length,
+    microTasks: (db.microTasks || []).length,
+    microTaskSubmissions: (db.microTaskSubmissions || []).length,
+    videoPromotions: (db.videoPromotions || []).length,
+    liveSupportChats: (db.liveSupport?.chats || []).length,
+    auditLogs: (db.auditLogs || []).length,
+    smtpLogs: (db.smtpLogs || []).length,
+    smsLogs: (db.smsLogs || []).length
+  };
+}
+function normalizeRequestedModuleIds(rawModules) {
+  if (!rawModules || rawModules.length === 0) {
+    return [...ALL_BACKUP_MODULE_IDS];
+  }
+  const unique = /* @__PURE__ */ new Set();
+  for (const id of rawModules) {
+    const clean = String(id || "").trim();
+    if (clean === "all") {
+      return [...ALL_BACKUP_MODULE_IDS];
+    }
+    if (MODULE_SPEC_BY_ID.has(clean)) {
+      unique.add(clean);
+    }
+  }
+  if (unique.size === 0) {
+    throw new Error("No valid backup export modules were selected.");
+  }
+  return ALL_BACKUP_MODULE_IDS.filter((id) => unique.has(id));
+}
+function getFullBackupSummary() {
+  const dataDir = getDataDir();
+  const db = getDbSnapshot();
+  const files = collectDataFiles(dataDir);
+  const mediaTotalBytes = files.reduce((acc, f) => acc + f.sizeBytes, 0);
+  const estimatedJsonBytes = Buffer.byteLength(JSON.stringify(db, null, 2), "utf8");
+  const filesByTopDir = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const prev = filesByTopDir.get(f.topDir) || { count: 0, bytes: 0 };
+    prev.count += 1;
+    prev.bytes += f.sizeBytes;
+    filesByTopDir.set(f.topDir, prev);
+  }
+  const modules = BACKUP_MODULE_SPECS.map((spec) => {
+    let mediaFilesCount = 0;
+    let modBytes = 0;
+    for (const dir of spec.mediaDirs) {
+      const stats = filesByTopDir.get(dir);
+      if (stats) {
+        mediaFilesCount += stats.count;
+        modBytes += stats.bytes;
+      }
+    }
+    if (spec.includeInstalledLock) {
+      const rootLock = files.find((f) => f.relPosixPath === ".installed.lock");
+      if (rootLock) {
+        mediaFilesCount += 1;
+        modBytes += rootLock.sizeBytes;
+      }
+    }
+    return {
+      id: spec.id,
+      label: spec.label,
+      description: spec.description,
+      fileName: spec.fileName,
+      recordCount: spec.countRecords(db),
+      mediaDirs: [...spec.mediaDirs],
+      mediaFilesCount,
+      mediaTotalBytes: modBytes
+    };
+  });
+  return {
+    format: BACKUP_FORMAT_VERSION,
+    siteName: db.settings?.siteName || "Lottery Winner",
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    counts: buildCounts(db),
+    modules,
+    mediaFilesCount: files.length,
+    mediaTotalBytes,
+    estimatedJsonBytes
+  };
+}
+function buildSingleModuleJsonExport(moduleIdRaw) {
+  const cleanId = String(moduleIdRaw || "").trim();
+  const spec = MODULE_SPEC_BY_ID.get(cleanId);
+  if (!spec) {
+    throw new Error(`Unknown export module "${moduleIdRaw}".`);
+  }
+  const db = getDbSnapshot();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const siteSlug = (db.settings?.siteName || "lottery-winner").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "site";
+  const payload = {
+    format: MODULE_FORMAT_VERSION,
+    moduleId: spec.id,
+    label: spec.label,
+    exportedAt: nowIso,
+    siteName: db.settings?.siteName || "Lottery Winner",
+    recordCount: spec.countRecords(db),
+    data: spec.extractData(db)
+  };
+  const stamp = nowIso.replace(/[:.]/g, "-").slice(0, 19);
+  const fileName = `${siteSlug}-${spec.id}-${stamp}.json`;
+  const buffer = Buffer.from(JSON.stringify(payload, null, 2), "utf8");
+  return {
+    buffer,
+    fileName,
+    module: {
+      id: spec.id,
+      label: spec.label,
+      description: spec.description,
+      fileName: spec.fileName,
+      recordCount: spec.countRecords(db),
+      mediaDirs: [...spec.mediaDirs],
+      mediaFilesCount: 0,
+      mediaTotalBytes: 0
+    }
+  };
+}
+function buildSelectiveBackupArchiveBuffer(requestedModules) {
+  const selectedIds = normalizeRequestedModuleIds(requestedModules);
+  const isFullExport = selectedIds.length === ALL_BACKUP_MODULE_IDS.length;
+  const dataDir = getDataDir();
+  const db = getDbSnapshot();
+  const allFiles = collectDataFiles(dataDir);
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const siteSlug = (db.settings?.siteName || "lottery-winner").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "site";
+  const allowedDirs = /* @__PURE__ */ new Set();
+  let includeInstalledLock = false;
+  for (const modId of selectedIds) {
+    const spec = MODULE_SPEC_BY_ID.get(modId);
+    for (const d of spec.mediaDirs) allowedDirs.add(d);
+    if (spec.includeInstalledLock) includeInstalledLock = true;
+  }
+  const includedFiles = isFullExport ? allFiles : allFiles.filter(
+    (f) => allowedDirs.has(f.topDir) || includeInstalledLock && f.relPosixPath === ".installed.lock"
+  );
+  const includedDirs = Array.from(
+    new Set(
+      includedFiles.map((f) => f.relPosixPath.includes("/") ? f.relPosixPath.split("/")[0] : ".").filter(Boolean)
+    )
+  );
+  const manifest = {
+    format: BACKUP_FORMAT_VERSION,
+    mode: isFullExport ? "full" : "selective",
+    createdAt: nowIso,
+    siteName: db.settings?.siteName || "Lottery Winner",
+    selectedModules: selectedIds,
+    counts: buildCounts(db),
+    mediaFilesCount: includedFiles.length,
+    mediaTotalBytes: includedFiles.reduce((acc, f) => acc + f.sizeBytes, 0),
+    includedDirectories: includedDirs
+  };
+  const zip = new import_adm_zip.default();
+  zip.addFile("backup-manifest.json", Buffer.from(JSON.stringify(manifest, null, 2), "utf8"));
+  if (isFullExport) {
+    zip.addFile("database/lottery_db.json", Buffer.from(JSON.stringify(db, null, 2), "utf8"));
+  }
+  for (const modId of selectedIds) {
+    const spec = MODULE_SPEC_BY_ID.get(modId);
+    const modEnvelope = {
+      format: MODULE_FORMAT_VERSION,
+      moduleId: spec.id,
+      label: spec.label,
+      exportedAt: nowIso,
+      siteName: db.settings?.siteName || "Lottery Winner",
+      recordCount: spec.countRecords(db),
+      data: spec.extractData(db)
+    };
+    zip.addFile(`modules/${spec.fileName}`, Buffer.from(JSON.stringify(modEnvelope, null, 2), "utf8"));
+  }
+  for (const file of includedFiles) {
+    const content = import_fs6.default.readFileSync(file.absPath);
+    zip.addFile(`files/${file.relPosixPath}`, content);
+  }
+  const stamp = nowIso.replace(/[:.]/g, "-").slice(0, 19);
+  const labelSuffix = isFullExport ? "full-backup" : selectedIds.length === 1 ? `${selectedIds[0]}-backup` : `custom-${selectedIds.length}-modules`;
+  const fileName = `${siteSlug}-${labelSuffix}-${stamp}.zip`;
+  const buffer = zip.toBuffer();
+  return { buffer, fileName, manifest };
+}
+function buildFullBackupArchiveBuffer() {
+  return buildSelectiveBackupArchiveBuffer(null);
+}
+function buildFullDatabaseJsonExport() {
+  const db = getDbSnapshot();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const siteSlug = (db.settings?.siteName || "lottery-winner").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "site";
+  const stamp = nowIso.replace(/[:.]/g, "-").slice(0, 19);
+  const fileName = `${siteSlug}-database-full-${stamp}.json`;
+  const buffer = Buffer.from(JSON.stringify(db, null, 2), "utf8");
+  return {
+    buffer,
+    fileName,
+    counts: buildCounts(db)
+  };
+}
+function validateSafeRelativeArchivePath(rawRelPath) {
+  const normalized2 = String(rawRelPath || "").replace(/\\/g, "/").trim();
+  if (!normalized2 || normalized2.includes("\0")) {
+    throw new Error("Invalid file path in backup archive.");
+  }
+  if (normalized2.startsWith("/") || /^[a-zA-Z]:/.test(normalized2)) {
+    throw new Error(`Unsafe absolute path detected in backup archive: ${normalized2}`);
+  }
+  const segments = normalized2.split("/").filter((s) => s.length > 0 && s !== ".");
+  if (segments.length === 0) {
+    throw new Error("Empty file path in backup archive.");
+  }
+  for (const seg of segments) {
+    if (seg === "..") {
+      throw new Error(`Unsafe path traversal segment detected in backup archive: ${normalized2}`);
+    }
+  }
+  return segments.join("/");
+}
+function assertValidDatabaseStructure(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Backup database JSON is not a valid object.");
+  }
+  const candidate = parsed;
+  if (!Array.isArray(candidate.users)) {
+    throw new Error("Backup database is missing the users collection.");
+  }
+  if (!Array.isArray(candidate.lotteries)) {
+    throw new Error("Backup database is missing the lotteries collection.");
+  }
+  if (!candidate.settings || typeof candidate.settings !== "object") {
+    throw new Error("Backup database is missing platform site settings.");
+  }
+  if (!Array.isArray(candidate.paymentGateways)) {
+    throw new Error("Backup database is missing payment gateways configuration.");
+  }
+  const hasAdmin = candidate.users.some((u) => u && u.role === "admin" && u.status !== "blocked");
+  if (!hasAdmin) {
+    throw new Error("Backup database does not contain an active administrator account.");
+  }
+  return candidate;
+}
+async function restoreFullBackupArchive(rawBuffer, actor) {
+  if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length < 2) {
+    throw new Error("Uploaded backup file is empty.");
+  }
+  const dataDir = getDataDir();
+  const isZipMagic = rawBuffer[0] === 80 && rawBuffer[1] === 75;
+  let nextDb;
+  let mode = "json_database";
+  let restoredModules = [...ALL_BACKUP_MODULE_IDS];
+  const pendingFilesToWrite = [];
+  const dirsToRefresh = /* @__PURE__ */ new Set();
+  if (!isZipMagic) {
+    const text = rawBuffer.toString("utf8").replace(/^\uFEFF/, "").trim();
+    if (!text.startsWith("{")) {
+      throw new Error(
+        "Unsupported backup file format. Please upload a .zip Backup or valid .json backup file."
+      );
+    }
+    let parsedJson;
+    try {
+      parsedJson = JSON.parse(text);
+    } catch {
+      throw new Error("Uploaded JSON backup file is corrupted or invalid JSON.");
+    }
+    const obj = parsedJson;
+    if (obj && obj.format === MODULE_FORMAT_VERSION && typeof obj.moduleId === "string" && obj.data) {
+      const modId = obj.moduleId.trim();
+      const spec = MODULE_SPEC_BY_ID.get(modId);
+      if (!spec) {
+        throw new Error(`Unsupported backup module "${obj.moduleId}".`);
+      }
+      mode = "json_module";
+      restoredModules = [modId];
+      nextDb = structuredClone(getDbSnapshot());
+      spec.mergeIntoDb(nextDb, obj.data);
+    } else {
+      mode = "json_database";
+      nextDb = assertValidDatabaseStructure(parsedJson);
+    }
+  } else {
+    let zip;
+    try {
+      zip = new import_adm_zip.default(rawBuffer);
+    } catch {
+      throw new Error("Uploaded ZIP archive is corrupted or unreadable.");
+    }
+    const entries = zip.getEntries();
+    if (entries.length === 0) {
+      throw new Error("Uploaded backup ZIP archive is empty.");
+    }
+    if (entries.length > MAX_ZIP_ENTRIES) {
+      throw new Error(`Backup archive exceeds maximum entry limit (${MAX_ZIP_ENTRIES} files).`);
+    }
+    let totalUncompressed = 0;
+    let dbJsonEntryData = null;
+    const moduleEntries = [];
+    for (const entry of entries) {
+      if (entry.isDirectory) continue;
+      const unixMode = Number(entry.header?.attr || 0) >>> 16 & 61440;
+      if (unixMode === 40960) {
+        throw new Error("Unsafe symlink entry detected in backup archive.");
+      }
+      const entryName = String(entry.entryName || "").replace(/\\/g, "/");
+      if (!entryName || entryName.startsWith("__MACOSX/") || entryName.endsWith("/.DS_Store")) {
+        continue;
+      }
+      const safeEntryPath = validateSafeRelativeArchivePath(entryName);
+      const declaredSize = Number(entry.header?.size || 0);
+      if (declaredSize < 0 || totalUncompressed + declaredSize > MAX_ZIP_UNCOMPRESSED_BYTES) {
+        throw new Error("Backup archive uncompressed content exceeds 250 MB safety limit.");
+      }
+      const data = entry.getData();
+      totalUncompressed += data.length;
+      if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+        throw new Error("Backup archive uncompressed content exceeds 250 MB safety limit.");
+      }
+      if (safeEntryPath === "database/lottery_db.json" || safeEntryPath === "lottery_db.json") {
+        dbJsonEntryData = data;
+        continue;
+      }
+      if (safeEntryPath === "backup-manifest.json") {
+        continue;
+      }
+      if (safeEntryPath.startsWith("modules/") && safeEntryPath.endsWith(".json")) {
+        moduleEntries.push({
+          fileName: import_path6.default.posix.basename(safeEntryPath),
+          data
+        });
+        continue;
+      }
+      if (safeEntryPath.startsWith("files/")) {
+        const innerRel = validateSafeRelativeArchivePath(safeEntryPath.slice("files/".length));
+        const baseName = import_path6.default.posix.basename(innerRel);
+        if (!innerRel.includes("/") && isExcludedRootDbFile(baseName)) {
+          continue;
+        }
+        const resolved = import_path6.default.resolve(dataDir, innerRel);
+        if (!resolved.startsWith(dataDir + import_path6.default.sep)) {
+          throw new Error(`Unsafe backup extraction path blocked: ${innerRel}`);
+        }
+        pendingFilesToWrite.push({
+          targetPath: resolved,
+          relPosixPath: innerRel,
+          data
+        });
+      }
+    }
+    if (dbJsonEntryData) {
+      mode = "zip_full";
+      restoredModules = [...ALL_BACKUP_MODULE_IDS];
+      for (const dirName of MANAGED_ASSET_DIRS) dirsToRefresh.add(dirName);
+      let parsedJson;
+      try {
+        parsedJson = JSON.parse(dbJsonEntryData.toString("utf8").replace(/^\uFEFF/, ""));
+      } catch {
+        throw new Error("database/lottery_db.json inside backup ZIP is invalid JSON.");
+      }
+      nextDb = assertValidDatabaseStructure(parsedJson);
+    } else if (moduleEntries.length > 0) {
+      mode = "zip_selective";
+      nextDb = structuredClone(getDbSnapshot());
+      const appliedIds = [];
+      for (const modEntry of moduleEntries) {
+        let parsedMod;
+        try {
+          parsedMod = JSON.parse(modEntry.data.toString("utf8").replace(/^\uFEFF/, ""));
+        } catch {
+          throw new Error(`Invalid module JSON in backup ZIP: ${modEntry.fileName}`);
+        }
+        const guessedId = parsedMod.moduleId || modEntry.fileName.replace(/\.json$/i, "");
+        const spec = MODULE_SPEC_BY_ID.get(guessedId);
+        if (!spec || !parsedMod.data || typeof parsedMod.data !== "object") {
+          throw new Error(`Unrecognized module data in backup ZIP: ${modEntry.fileName}`);
+        }
+        spec.mergeIntoDb(nextDb, parsedMod.data);
+        appliedIds.push(spec.id);
+        for (const d of spec.mediaDirs) dirsToRefresh.add(d);
+      }
+      restoredModules = appliedIds;
+    } else {
+      throw new Error(
+        "Backup ZIP is missing database/lottery_db.json or modules/*.json. Please upload a valid backup archive."
+      );
+    }
+  }
+  if (!Array.isArray(nextDb.auditLogs)) {
+    nextDb.auditLogs = [];
+  }
+  pushAuditLog(
+    nextDb,
+    { id: actor.id, username: actor.username },
+    "ADMIN_FULL_BACKUP_RESTORED",
+    "system_backup",
+    null,
+    {
+      mode,
+      restoredModules,
+      restoredFilesCount: pendingFilesToWrite.length
+    },
+    actor.ipAddress || "127.0.0.1"
+  );
+  if (mode === "zip_full" || mode === "zip_selective") {
+    if (!import_fs6.default.existsSync(dataDir)) {
+      import_fs6.default.mkdirSync(dataDir, { recursive: true });
+    }
+    for (const dirName of dirsToRefresh) {
+      const dirPath = import_path6.default.join(dataDir, dirName);
+      if (import_fs6.default.existsSync(dirPath)) {
+        import_fs6.default.rmSync(dirPath, { recursive: true, force: true });
+      }
+      import_fs6.default.mkdirSync(dirPath, { recursive: true });
+    }
+    for (const fileItem of pendingFilesToWrite) {
+      const parentDir = import_path6.default.dirname(fileItem.targetPath);
+      if (!import_fs6.default.existsSync(parentDir)) {
+        import_fs6.default.mkdirSync(parentDir, { recursive: true });
+      }
+      import_fs6.default.writeFileSync(fileItem.targetPath, fileItem.data);
+    }
+  }
+  const { safetyBackupFile, restoredDb } = await replaceFullDatabaseSnapshot(nextDb);
+  return {
+    mode,
+    restoredModules,
+    restoredFilesCount: pendingFilesToWrite.length,
+    safetyBackupFile,
+    counts: buildCounts(restoredDb),
+    siteName: restoredDb.settings?.siteName || "Lottery Winner"
+  };
 }
 
 // server/services/telegramBotService.ts
@@ -53598,35 +54977,137 @@ function tryMatchExistingSmsForShopOrderInTransaction(dbState, orderId) {
   }
   return false;
 }
-function parseRemoteSmsResponse(bodyText) {
+function parseRemoteSmsViewPage(bodyText) {
   const trimmed = bodyText.trim();
-  if (!trimmed) return [];
+  if (!trimmed) return { smsRows: [], agentKeyRows: [] };
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const json = JSON.parse(trimmed);
       const arr = Array.isArray(json) ? json : Array.isArray(json?.logs) ? json.logs : Array.isArray(json?.data) ? json.data : [];
-      return arr.filter((item) => item && (item.message || item.msg || item.text)).map((item) => ({
-        receivedAt: sanitizeText(String(item.received_at || item.receivedAt || item.time || ""), 60),
-        sender: sanitizeText(String(item.sender || item.from || "SMS"), 50),
-        device: sanitizeText(String(item.device || item.device_name || "Remote Device"), 80),
-        message: String(item.message || item.msg || item.text || "").trim()
-      }));
+      const smsRows2 = arr.filter(
+        (item) => item && (item.message || item.msg || item.text || /^(login|connect|ping)$/i.test(String(item.action || item.type || "")))
+      ).map((item) => {
+        const actionTag = String(item.action || item.type || "").trim();
+        const rawMsg = String(item.message || item.msg || item.text || "").trim();
+        const message = rawMsg || (actionTag ? `APP_${actionTag.toUpperCase()}` : "Android SMS Forwarder connected via Agent Key");
+        const sender = sanitizeText(
+          String(item.sender || item.from || (actionTag ? `AGENT_${actionTag.toUpperCase()}` : "SMS")),
+          50
+        ) || "SMS";
+        const rawAgent = sanitizeText(String(item.agent || item.agent_name || item.agentName || ""), 60);
+        return {
+          receivedAt: sanitizeText(String(item.received_at || item.receivedAt || item.time || ""), 60),
+          sender,
+          device: sanitizeText(String(item.device || item.device_name || item.model || "Remote Device"), 80),
+          message,
+          agentName: rawAgent && rawAgent !== "\u2014" && rawAgent !== "-" ? rawAgent : void 0,
+          remoteKey: sanitizeText(
+            String(item.key || item.agentKey || item.agent_key || item.secretKey || item.secret_key || ""),
+            160
+          ) || void 0,
+          mobileBrand: sanitizeText(String(item.brand || item.mobileBrand || item.mobile_brand || ""), 40) || void 0,
+          deviceModel: sanitizeText(String(item.model || item.deviceModel || item.device_model || ""), 60) || void 0
+        };
+      });
+      const agentKeyRows2 = Array.isArray(json?.agentKeys) ? json.agentKeys.map((k, i) => ({
+        agentName: sanitizeText(String(k?.agent_name || k?.agentName || ""), 60),
+        maskedKey: sanitizeText(String(k?.maskedKey || k?.key || ""), 40),
+        device: sanitizeText(String(k?.device || ""), 80),
+        status: sanitizeText(String(k?.status || ""), 24).toLowerCase(),
+        createdAt: sanitizeText(String(k?.created_at || k?.createdAt || ""), 60),
+        lastSeen: sanitizeText(String(k?.last_seen || k?.lastSeen || ""), 60),
+        idx: Number.isFinite(Number(k?.idx)) ? Number(k.idx) : i
+      })) : [];
+      return { smsRows: smsRows2, agentKeyRows: agentKeyRows2 };
     } catch {
     }
   }
-  const rows = [];
-  const trMatches = bodyText.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi);
-  for (const tr of trMatches) {
-    const rowHtml = tr[1];
-    if (/<th\b/i.test(rowHtml)) continue;
-    const tds = Array.from(rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)).map(
-      (m) => stripHtmlTags(m[1])
-    );
-    if (tds.length >= 4) {
+  const smsRows = [];
+  const agentKeyRows = [];
+  const tableBlocks = Array.from(bodyText.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)).map((m) => m[1]);
+  const htmlSegments = tableBlocks.length > 0 ? tableBlocks : [bodyText];
+  for (const segment of htmlSegments) {
+    const trMatches = Array.from(segment.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi));
+    let headers = [];
+    let keyRowCounter = 0;
+    for (const tr of trMatches) {
+      const rowHtml = tr[1];
+      if (/<th\b/i.test(rowHtml)) {
+        headers = Array.from(rowHtml.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)).map(
+          (m) => stripHtmlTags(m[1]).toLowerCase()
+        );
+        continue;
+      }
+      const tds = Array.from(rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)).map(
+        (m) => stripHtmlTags(m[1])
+      );
+      if (tds.length < 4) continue;
+      const lastCell = (tds[tds.length - 1] || "").trim().toLowerCase();
+      const isAgentKeysTable = headers.some((h) => h === "action" || h === "status" || h === "last seen" || h === "created") && !headers.some((h) => h.includes("message") || h.includes("sms") || h.includes("body")) || tds.length >= 6 && (lastCell === "block" || lastCell === "unblock");
+      if (isAgentKeysTable) {
+        const idxMatch = rowHtml.match(/name=["']idx["'][^>]*value=["'](\d+)["']/i);
+        const idx = idxMatch ? Number(idxMatch[1]) : keyRowCounter;
+        keyRowCounter += 1;
+        const idxAgent = headers.findIndex((h) => h === "agent" || h.includes("agent"));
+        const idxKey = headers.findIndex((h) => h === "key" || h.includes("key"));
+        const idxDevice = headers.findIndex((h) => h === "device" || h.includes("device"));
+        const idxStatus = headers.findIndex((h) => h === "status");
+        const idxCreated = headers.findIndex((h) => h === "created");
+        const idxLastSeen = headers.findIndex((h) => h.includes("last seen"));
+        const agentName = sanitizeText((idxAgent >= 0 ? tds[idxAgent] : tds[0]) || "", 60);
+        const maskedKey = sanitizeText((idxKey >= 0 ? tds[idxKey] : tds[1]) || "", 40);
+        const device2 = sanitizeText((idxDevice >= 0 ? tds[idxDevice] : tds[2]) || "", 80);
+        const status = sanitizeText((idxStatus >= 0 ? tds[idxStatus] : tds[3]) || "", 24).toLowerCase();
+        const createdAt = sanitizeText((idxCreated >= 0 ? tds[idxCreated] : tds[4]) || "", 60);
+        const rawLastSeen = sanitizeText((idxLastSeen >= 0 ? tds[idxLastSeen] : tds[5]) || "", 60);
+        const lastSeen = rawLastSeen === "\u2014" || rawLastSeen === "-" ? "" : rawLastSeen;
+        if (agentName) {
+          agentKeyRows.push({
+            agentName,
+            maskedKey,
+            device: device2,
+            status,
+            createdAt,
+            lastSeen,
+            idx
+          });
+        }
+        continue;
+      }
+      if (headers.length >= 4 && tds.length === headers.length) {
+        const idxTime = headers.findIndex((h) => /(time|somoy|date|received)/.test(h));
+        const idxSender = headers.findIndex((h) => /(sender|from)/.test(h));
+        const idxDevice = headers.findIndex((h) => /(device|phone)/.test(h));
+        const idxBrand = headers.findIndex((h) => /(brand)/.test(h));
+        const idxModel = headers.findIndex((h) => /(model)/.test(h));
+        const idxAgent = headers.findIndex((h) => /^agent\b/.test(h));
+        const idxKey = headers.findIndex((h) => /(key|token)/.test(h));
+        const idxMsg = headers.findIndex((h) => /(message|sms|body|text)/.test(h));
+        const receivedAt2 = idxTime >= 0 ? tds[idxTime] : tds[0];
+        const sender2 = idxSender >= 0 ? tds[idxSender] : tds[1];
+        const device2 = idxDevice >= 0 ? tds[idxDevice] : tds[2];
+        const rawAgentCell = idxAgent >= 0 ? tds[idxAgent].trim() : "";
+        const agentName = rawAgentCell && rawAgentCell !== "\u2014" && rawAgentCell !== "-" ? sanitizeText(rawAgentCell, 60) : void 0;
+        const rawKeyCell = idxKey >= 0 ? tds[idxKey] : "";
+        const message2 = idxMsg >= 0 ? tds[idxMsg] : tds[tds.length - 1];
+        if (message2) {
+          smsRows.push({
+            receivedAt: sanitizeText(receivedAt2, 60) || (/* @__PURE__ */ new Date()).toISOString(),
+            sender: sanitizeText(sender2 || "SMS", 50) || "SMS",
+            device: sanitizeText(device2 || "Remote Device", 80) || "Remote Device",
+            message: message2.trim(),
+            agentName,
+            remoteKey: /^(?:agk_[A-Za-z0-9_-]{8,}|[a-f0-9]{32})$/i.test(rawKeyCell.trim()) ? rawKeyCell.trim() : void 0,
+            mobileBrand: idxBrand >= 0 ? sanitizeText(tds[idxBrand], 40) || void 0 : void 0,
+            deviceModel: idxModel >= 0 ? sanitizeText(tds[idxModel], 60) || void 0 : void 0
+          });
+        }
+        continue;
+      }
       const [receivedAt, sender, device, ...rest] = tds;
       const message = rest.join(" ").trim();
       if (message) {
-        rows.push({
+        smsRows.push({
           receivedAt: sanitizeText(receivedAt, 60) || (/* @__PURE__ */ new Date()).toISOString(),
           sender: sanitizeText(sender || "SMS", 50) || "SMS",
           device: sanitizeText(device || "Remote Device", 80) || "Remote Device",
@@ -53635,7 +55116,10 @@ function parseRemoteSmsResponse(bodyText) {
       }
     }
   }
-  return rows;
+  return { smsRows, agentKeyRows };
+}
+function parseRemoteSmsResponse(bodyText) {
+  return parseRemoteSmsViewPage(bodyText).smsRows;
 }
 function buildSmsSignature(row) {
   return `${row.receivedAt.trim()}|${row.sender.trim().toLowerCase()}|${row.device.trim().toLowerCase()}|${row.message.trim()}`;
@@ -53663,8 +55147,10 @@ function appendCacheBuster(rawUrl) {
 }
 async function syncRemoteSmsViewLogs(force = false) {
   if (activeRemoteSyncPromise) return activeRemoteSyncPromise;
-  activeRemoteSyncPromise = (async () => {
+  let settled = false;
+  const syncPromise = (async () => {
     try {
+      await Promise.resolve();
       const snap = getDbSnapshot();
       const cfg = snap.smsForwarderConfig;
       if (!cfg || !cfg.enabled) {
@@ -53849,10 +55335,14 @@ async function syncRemoteSmsViewLogs(force = false) {
         lastCheckedAt: lastRemoteCheckedAt
       };
     } finally {
+      settled = true;
       activeRemoteSyncPromise = null;
     }
   })();
-  return activeRemoteSyncPromise;
+  if (!settled) {
+    activeRemoteSyncPromise = syncPromise;
+  }
+  return syncPromise;
 }
 var AGENT_MOBILE_BRANDS = [
   "Auto-Detect",
@@ -53885,12 +55375,197 @@ function generateAgentSmsRandomKey(existingAgentKeys = [], adminKey = "") {
   const blocked = new Set(existingAgentKeys.filter(Boolean));
   if (adminKey) blocked.add(adminKey);
   for (let i = 0; i < 16; i += 1) {
-    const candidate = `agk_${import_crypto7.default.randomBytes(24).toString("base64url")}`;
+    const candidate = import_crypto7.default.randomBytes(16).toString("hex");
     if (!blocked.has(candidate)) {
       return candidate;
     }
   }
-  return `agk_${import_crypto7.default.randomBytes(32).toString("base64url")}`;
+  return import_crypto7.default.randomBytes(16).toString("hex");
+}
+async function provisionAgentKeyOnRemotePhpBridge(remoteViewUrl, agentUsername, revokePrevious = false) {
+  const cleanUrl = (remoteViewUrl || "").trim();
+  if (!cleanUrl || !isValidRemoteSmsUrl(cleanUrl)) {
+    return { ok: false, message: "No valid remote PHP View URL configured" };
+  }
+  let masterKey = "";
+  try {
+    const parsed = new URL(cleanUrl);
+    masterKey = (parsed.searchParams.get("key") || "").trim();
+  } catch {
+    return { ok: false, message: "Invalid remote PHP View URL" };
+  }
+  if (!masterKey) {
+    return { ok: false, message: "Remote PHP View URL is missing ?key=" };
+  }
+  const cleanAgentName = sanitizeText(agentUsername, 50).trim();
+  if (!cleanAgentName) {
+    return { ok: false, message: "Agent username is empty" };
+  }
+  const postForm = async (params) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5e3);
+    try {
+      const resp = await fetch(cleanUrl, {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Cache-Control": "no-cache, no-store, max-age=0"
+        },
+        body: new URLSearchParams(params).toString(),
+        signal: controller.signal
+      });
+      const text = await resp.text();
+      return { ok: resp.ok, status: resp.status, text };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  try {
+    if (revokePrevious) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5e3);
+      try {
+        const listResp = await fetch(appendCacheBuster(cleanUrl), {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal
+        });
+        if (listResp.ok) {
+          const listHtml = await listResp.text();
+          const { agentKeyRows } = parseRemoteSmsViewPage(listHtml);
+          for (const row of agentKeyRows) {
+            if (row.agentName.toLowerCase() === cleanAgentName.toLowerCase() && row.status === "active") {
+              await postForm({
+                key: masterKey,
+                action: "block",
+                idx: String(row.idx)
+              });
+            }
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const genRes = await postForm({
+      key: masterKey,
+      action: "generate",
+      agent_name: cleanAgentName
+    });
+    if (!genRes.ok) {
+      return {
+        ok: false,
+        message: `Remote PHP bridge returned HTTP ${genRes.status}`
+      };
+    }
+    const match = genRes.text.match(/<code[^>]*>\s*([a-f0-9]{32})\s*<\/code>/i);
+    if (!match || !match[1]) {
+      return {
+        ok: false,
+        message: "Remote PHP bridge did not return a 32-char agent key"
+      };
+    }
+    return { ok: true, key: match[1].trim() };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : "Could not reach remote PHP bridge"
+    };
+  }
+}
+async function ensureAgentPhpBridgeKey(agentId, forceRegenerate = false) {
+  const snap = getDbSnapshot();
+  const agent = (snap.agents || []).find((a) => a.id === agentId);
+  if (!agent) return null;
+  const existingCfg = (snap.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+  const adminBridgeUrl = (snap.smsForwarderConfig?.remoteViewUrl || "").trim();
+  const bridgeUrl = (existingCfg?.remoteViewUrl || "").trim() || adminBridgeUrl;
+  const needsSync = forceRegenerate || !existingCfg || !existingCfg.secretKey || existingCfg.secretKey.startsWith("agk_") || !existingCfg.phpBridgeKeySynced;
+  if (!needsSync) {
+    return existingCfg;
+  }
+  let provisionedKey = "";
+  let syncedToBridge = false;
+  if (bridgeUrl && isValidRemoteSmsUrl(bridgeUrl)) {
+    const prov = await provisionAgentKeyOnRemotePhpBridge(
+      bridgeUrl,
+      agent.username,
+      true
+    );
+    if (prov.ok && prov.key) {
+      provisionedKey = prov.key;
+      syncedToBridge = true;
+    }
+  }
+  return await withTransaction((dbState) => {
+    const liveAgent = (dbState.agents || []).find((a) => a.id === agentId);
+    if (!liveAgent) return null;
+    const liveCfg = ensureAgentSmsConfigInTransaction(dbState, liveAgent);
+    if (provisionedKey) {
+      liveCfg.secretKey = provisionedKey;
+      liveCfg.phpBridgeKeySynced = true;
+      liveCfg.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    } else if (forceRegenerate || !liveCfg.secretKey || liveCfg.secretKey.startsWith("agk_")) {
+      const otherKeys = (dbState.agentSmsConfigs || []).filter((c) => c.agentId !== liveAgent.id).map((c) => c.secretKey);
+      liveCfg.secretKey = generateAgentSmsRandomKey(
+        otherKeys,
+        dbState.smsForwarderConfig?.secretKey || ""
+      );
+      liveCfg.phpBridgeKeySynced = syncedToBridge;
+      liveCfg.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    }
+    return { ...liveCfg, devices: [...liveCfg.devices || []] };
+  });
+}
+function extractSmsApiKeyFromRequest(req, body = {}) {
+  const readHeader = (name2) => {
+    const val = req.headers[name2];
+    return Array.isArray(val) ? String(val[0] || "") : String(val || "");
+  };
+  const authHeader = readHeader("authorization").trim();
+  const bearerOrRaw = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : authHeader;
+  const candidates = [
+    readHeader("x-api-key"),
+    readHeader("x-secret-key"),
+    readHeader("secret-key"),
+    readHeader("api-key"),
+    readHeader("x-agent-key"),
+    readHeader("x-auth-key"),
+    bearerOrRaw,
+    req.query.key,
+    req.query.secret_key,
+    req.query.api_key,
+    req.query.secretKey,
+    req.query.apiKey,
+    req.query.secret,
+    req.query.token,
+    req.query.k,
+    body.key,
+    body.secret_key,
+    body.api_key,
+    body.secretKey,
+    body.apiKey,
+    body.secret,
+    body.token,
+    body.k
+  ];
+  for (const raw of candidates) {
+    let val = String(raw || "").replace(/[\u200B-\u200D\uFEFF"'`\r\n]/g, "").trim();
+    if (!val) continue;
+    if (/^https?:\/\//i.test(val) || val.includes("?key=") || val.includes("&key=")) {
+      try {
+        const parsed = new URL(val.startsWith("http") ? val : `https://dummy.local/${val.replace(/^\/+/, "")}`);
+        const qk = parsed.searchParams.get("key") || parsed.searchParams.get("secret_key") || parsed.searchParams.get("api_key");
+        if (qk) val = qk.trim();
+      } catch {
+        const agkMatch = val.match(/agk_[A-Za-z0-9_-]{8,}/);
+        if (agkMatch) val = agkMatch[0];
+      }
+    }
+    if (val) return val;
+  }
+  return "";
 }
 function ensureAgentSmsConfigInTransaction(dbState, agent) {
   if (!Array.isArray(dbState.agentSmsConfigs)) {
@@ -53908,6 +55583,10 @@ function ensureAgentSmsConfigInTransaction(dbState, agent) {
     if (!Array.isArray(existing.devices)) existing.devices = [];
     if (!existing.mobileBrand) existing.mobileBrand = "Auto-Detect";
     if (!existing.simLabel) existing.simLabel = "SIM 1";
+    if (existing.remoteSyncEnabled === void 0) existing.remoteSyncEnabled = true;
+    if (existing.remoteViewUrl === void 0) existing.remoteViewUrl = "";
+    if (existing.lastSyncStatus === void 0) existing.lastSyncStatus = "idle";
+    if (!Array.isArray(existing.deletedSmsSignatures)) existing.deletedSmsSignatures = [];
     existing.agentUsername = agent.username;
     return existing;
   }
@@ -53925,6 +55604,12 @@ function ensureAgentSmsConfigInTransaction(dbState, agent) {
     simLabel: "SIM 1",
     autoMatchOrders: true,
     matchTimeoutSeconds: 300,
+    remoteSyncEnabled: true,
+    remoteViewUrl: "",
+    lastSyncedAt: null,
+    lastSyncStatus: "idle",
+    lastSyncMessage: "",
+    deletedSmsSignatures: [],
     devices: [],
     lastConnectedAt: null,
     lastConnectedDevice: null,
@@ -53937,7 +55622,7 @@ function normalizeMobileBrandName(raw) {
   const v = (raw || "").trim().toLowerCase();
   if (!v || v === "auto" || v === "auto-detect") return "";
   if (/(samsung|galaxy|\bsm-[a-z0-9])/i.test(v)) return "Samsung";
-  if (/(xiaomi|redmi|poco|mi\s*\d|\bm2\d{3}|\b2[2-6]\d{4})/i.test(v)) return "Xiaomi / Redmi";
+  if (/(xiaomi|redmi|poco|mi\s*\d|\bm2\d{3}|\b2[2-9]\d{3,4}[a-z0-9]{0,5})/i.test(v)) return "Xiaomi / Redmi";
   if (/(vivo|iqoo|\bv2\d{3})/i.test(v)) return "Vivo";
   if (/(oppo|\bcph\d{4}|\breno)/i.test(v)) return "Oppo";
   if (/(realme|\brmx\d{4}|narzo)/i.test(v)) return "Realme";
@@ -54233,6 +55918,311 @@ function notifyAgentSmsUpdated(db, agent, detail) {
   } catch {
   }
 }
+var activeAgentRemoteSyncPromises = /* @__PURE__ */ new Map();
+async function syncAgentRemoteSmsViewLogs(agentId, force = false) {
+  const existingPromise = activeAgentRemoteSyncPromises.get(agentId);
+  if (existingPromise) return existingPromise;
+  let settled = false;
+  const taskPromise = (async () => {
+    try {
+      await Promise.resolve();
+      const snap = getDbSnapshot();
+      const cfg = (snap.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+      const agent = (snap.agents || []).find((a) => a.id === agentId);
+      if (!cfg || !agent || !cfg.enabled || agent.status === "suspended") {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "Agent SMS Forwarder disabled"
+        };
+      }
+      if (!force && cfg.remoteSyncEnabled === false) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "Remote polling paused"
+        };
+      }
+      const adminBridgeUrl = (snap.smsForwarderConfig?.remoteViewUrl || "").trim();
+      const customAgentUrl = (cfg.remoteViewUrl || "").trim();
+      const remoteUrl = customAgentUrl || adminBridgeUrl;
+      const isSharedBridge = !customAgentUrl || customAgentUrl === adminBridgeUrl;
+      if (!remoteUrl) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "skipped",
+          message: "No remote view URL configured"
+        };
+      }
+      if (!isValidRemoteSmsUrl(remoteUrl)) {
+        await withTransaction((dbState) => {
+          const liveCfg = (dbState.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+          if (liveCfg) {
+            liveCfg.lastSyncStatus = "error";
+            liveCfg.lastSyncMessage = "Invalid or private remote URL blocked.";
+          }
+        });
+        return { syncedCount: 0, matchedCount: 0, status: "error", message: "Invalid remote URL" };
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5e3);
+      let text = "";
+      try {
+        const resp = await fetch(appendCacheBuster(remoteUrl), {
+          method: "GET",
+          cache: "no-store",
+          headers: {
+            Accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+            "Cache-Control": "no-cache, no-store, max-age=0",
+            Pragma: "no-cache"
+          },
+          signal: controller.signal
+        });
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status} from remote endpoint`);
+        }
+        text = await resp.text();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (text.trim() === "Wrong key" || /^\s*\{.*"Wrong secret key"/i.test(text)) {
+        throw new Error("Remote endpoint rejected key (Wrong key)");
+      }
+      const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+      const { smsRows: parsedAll, agentKeyRows } = parseRemoteSmsViewPage(text);
+      const matchedRemoteKeyRow = agentKeyRows.find(
+        (r) => r.agentName.toLowerCase() === agent.username.toLowerCase() && r.status === "active" && Boolean(r.lastSeen)
+      );
+      const filteredRows = parsedAll.filter((row) => {
+        if (row.remoteKey) {
+          return timingSafeEqualSmsKey(row.remoteKey, cfg.secretKey);
+        }
+        const keyTagMatch = row.message.match(/^\[(?:AGENT_)?KEY:([^\]]+)\]\s*/i);
+        if (keyTagMatch) {
+          return timingSafeEqualSmsKey(keyTagMatch[1].trim(), cfg.secretKey);
+        }
+        if (row.agentName) {
+          return row.agentName.toLowerCase() === agent.username.toLowerCase();
+        }
+        return !isSharedBridge;
+      }).map((row) => ({
+        ...row,
+        message: row.message.replace(/^\[(?:AGENT_)?KEY:[^\]]+\]\s*/i, "").trim() || row.message
+      }));
+      const chronological = [...filteredRows].reverse();
+      const existingAgentLogs = (snap.agentSmsLogs || []).filter((l) => l.agentId === agentId);
+      const existingChrono = [...existingAgentLogs].reverse();
+      const existingSigSet = new Set(buildSmsOccurrenceSignatures(existingChrono).map((x) => x.sig));
+      const deletedSigSet = new Set(cfg.deletedSmsSignatures || []);
+      const incomingWithSigs = buildSmsOccurrenceSignatures(chronological);
+      const pendingNewRows = incomingWithSigs.filter(
+        (x) => !existingSigSet.has(x.sig) && !deletedSigSet.has(x.sig)
+      );
+      const keyRowSeenNormalized = matchedRemoteKeyRow ? (() => {
+        const parsedSeen = new Date(matchedRemoteKeyRow.lastSeen.replace(" ", "T"));
+        return Number.isNaN(parsedSeen.getTime()) ? matchedRemoteKeyRow.lastSeen : parsedSeen.toISOString();
+      })() : "";
+      const hasNewKeyHeartbeat = Boolean(matchedRemoteKeyRow && keyRowSeenNormalized) && cfg.lastConnectedAt !== keyRowSeenNormalized;
+      const lastSyncedTs = cfg.lastSyncedAt ? new Date(cfg.lastSyncedAt).getTime() : 0;
+      const shouldPersistHeartbeat = cfg.lastSyncStatus !== "ok" || force || hasNewKeyHeartbeat || !lastSyncedTs || Date.now() - lastSyncedTs >= 6e4;
+      if (pendingNewRows.length === 0 && !shouldPersistHeartbeat) {
+        return {
+          syncedCount: 0,
+          matchedCount: 0,
+          status: "ok",
+          message: `Live (${filteredRows.length} logs on remote)`,
+          lastCheckedAt: checkedAt
+        };
+      }
+      const outcome = await withTransaction((dbState) => {
+        if (!Array.isArray(dbState.agentSmsLogs)) dbState.agentSmsLogs = [];
+        if (!Array.isArray(dbState.agentSmsConfigs)) dbState.agentSmsConfigs = [];
+        const liveCfg = dbState.agentSmsConfigs.find((c) => c.agentId === agentId);
+        const liveAgent = (dbState.agents || []).find((a) => a.id === agentId);
+        if (!liveCfg || !liveAgent) {
+          return {
+            syncedCount: 0,
+            matchedCount: 0,
+            matchedUserIds: [],
+            totalRemote: filteredRows.length,
+            agent: null,
+            dbSnapshot: dbState,
+            devicePinged: false
+          };
+        }
+        let devicePinged = false;
+        if (matchedRemoteKeyRow && keyRowSeenNormalized && liveCfg.lastConnectedAt !== keyRowSeenNormalized) {
+          const detectedKeyDev = detectMobileBrandAndModel({
+            body: { device: matchedRemoteKeyRow.device || "" },
+            query: {},
+            userAgent: matchedRemoteKeyRow.device || "",
+            fallbackBrand: liveCfg.mobileBrand,
+            fallbackModel: liveCfg.deviceModel,
+            simLabel: liveCfg.simLabel
+          });
+          upsertAgentSmsDeviceInTransaction(liveCfg, {
+            device: detectedKeyDev.device,
+            mobileBrand: detectedKeyDev.mobileBrand,
+            deviceModel: detectedKeyDev.deviceModel,
+            sender: "AGENT_CONNECT",
+            message: "Android SMS Forwarder connected via Agent Key",
+            seenAt: keyRowSeenNormalized,
+            detectedFromRequest: detectedKeyDev.detectedFromRequest
+          });
+          devicePinged = true;
+        }
+        const dbChrono = dbState.agentSmsLogs.filter((l) => l.agentId === agentId).reverse();
+        const existingSignatures = new Set(
+          buildSmsOccurrenceSignatures(dbChrono).map((x) => x.sig)
+        );
+        const deletedSignatures = new Set(liveCfg.deletedSmsSignatures || []);
+        let syncedCount = 0;
+        let matchedCount = 0;
+        const matchedUserIds = [];
+        for (const { row, sig } of incomingWithSigs) {
+          if (existingSignatures.has(sig) || deletedSignatures.has(sig)) continue;
+          existingSignatures.add(sig);
+          const detected = detectMobileBrandAndModel({
+            body: {
+              device: row.device,
+              brand: row.mobileBrand || "",
+              model: row.deviceModel || ""
+            },
+            query: {},
+            userAgent: row.device || "",
+            fallbackBrand: liveCfg.mobileBrand,
+            fallbackModel: liveCfg.deviceModel,
+            simLabel: liveCfg.simLabel
+          });
+          const isConnectPing = /^(AGENT_LOGIN|AGENT_CONNECT|AGENT_PING|APP_LOGIN|APP_CONNECT|CONNECT|PING)$/i.test(
+            row.sender.trim()
+          ) || /^(AGENT_CONNECT|AGENT_LOGIN|APP_LOGIN|APP_CONNECT|APP_PING|PING)/i.test(
+            row.message.trim()
+          );
+          let matchedOrderId = null;
+          let matchedAction = null;
+          if (!isConnectPing && liveCfg.autoMatchOrders) {
+            const matchRes = tryAutoMatchAgentSmsInTransaction(dbState, liveAgent, {
+              sender: row.sender,
+              message: row.message,
+              timeoutSeconds: liveCfg.matchTimeoutSeconds || 300
+            });
+            matchedOrderId = matchRes.matchedOrderId;
+            matchedAction = matchRes.matchedAction;
+            if (matchedOrderId) matchedCount += 1;
+            if (matchRes.matchedUserId) matchedUserIds.push(matchRes.matchedUserId);
+          }
+          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+          dbState.agentSmsLogs.unshift({
+            id: generateId("agsms"),
+            agentId: liveAgent.id,
+            agentUsername: liveAgent.username,
+            receivedAt: row.receivedAt || nowIso,
+            sender: row.sender,
+            device: detected.device,
+            mobileBrand: detected.mobileBrand,
+            deviceModel: detected.deviceModel,
+            message: row.message,
+            matchedOrderId,
+            matchedAction,
+            createdAt: nowIso
+          });
+          upsertAgentSmsDeviceInTransaction(liveCfg, {
+            device: detected.device,
+            mobileBrand: detected.mobileBrand,
+            deviceModel: detected.deviceModel,
+            sender: row.sender,
+            message: row.message,
+            seenAt: row.receivedAt || nowIso,
+            detectedFromRequest: detected.detectedFromRequest
+          });
+          syncedCount += 1;
+        }
+        if (dbState.agentSmsLogs.length > 4e3) {
+          dbState.agentSmsLogs = dbState.agentSmsLogs.slice(0, 4e3);
+        }
+        liveCfg.lastSyncedAt = checkedAt;
+        liveCfg.lastSyncStatus = "ok";
+        liveCfg.lastSyncMessage = syncedCount > 0 ? `Synced ${syncedCount} new SMS via remote polling (${filteredRows.length} total)` : matchedRemoteKeyRow ? `Connected (${matchedRemoteKeyRow.device || "Agent App"} \xB7 ${filteredRows.length} SMS)` : `Live polling active (${filteredRows.length} SMS for @${liveAgent.username})`;
+        return {
+          syncedCount,
+          matchedCount,
+          matchedUserIds,
+          totalRemote: filteredRows.length,
+          agent: liveAgent,
+          dbSnapshot: dbState,
+          devicePinged
+        };
+      });
+      if (outcome.agent && (outcome.syncedCount > 0 || outcome.matchedCount > 0 || outcome.devicePinged)) {
+        for (const uid of outcome.matchedUserIds) {
+          notifyAgentSmsUpdated(outcome.dbSnapshot, outcome.agent, {
+            matchedOrderId: "remote_poll",
+            matchedUserId: uid,
+            reason: "remote_poll_sync"
+          });
+        }
+        if (outcome.matchedUserIds.length === 0) {
+          notifyAgentSmsUpdated(outcome.dbSnapshot, outcome.agent, {
+            reason: outcome.devicePinged ? "app_connect_ping" : "remote_poll_sync"
+          });
+        }
+      }
+      return {
+        syncedCount: outcome.syncedCount,
+        matchedCount: outcome.matchedCount,
+        status: "ok",
+        message: outcome.syncedCount > 0 ? `Pulled ${outcome.syncedCount} new SMS from remote endpoint` : `Connected (${outcome.totalRemote} SMS on remote)`,
+        lastCheckedAt: checkedAt
+      };
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Agent remote SMS sync failed";
+      const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+      try {
+        await withTransaction((dbState) => {
+          const liveCfg = (dbState.agentSmsConfigs || []).find((c) => c.agentId === agentId);
+          if (liveCfg) {
+            liveCfg.lastSyncedAt = checkedAt;
+            liveCfg.lastSyncStatus = "error";
+            liveCfg.lastSyncMessage = errMsg;
+          }
+        });
+      } catch {
+      }
+      return {
+        syncedCount: 0,
+        matchedCount: 0,
+        status: "error",
+        message: errMsg,
+        lastCheckedAt: checkedAt
+      };
+    } finally {
+      settled = true;
+      activeAgentRemoteSyncPromises.delete(agentId);
+    }
+  })();
+  if (!settled) {
+    activeAgentRemoteSyncPromises.set(agentId, taskPromise);
+  }
+  return taskPromise;
+}
+async function syncAllAgentRemoteSmsViewLogs(force = false) {
+  const snap = getDbSnapshot();
+  const configs = snap.agentSmsConfigs || [];
+  const adminBridgeUrl = (snap.smsForwarderConfig?.remoteViewUrl || "").trim();
+  for (const cfg of configs) {
+    if (!cfg.enabled) continue;
+    if (!force && cfg.remoteSyncEnabled === false) continue;
+    if (!(cfg.remoteViewUrl || "").trim() && !adminBridgeUrl) continue;
+    try {
+      await syncAgentRemoteSmsViewLogs(cfg.agentId, force);
+    } catch {
+    }
+  }
+}
 
 // server/routes/api.ts
 function isPrivateOrLocalIp(rawIp) {
@@ -54386,19 +56376,19 @@ function toPublicGateway(gw) {
     hasApiConfigured: Boolean(gw.apiKey && gw.apiKey.trim().length > 0)
   };
 }
-var APP_RELEASES_DIR = import_path5.default.resolve(process.cwd(), "data", "app_releases");
+var APP_RELEASES_DIR = import_path7.default.resolve(process.cwd(), "data", "app_releases");
 function findPublicDroppedApkFile(kind = "official") {
   try {
-    const publicDir = import_path5.default.resolve(process.cwd(), "public");
-    if (!import_fs6.default.existsSync(publicDir)) return null;
-    const entries = import_fs6.default.readdirSync(publicDir, { withFileTypes: true });
+    const publicDir = import_path7.default.resolve(process.cwd(), "public");
+    if (!import_fs7.default.existsSync(publicDir)) return null;
+    const entries = import_fs7.default.readdirSync(publicDir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.isFile() && /\.apk$/i.test(entry.name)) {
         const isAgentName = /agent/i.test(entry.name);
         if (kind === "agent" && !isAgentName) continue;
         if (kind === "official" && isAgentName) continue;
-        const fullPath = import_path5.default.join(publicDir, entry.name);
-        const stat = import_fs6.default.statSync(fullPath);
+        const fullPath = import_path7.default.join(publicDir, entry.name);
+        const stat = import_fs7.default.statSync(fullPath);
         if (stat.size > 0) {
           return { fullPath, fileName: entry.name, sizeBytes: stat.size };
         }
@@ -54419,11 +56409,11 @@ function resolveUploadedApkDiskFile(db, kind = "official") {
   const cfg = db.settings?.androidApp;
   const rawStored = kind === "agent" ? cfg?.agentUploadedApkFileName : cfg?.uploadedApkFileName;
   const rawOriginal = kind === "agent" ? cfg?.agentUploadedApkOriginalName : cfg?.uploadedApkOriginalName;
-  const storedName = rawStored ? import_path5.default.basename(rawStored) : "";
+  const storedName = rawStored ? import_path7.default.basename(rawStored) : "";
   if (storedName) {
-    const fullPath = import_path5.default.resolve(APP_RELEASES_DIR, storedName);
-    if (fullPath.startsWith(APP_RELEASES_DIR + import_path5.default.sep) && import_fs6.default.existsSync(fullPath)) {
-      const stat = import_fs6.default.statSync(fullPath);
+    const fullPath = import_path7.default.resolve(APP_RELEASES_DIR, storedName);
+    if (fullPath.startsWith(APP_RELEASES_DIR + import_path7.default.sep) && import_fs7.default.existsSync(fullPath)) {
+      const stat = import_fs7.default.statSync(fullPath);
       if (stat.size > 0) {
         return {
           fullPath,
@@ -54726,7 +56716,7 @@ function createApiRouter() {
     res.json({ success: true, csrfToken });
   });
   router.use((req, res, next) => {
-    if (req.path === "/bridge/verify" || req.path.startsWith("/payments/webhook/") || req.path === "/telegram/webhook" || req.path === "/sms/receiver" || req.path === "/sms-receiver.php" || req.path === "/sms/agent-receiver" || req.path === "/api/sms/receiver" || req.path === "/api/sms-receiver.php" || req.path === "/api/sms/agent-receiver") {
+    if (req.path === "/bridge/verify" || req.path.startsWith("/payments/webhook/") || req.path === "/telegram/webhook" || req.path === "/sms/receiver" || req.path === "/sms-receiver.php" || req.path === "/sms-agent.php" || req.path === "/sms/agent-receiver" || req.path === "/api/sms/receiver" || req.path === "/api/sms-receiver.php" || req.path === "/api/sms-agent.php" || req.path === "/api/sms/agent-receiver" || req.path === "/agent/sms/connect" || req.path === "/agent/sms/login" || req.path === "/agent/sms/ping" || req.path === "/agent/sms/poll" || req.path === "/agent/sms/receiver" || req.path === "/api/agent/sms/connect" || req.path === "/api/agent/sms/login" || req.path === "/api/agent/sms/ping" || req.path === "/api/agent/sms/poll" || req.path === "/api/agent/sms/receiver") {
       next();
       return;
     }
@@ -61038,10 +63028,10 @@ function createApiRouter() {
       currencySymbol: db.settings.currencySymbol || "\u09F3"
     });
   });
-  const SHOP_DIGITAL_FILES_DIR = import_path5.default.resolve(process.cwd(), "data", "shop_digital_files");
-  const SHOP_COVER_IMAGES_DIR = import_path5.default.resolve(process.cwd(), "data", "shop_cover_images");
-  const GATEWAY_QR_IMAGES_DIR = import_path5.default.resolve(process.cwd(), "data", "gateway_qr_images");
-  const BRAND_MEDIA_DIR = import_path5.default.resolve(process.cwd(), "data", "brand_media");
+  const SHOP_DIGITAL_FILES_DIR = import_path7.default.resolve(process.cwd(), "data", "shop_digital_files");
+  const SHOP_COVER_IMAGES_DIR = import_path7.default.resolve(process.cwd(), "data", "shop_cover_images");
+  const GATEWAY_QR_IMAGES_DIR = import_path7.default.resolve(process.cwd(), "data", "gateway_qr_images");
+  const BRAND_MEDIA_DIR = import_path7.default.resolve(process.cwd(), "data", "brand_media");
   const ALLOWED_SHOP_STATUSES = [
     "auto_delivered",
     "pending_admin",
@@ -61556,27 +63546,27 @@ function createApiRouter() {
       throw new Error("Product cover image must be under 10 MB.");
     }
     const ext = mime === "image/png" ? ".png" : mime === "image/webp" ? ".webp" : mime === "image/gif" ? ".gif" : mime === "image/avif" ? ".avif" : ".jpg";
-    import_fs6.default.mkdirSync(SHOP_COVER_IMAGES_DIR, { recursive: true });
+    import_fs7.default.mkdirSync(SHOP_COVER_IMAGES_DIR, { recursive: true });
     const filename = `${generateId("cover")}${ext}`;
-    import_fs6.default.writeFileSync(import_path5.default.join(SHOP_COVER_IMAGES_DIR, filename), buf);
+    import_fs7.default.writeFileSync(import_path7.default.join(SHOP_COVER_IMAGES_DIR, filename), buf);
     return `/api/shop/media/${filename}`;
   }
   router.get("/shop/media/:filename", (req, res) => {
-    const safeName = import_path5.default.basename(sanitizeText(req.params.filename, 120));
+    const safeName = import_path7.default.basename(sanitizeText(req.params.filename, 120));
     if (!safeName || !/^[a-zA-Z0-9._\-]+$/.test(safeName)) {
       res.status(400).end();
       return;
     }
-    const fullPath = import_path5.default.resolve(SHOP_COVER_IMAGES_DIR, safeName);
-    if (!fullPath.startsWith(SHOP_COVER_IMAGES_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
+    const fullPath = import_path7.default.resolve(SHOP_COVER_IMAGES_DIR, safeName);
+    if (!fullPath.startsWith(SHOP_COVER_IMAGES_DIR + import_path7.default.sep) || !import_fs7.default.existsSync(fullPath)) {
       res.status(404).end();
       return;
     }
-    const ext = import_path5.default.extname(safeName).toLowerCase();
+    const ext = import_path7.default.extname(safeName).toLowerCase();
     const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : ext === ".avif" ? "image/avif" : "image/jpeg";
     res.setHeader("Content-Type", mime);
     res.setHeader("Cache-Control", "public, max-age=604800");
-    import_fs6.default.createReadStream(fullPath).pipe(res);
+    import_fs7.default.createReadStream(fullPath).pipe(res);
   });
   function saveUploadedGatewayQrImage(dataUrl) {
     const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif|avif));base64,(.+)$/i.exec(dataUrl.trim());
@@ -61592,27 +63582,27 @@ function createApiRouter() {
       throw new Error("QR code image must be under 5 MB.");
     }
     const ext = mime === "image/png" ? ".png" : mime === "image/webp" ? ".webp" : mime === "image/gif" ? ".gif" : mime === "image/avif" ? ".avif" : ".jpg";
-    import_fs6.default.mkdirSync(GATEWAY_QR_IMAGES_DIR, { recursive: true });
+    import_fs7.default.mkdirSync(GATEWAY_QR_IMAGES_DIR, { recursive: true });
     const filename = `${generateId("qr")}${ext}`;
-    import_fs6.default.writeFileSync(import_path5.default.join(GATEWAY_QR_IMAGES_DIR, filename), buf);
+    import_fs7.default.writeFileSync(import_path7.default.join(GATEWAY_QR_IMAGES_DIR, filename), buf);
     return `/api/gateways/qr/${filename}`;
   }
   router.get("/gateways/qr/:filename", (req, res) => {
-    const safeName = import_path5.default.basename(sanitizeText(req.params.filename, 120));
+    const safeName = import_path7.default.basename(sanitizeText(req.params.filename, 120));
     if (!safeName || !/^[a-zA-Z0-9._\-]+$/.test(safeName)) {
       res.status(400).end();
       return;
     }
-    const fullPath = import_path5.default.resolve(GATEWAY_QR_IMAGES_DIR, safeName);
-    if (!fullPath.startsWith(GATEWAY_QR_IMAGES_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
+    const fullPath = import_path7.default.resolve(GATEWAY_QR_IMAGES_DIR, safeName);
+    if (!fullPath.startsWith(GATEWAY_QR_IMAGES_DIR + import_path7.default.sep) || !import_fs7.default.existsSync(fullPath)) {
       res.status(404).end();
       return;
     }
-    const ext = import_path5.default.extname(safeName).toLowerCase();
+    const ext = import_path7.default.extname(safeName).toLowerCase();
     const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : ext === ".avif" ? "image/avif" : "image/jpeg";
     res.setHeader("Content-Type", mime);
     res.setHeader("Cache-Control", "public, max-age=604800");
-    import_fs6.default.createReadStream(fullPath).pipe(res);
+    import_fs7.default.createReadStream(fullPath).pipe(res);
   });
   function saveUploadedBrandLogo(dataUrl) {
     const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif|avif));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
@@ -61629,27 +63619,27 @@ function createApiRouter() {
       throw new Error("Brand logo image must be under 4 MB.");
     }
     const ext = mime === "image/png" ? ".png" : mime === "image/webp" ? ".webp" : mime === "image/gif" ? ".gif" : mime === "image/avif" ? ".avif" : ".jpg";
-    import_fs6.default.mkdirSync(BRAND_MEDIA_DIR, { recursive: true });
+    import_fs7.default.mkdirSync(BRAND_MEDIA_DIR, { recursive: true });
     const filename = `${generateId("brand")}${ext}`;
-    import_fs6.default.writeFileSync(import_path5.default.join(BRAND_MEDIA_DIR, filename), buf);
+    import_fs7.default.writeFileSync(import_path7.default.join(BRAND_MEDIA_DIR, filename), buf);
     return `/api/brand/media/${filename}`;
   }
   router.get("/brand/media/:filename", (req, res) => {
-    const safeName = import_path5.default.basename(sanitizeText(req.params.filename, 120));
+    const safeName = import_path7.default.basename(sanitizeText(req.params.filename, 120));
     if (!safeName || !/^[a-zA-Z0-9._\-]+$/.test(safeName)) {
       res.status(400).end();
       return;
     }
-    const fullPath = import_path5.default.resolve(BRAND_MEDIA_DIR, safeName);
-    if (!fullPath.startsWith(BRAND_MEDIA_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
+    const fullPath = import_path7.default.resolve(BRAND_MEDIA_DIR, safeName);
+    if (!fullPath.startsWith(BRAND_MEDIA_DIR + import_path7.default.sep) || !import_fs7.default.existsSync(fullPath)) {
       res.status(404).end();
       return;
     }
-    const ext = import_path5.default.extname(safeName).toLowerCase();
+    const ext = import_path7.default.extname(safeName).toLowerCase();
     const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : ext === ".avif" ? "image/avif" : "image/jpeg";
     res.setHeader("Content-Type", mime);
     res.setHeader("Cache-Control", "public, max-age=604800");
-    import_fs6.default.createReadStream(fullPath).pipe(res);
+    import_fs7.default.createReadStream(fullPath).pipe(res);
   });
   router.post(
     "/admin/app-release/upload-apk",
@@ -61680,22 +63670,22 @@ function createApiRouter() {
         } catch {
           decodedName = rawHeaderName;
         }
-        const baseClean = import_path5.default.basename(sanitizeText(decodedName, 120)).replace(/[^a-zA-Z0-9._\-]/g, "-") || defaultName;
+        const baseClean = import_path7.default.basename(sanitizeText(decodedName, 120)).replace(/[^a-zA-Z0-9._\-]/g, "-") || defaultName;
         const originalName = baseClean.toLowerCase().endsWith(".apk") ? baseClean : `${baseClean}.apk`;
-        import_fs6.default.mkdirSync(APP_RELEASES_DIR, { recursive: true });
+        import_fs7.default.mkdirSync(APP_RELEASES_DIR, { recursive: true });
         const storedFileName = `${generateId(kind === "agent" ? "apk_agent" : "apk")}.apk`;
-        const targetPath = import_path5.default.join(APP_RELEASES_DIR, storedFileName);
-        import_fs6.default.writeFileSync(targetPath, buf);
+        const targetPath = import_path7.default.join(APP_RELEASES_DIR, storedFileName);
+        import_fs7.default.writeFileSync(targetPath, buf);
         const sizeLabel = formatApkSizeMb(buf.length);
         const ip = getClientIp(req);
         const updatedConfig = await withTransaction((db) => {
           const prev = db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
           const oldFileName = kind === "agent" ? prev.agentUploadedApkFileName : prev.uploadedApkFileName;
           if (oldFileName) {
-            const oldPath = import_path5.default.resolve(APP_RELEASES_DIR, import_path5.default.basename(oldFileName));
-            if (oldPath.startsWith(APP_RELEASES_DIR + import_path5.default.sep) && import_fs6.default.existsSync(oldPath)) {
+            const oldPath = import_path7.default.resolve(APP_RELEASES_DIR, import_path7.default.basename(oldFileName));
+            if (oldPath.startsWith(APP_RELEASES_DIR + import_path7.default.sep) && import_fs7.default.existsSync(oldPath)) {
               try {
-                import_fs6.default.unlinkSync(oldPath);
+                import_fs7.default.unlinkSync(oldPath);
               } catch {
               }
             }
@@ -61752,10 +63742,10 @@ function createApiRouter() {
           const prev = db.settings.androidApp || createDefaultAndroidAppConfig(db.settings.siteName);
           const oldFileName = kind === "agent" ? prev.agentUploadedApkFileName : prev.uploadedApkFileName;
           if (oldFileName) {
-            const oldPath = import_path5.default.resolve(APP_RELEASES_DIR, import_path5.default.basename(oldFileName));
-            if (oldPath.startsWith(APP_RELEASES_DIR + import_path5.default.sep) && import_fs6.default.existsSync(oldPath)) {
+            const oldPath = import_path7.default.resolve(APP_RELEASES_DIR, import_path7.default.basename(oldFileName));
+            if (oldPath.startsWith(APP_RELEASES_DIR + import_path7.default.sep) && import_fs7.default.existsSync(oldPath)) {
               try {
-                import_fs6.default.unlinkSync(oldPath);
+                import_fs7.default.unlinkSync(oldPath);
               } catch {
               }
             }
@@ -61824,7 +63814,7 @@ function createApiRouter() {
       res.setHeader("Content-Disposition", `attachment; filename="${outFileName}"`);
       res.setHeader("Content-Length", String(diskApk.sizeBytes));
       res.setHeader("Cache-Control", "no-store");
-      import_fs6.default.createReadStream(diskApk.fullPath).pipe(res);
+      import_fs7.default.createReadStream(diskApk.fullPath).pipe(res);
       return;
     }
     if (externalUrl) {
@@ -61847,10 +63837,10 @@ function createApiRouter() {
     if (buf.length > 5 * 1024 * 1024) {
       throw new Error("Digital file size must be 5 MB or smaller.");
     }
-    import_fs6.default.mkdirSync(SHOP_DIGITAL_FILES_DIR, { recursive: true });
-    const ext = import_path5.default.extname(cleanFileName).slice(0, 12);
+    import_fs7.default.mkdirSync(SHOP_DIGITAL_FILES_DIR, { recursive: true });
+    const ext = import_path7.default.extname(cleanFileName).slice(0, 12);
     const storageName = `${generateId("dfile")}${ext}`;
-    import_fs6.default.writeFileSync(import_path5.default.join(SHOP_DIGITAL_FILES_DIR, storageName), buf);
+    import_fs7.default.writeFileSync(import_path7.default.join(SHOP_DIGITAL_FILES_DIR, storageName), buf);
     return {
       digitalFileName: cleanFileName,
       digitalFileMime: mimeType,
@@ -62243,8 +64233,8 @@ function createApiRouter() {
       res.status(404).json({ success: false, message: "No digital file attached to this product." });
       return;
     }
-    const fullPath = import_path5.default.resolve(SHOP_DIGITAL_FILES_DIR, import_path5.default.basename(storageName));
-    if (!fullPath.startsWith(SHOP_DIGITAL_FILES_DIR + import_path5.default.sep) || !import_fs6.default.existsSync(fullPath)) {
+    const fullPath = import_path7.default.resolve(SHOP_DIGITAL_FILES_DIR, import_path7.default.basename(storageName));
+    if (!fullPath.startsWith(SHOP_DIGITAL_FILES_DIR + import_path7.default.sep) || !import_fs7.default.existsSync(fullPath)) {
       res.status(404).json({ success: false, message: "Digital file is no longer on storage." });
       return;
     }
@@ -62254,7 +64244,7 @@ function createApiRouter() {
       "Content-Disposition",
       `attachment; filename="${downloadName.replace(/"/g, "")}"`
     );
-    import_fs6.default.createReadStream(fullPath).pipe(res);
+    import_fs7.default.createReadStream(fullPath).pipe(res);
   });
   router.post("/shop/coupons/validate", publicReadLimiter, (req, res) => {
     const db = getDbSnapshot();
@@ -62560,7 +64550,7 @@ function createApiRouter() {
             updatedAt: nowIso,
             createdAt: nowIso
           };
-          const digitalDiskPath = item.digitalFileStorageName ? import_path5.default.resolve(SHOP_DIGITAL_FILES_DIR, import_path5.default.basename(item.digitalFileStorageName)) : null;
+          const digitalDiskPath = item.digitalFileStorageName ? import_path7.default.resolve(SHOP_DIGITAL_FILES_DIR, import_path7.default.basename(item.digitalFileStorageName)) : null;
           if (!isAgentProduct && isWalletPaid && deliveryMode === "auto_email") {
             const dispatched = dispatchShopCommunication(db, {
               order,
@@ -62856,7 +64846,7 @@ function createApiRouter() {
     const emitUserId = order.userId;
     const smtpJobs = [];
     const effectiveChannels = cat === "physical" && !chosenChannels.includes("email") ? [...chosenChannels, "email"] : chosenChannels;
-    const digitalDiskPath = item?.digitalFileStorageName ? import_path5.default.resolve(SHOP_DIGITAL_FILES_DIR, import_path5.default.basename(item.digitalFileStorageName)) : null;
+    const digitalDiskPath = item?.digitalFileStorageName ? import_path7.default.resolve(SHOP_DIGITAL_FILES_DIR, import_path7.default.basename(item.digitalFileStorageName)) : null;
     if (action === "approve_payment") {
       order.paymentStatus = "paid";
       order.adminNote = adminNote || order.adminNote || `Payment verified by ${roleTag}.`;
@@ -63612,6 +65602,7 @@ function createApiRouter() {
       try {
         const snapshot = await withTransaction((db) => {
           const cfg = ensureSmtpConfig(db);
+          recoverStuckSmtpLogsInDb(db);
           const allLogs = Array.isArray(db.smtpLogs) ? db.smtpLogs : [];
           const stats = {
             totalEmails: allLogs.length,
@@ -63656,7 +65647,16 @@ function createApiRouter() {
     async (req, res) => {
       try {
         const body = req.body || {};
-        const validPresets = /* @__PURE__ */ new Set(["custom", "gmail", "brevo", "zoho", "cpanel"]);
+        const validPresets = /* @__PURE__ */ new Set([
+          "custom",
+          "gmail",
+          "brevo",
+          "zoho",
+          "cpanel",
+          "cpanel_https",
+          "brevo_api",
+          "resend_api"
+        ]);
         const updated = await withTransaction((db) => {
           const cfg = ensureSmtpConfig(db);
           if (typeof body.enabled === "boolean") {
@@ -63666,7 +65666,7 @@ function createApiRouter() {
             cfg.providerPreset = body.providerPreset;
           }
           if (typeof body.host === "string") {
-            cfg.host = sanitizeText(body.host, 180);
+            cfg.host = sanitizeText(body.host, 240);
           }
           if (body.port !== void 0) {
             const parsedPort = Number(body.port);
@@ -63686,6 +65686,9 @@ function createApiRouter() {
           } else if (typeof body.password === "string" && body.password.trim().length > 0) {
             cfg.password = body.password.trim().slice(0, 260);
           }
+          if (cfg.password) {
+            cfg.password = normalizeSmtpPassword(cfg).slice(0, 260);
+          }
           if (typeof body.fromName === "string") {
             cfg.fromName = sanitizeText(body.fromName, 120) || db.settings.siteName || "Shop";
           }
@@ -63694,6 +65697,23 @@ function createApiRouter() {
           }
           if (typeof body.replyToEmail === "string") {
             cfg.replyToEmail = sanitizeText(body.replyToEmail, 180);
+          }
+          if (cfg.providerPreset === "cpanel_https") {
+            if (cfg.host && cfg.host.trim().length > 0) {
+              cfg.host = validateCpanelBridgeUrl(cfg.host);
+            }
+            cfg.port = 443;
+            cfg.secure = true;
+            if (!cfg.fromEmail && cfg.username && cfg.username.includes("@")) {
+              cfg.fromEmail = cfg.username;
+            }
+          } else if (isHttpMailApiPreset(cfg.providerPreset)) {
+            cfg.host = cfg.providerPreset === "brevo_api" ? "api.brevo.com" : "api.resend.com";
+            cfg.port = 443;
+            cfg.secure = true;
+            if (!cfg.fromEmail && cfg.username && cfg.username.includes("@")) {
+              cfg.fromEmail = cfg.username;
+            }
           }
           if (body.triggers && typeof body.triggers === "object") {
             if (typeof body.triggers.digitalProductSent === "boolean") {
@@ -63716,16 +65736,16 @@ function createApiRouter() {
             cfg.lastHealthLatencyMs = null;
           } else if (!hasCompleteSmtpCredentials(cfg)) {
             cfg.lastHealthStatus = "not_configured";
-            cfg.lastHealthMessage = "Enter SMTP Host, Port, Username & Password, then click Test Connection.";
+            cfg.lastHealthMessage = isHttpMailApiPreset(cfg.providerPreset) ? "Enter your API Key & Verified Sender Email, then click Test Connection." : "Enter SMTP Host, Port, Username & Password, then click Test Connection.";
             cfg.lastHealthLatencyMs = null;
           } else if (cfg.lastHealthStatus === "disabled" || cfg.lastHealthStatus === "not_configured") {
-            cfg.lastHealthMessage = "Credentials saved. Click Test Connection to verify live handshake.";
+            cfg.lastHealthMessage = "Credentials saved. Click Test Connection to verify live delivery.";
           }
           return toPublicSmtpConfig(cfg);
         });
         res.json({
           success: true,
-          message: "SMTP configuration and email triggers saved.",
+          message: "SMTP / Mail configuration and email triggers saved.",
           config: updated
         });
       } catch (err) {
@@ -63846,9 +65866,12 @@ Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`
           const cfg = ensureSmtpConfig(db);
           const rec = (db.smtpLogs || []).find((l) => l.id === logId);
           if (!rec) throw new Error("SMTP email log not found.");
+          if (isSmtpLogInFlight(rec.id)) {
+            throw new Error("This email delivery is currently in progress. Wait a few seconds.");
+          }
           if (!cfg.enabled || !hasCompleteSmtpCredentials(cfg)) {
             throw new Error(
-              "Enable SMTP and configure valid SMTP credentials before retrying delivery."
+              "Enable mail delivery and configure valid credentials before retrying delivery."
             );
           }
           rec.status = "sending";
@@ -65735,10 +67758,10 @@ Product: <b>${escapeTgHtml(linkedOrder.itemTitle)}</b> \xB7 Buyer: @${escapeTgHt
       if (zipBuffer.length > 6 * 1024 * 1024) {
         throw new Error("Plugin .zip file exceeds the 6 MB upload limit.");
       }
-      const { default: AdmZip } = await Promise.resolve().then(() => __toESM(require_adm_zip(), 1));
+      const { default: AdmZip2 } = await Promise.resolve().then(() => __toESM(require_adm_zip(), 1));
       let zip;
       try {
-        zip = new AdmZip(zipBuffer);
+        zip = new AdmZip2(zipBuffer);
       } catch {
         throw new Error("Invalid .zip file. Please upload a valid WordPress or plugin .zip archive.");
       }
@@ -66124,8 +68147,8 @@ Product: <b>${escapeTgHtml(linkedOrder.itemTitle)}</b> \xB7 Buyer: @${escapeTgHt
   });
   router.get("/admin/plugins/sample-zip", requireAuth, requireStaff, async (_req, res) => {
     try {
-      const { default: AdmZip } = await Promise.resolve().then(() => __toESM(require_adm_zip(), 1));
-      const zip = new AdmZip();
+      const { default: AdmZip2 } = await Promise.resolve().then(() => __toESM(require_adm_zip(), 1));
+      const zip = new AdmZip2();
       const manifest = {
         name: "VIP Flash Cashback Add-on",
         slug: "vip-flash-cashback-addon",
@@ -66324,12 +68347,12 @@ Product: <b>${escapeTgHtml(linkedOrder.itemTitle)}</b> \xB7 Buyer: @${escapeTgHt
     }
   });
   router.get("/admin/schema-sql", requireAuth, requireStaff, (_req, res) => {
-    const schemaPath = import_path5.default.resolve(process.cwd(), "database/schema.sql");
-    if (!import_fs6.default.existsSync(schemaPath)) {
+    const schemaPath = import_path7.default.resolve(process.cwd(), "database/schema.sql");
+    if (!import_fs7.default.existsSync(schemaPath)) {
       res.status(404).json({ success: false, message: "Schema file not found." });
       return;
     }
-    const sql = import_fs6.default.readFileSync(schemaPath, "utf8");
+    const sql = import_fs7.default.readFileSync(schemaPath, "utf8");
     res.json({ success: true, sql });
   });
   const probeTcpPort = (host, port, timeoutMs = 2e3) => new Promise((resolve3) => {
@@ -66362,11 +68385,11 @@ Product: <b>${escapeTgHtml(linkedOrder.itemTitle)}</b> \xB7 Buyer: @${escapeTgHt
       detectLocalBinary("php", ["-v"]),
       detectLocalBinary("mysql", ["--version"])
     ]);
-    const dbFilePath = import_path5.default.resolve(process.cwd(), "data/lottery_db.json");
+    const dbFilePath = import_path7.default.resolve(process.cwd(), "data/lottery_db.json");
     let dbFileSizeKb = 0;
     try {
-      if (import_fs6.default.existsSync(dbFilePath)) {
-        dbFileSizeKb = Math.round(import_fs6.default.statSync(dbFilePath).size / 1024 * 10) / 10;
+      if (import_fs7.default.existsSync(dbFilePath)) {
+        dbFileSizeKb = Math.round(import_fs7.default.statSync(dbFilePath).size / 1024 * 10) / 10;
       }
     } catch {
       dbFileSizeKb = 0;
@@ -67064,14 +69087,14 @@ Product: <b>${escapeTgHtml(linkedOrder.itemTitle)}</b> \xB7 Buyer: @${escapeTgHt
     }
   });
   router.get("/admin/schema-sql/download", requireAuth, requireStaff, (_req, res) => {
-    const schemaPath = import_path5.default.resolve(process.cwd(), "database/schema.sql");
-    if (!import_fs6.default.existsSync(schemaPath)) {
+    const schemaPath = import_path7.default.resolve(process.cwd(), "database/schema.sql");
+    if (!import_fs7.default.existsSync(schemaPath)) {
       res.status(404).send("Schema file not found.");
       return;
     }
     res.setHeader("Content-Type", "application/sql; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="schema.sql"');
-    import_fs6.default.createReadStream(schemaPath).pipe(res);
+    import_fs7.default.createReadStream(schemaPath).pipe(res);
   });
   router.post("/admin/server/php-bridge-test", requireAuth, requireAdminOnly, async (req, res) => {
     try {
@@ -67824,11 +69847,11 @@ try {
         detail: `CSRF middleware active, HttpOnly + SameSite cookies enabled, X-Powered-By disabled (${rateStats.activeKeys} active rate-limit key(s)).`,
         recommendation: "Keep NODE_ENV=production on live hosting for strict error hiding."
       });
-      const schemaPath = import_path5.default.resolve(process.cwd(), "database/schema.sql");
+      const schemaPath = import_path7.default.resolve(process.cwd(), "database/schema.sql");
       let schemaHasBlog = false;
       let tableCount = 0;
-      if (import_fs6.default.existsSync(schemaPath)) {
-        const schemaContent = import_fs6.default.readFileSync(schemaPath, "utf8");
+      if (import_fs7.default.existsSync(schemaPath)) {
+        const schemaContent = import_fs7.default.readFileSync(schemaPath, "utf8");
         tableCount = (schemaContent.match(/CREATE TABLE IF NOT EXISTS/gi) || []).length;
         schemaHasBlog = /CREATE TABLE IF NOT EXISTS\s+`?blog_posts`?/i.test(schemaContent) && /CREATE TABLE IF NOT EXISTS\s+`?blog_comments`?/i.test(schemaContent);
       }
@@ -67956,28 +69979,28 @@ try {
   const getLatestSourceMtimeMs = (root) => {
     let newest = 0;
     const scanDir = (dir) => {
-      if (!import_fs6.default.existsSync(dir)) return;
-      for (const entry of import_fs6.default.readdirSync(dir, { withFileTypes: true })) {
-        const full = import_path5.default.join(dir, entry.name);
+      if (!import_fs7.default.existsSync(dir)) return;
+      for (const entry of import_fs7.default.readdirSync(dir, { withFileTypes: true })) {
+        const full = import_path7.default.join(dir, entry.name);
         if (entry.isDirectory()) {
           if (entry.name === "node_modules" || entry.name === "dist" || entry.name === "prebuilt") continue;
           scanDir(full);
         } else if (entry.isFile()) {
           try {
-            const m = import_fs6.default.statSync(full).mtimeMs;
+            const m = import_fs7.default.statSync(full).mtimeMs;
             if (m > newest) newest = m;
           } catch {
           }
         }
       }
     };
-    scanDir(import_path5.default.join(root, "src"));
-    scanDir(import_path5.default.join(root, "server"));
+    scanDir(import_path7.default.join(root, "src"));
+    scanDir(import_path7.default.join(root, "server"));
     for (const rootFile of ["server.ts", "index.html", "package.json", "vite.config.ts"]) {
       try {
-        const p = import_path5.default.join(root, rootFile);
-        if (import_fs6.default.existsSync(p)) {
-          const m = import_fs6.default.statSync(p).mtimeMs;
+        const p = import_path7.default.join(root, rootFile);
+        if (import_fs7.default.existsSync(p)) {
+          const m = import_fs7.default.statSync(p).mtimeMs;
           if (m > newest) newest = m;
         }
       } catch {
@@ -67987,19 +70010,19 @@ try {
   };
   const ensureFreshHostingBundles = async (force = false) => {
     const root = process.cwd();
-    const distIdx = import_path5.default.join(root, "dist", "index.html");
-    const distSrv = import_path5.default.join(root, "dist", "server.cjs");
-    const prebuiltIdx = import_path5.default.join(root, "prebuilt", "index.html");
-    const prebuiltSrv = import_path5.default.join(root, "prebuilt", "server.cjs");
-    const distReady = import_fs6.default.existsSync(distIdx) && import_fs6.default.existsSync(distSrv);
-    const prebuiltReady = import_fs6.default.existsSync(prebuiltIdx) && import_fs6.default.existsSync(prebuiltSrv);
+    const distIdx = import_path7.default.join(root, "dist", "index.html");
+    const distSrv = import_path7.default.join(root, "dist", "server.cjs");
+    const prebuiltIdx = import_path7.default.join(root, "prebuilt", "index.html");
+    const prebuiltSrv = import_path7.default.join(root, "prebuilt", "server.cjs");
+    const distReady = import_fs7.default.existsSync(distIdx) && import_fs7.default.existsSync(distSrv);
+    const prebuiltReady = import_fs7.default.existsSync(prebuiltIdx) && import_fs7.default.existsSync(prebuiltSrv);
     let isStale = !distReady || !prebuiltReady;
     if (!isStale) {
       try {
         const latestSrc = getLatestSourceMtimeMs(root);
-        const distBuildMs = Math.min(import_fs6.default.statSync(distIdx).mtimeMs, import_fs6.default.statSync(distSrv).mtimeMs);
-        const distHtml = import_fs6.default.readFileSync(distIdx, "utf8");
-        const prebuiltHtml = import_fs6.default.readFileSync(prebuiltIdx, "utf8");
+        const distBuildMs = Math.min(import_fs7.default.statSync(distIdx).mtimeMs, import_fs7.default.statSync(distSrv).mtimeMs);
+        const distHtml = import_fs7.default.readFileSync(distIdx, "utf8");
+        const prebuiltHtml = import_fs7.default.readFileSync(prebuiltIdx, "utf8");
         if (latestSrc > distBuildMs + 500 || distHtml !== prebuiltHtml) {
           isStale = true;
         }
@@ -68010,7 +70033,7 @@ try {
     if (force || isStale) {
       await runProductionBuildSync();
     }
-    const html = import_fs6.default.existsSync(distIdx) ? import_fs6.default.readFileSync(distIdx, "utf8") : "";
+    const html = import_fs7.default.existsSync(distIdx) ? import_fs7.default.readFileSync(distIdx, "utf8") : "";
     const jsMatch = html.match(/src=["']\/assets\/([^"']+\.js)["']/i);
     return {
       bundleJsFile: jsMatch?.[1] || "index.js",
@@ -68037,12 +70060,12 @@ try {
     try {
       await ensureFreshHostingBundles(false);
       const root = process.cwd();
-      const dataDir = import_path5.default.resolve(root, "data");
-      if (!import_fs6.default.existsSync(dataDir)) {
-        import_fs6.default.mkdirSync(dataDir, { recursive: true });
+      const dataDir = import_path7.default.resolve(root, "data");
+      if (!import_fs7.default.existsSync(dataDir)) {
+        import_fs7.default.mkdirSync(dataDir, { recursive: true });
       }
       const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      tmpZipPath = import_path5.default.join(dataDir, `.hosting-pkg-${Date.now()}.zip`);
+      tmpZipPath = import_path7.default.join(dataDir, `.hosting-pkg-${Date.now()}.zip`);
       const workerScript = `
         const fs = require("fs");
         const path = require("path");
@@ -68052,17 +70075,22 @@ try {
         const zip = new AdmZip();
         const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4)$/i;
         const rootFiles = [
-          ".htaccess","app.cjs","package.json","bun.lock",".npmrc",".env.example",
+          "app.cjs","package.json","bun.lock",".npmrc",".env.example",
           "ecosystem.config.cjs","install.sh","Dockerfile","HOSTING_INSTALL_GUIDE.md",
           "index.html","server.ts","tsconfig.json","vite.config.ts","metadata.json"
         ];
-        const addFileFast = (fullPath, zipFolder) => {
+        const addFileFast = (fullPath, zipFolder, overrideName) => {
           const buf = fs.readFileSync(fullPath);
-          const name = zipFolder ? zipFolder.replace(/\\\\/g, "/").replace(/\\/$/, "") + "/" + path.basename(fullPath) : path.basename(fullPath);
+          const fileName = overrideName || path.basename(fullPath);
+          const name = zipFolder ? zipFolder.replace(/\\\\/g, "/").replace(/\\/$/, "") + "/" + fileName : fileName;
           zip.addFile(name, buf);
           const entry = zip.getEntry(name);
-          if (entry && binaryExts.test(fullPath)) {
-            entry.header.method = 0;
+          if (entry) {
+            const posixMode = fileName.endsWith(".sh") ? 0o100755 : 0o100644;
+            entry.header.attr = (posixMode << 16) >>> 0;
+            if (binaryExts.test(fullPath)) {
+              entry.header.method = 0;
+            }
           }
         };
         const walkAdd = (absDir, relBase) => {
@@ -68079,6 +70107,10 @@ try {
         for (const f of rootFiles) {
           const p = path.join(root, f);
           if (fs.existsSync(p) && fs.statSync(p).isFile()) addFileFast(p, "");
+        }
+        const htaccessPath = path.join(root, ".htaccess");
+        if (fs.existsSync(htaccessPath) && fs.statSync(htaccessPath).isFile()) {
+          addFileFast(htaccessPath, "", ".htaccess.template");
         }
         for (const d of ["dist", "prebuilt", "src", "server", "public", "database"]) {
           const p = path.join(root, d);
@@ -68102,13 +70134,13 @@ try {
       });
       res.setHeader("Cache-Control", "no-store");
       res.download(tmpZipPath, `lottery-winner-hosting-${stamp}.zip`, () => {
-        if (tmpZipPath && import_fs6.default.existsSync(tmpZipPath)) {
-          import_fs6.default.unlink(tmpZipPath, () => void 0);
+        if (tmpZipPath && import_fs7.default.existsSync(tmpZipPath)) {
+          import_fs7.default.unlink(tmpZipPath, () => void 0);
         }
       });
     } catch (err) {
-      if (tmpZipPath && import_fs6.default.existsSync(tmpZipPath)) {
-        import_fs6.default.unlink(tmpZipPath, () => void 0);
+      if (tmpZipPath && import_fs7.default.existsSync(tmpZipPath)) {
+        import_fs7.default.unlink(tmpZipPath, () => void 0);
       }
       res.status(500).json({
         success: false,
@@ -69783,6 +71815,16 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
   );
   router.get("/agent/sms/data", requireAuth, requireAgent, async (req, res) => {
     try {
+      const snapBefore = getDbSnapshot();
+      const agentUserPre = snapBefore.users.find((u) => u.id === req.authUser.id);
+      const agentPre = agentUserPre ? resolveLinkedAgent(snapBefore, agentUserPre) : null;
+      const adminBridgeUrl = (snapBefore.smsForwarderConfig?.remoteViewUrl || "").trim();
+      if (agentPre) {
+        await ensureAgentPhpBridgeKey(agentPre.id, false);
+      }
+      const snapAfterProvision = getDbSnapshot();
+      const cfgPre = agentPre ? (snapAfterProvision.agentSmsConfigs || []).find((c) => c.agentId === agentPre.id) : void 0;
+      const syncInfo = agentPre && cfgPre && cfgPre.remoteSyncEnabled !== false && ((cfgPre.remoteViewUrl || "").trim() || adminBridgeUrl) ? await syncAgentRemoteSmsViewLogs(agentPre.id, false) : void 0;
       const outcome = await withTransaction((db) => {
         const agentUser = db.users.find((u) => u.id === req.authUser.id);
         if (!agentUser) throw new Error("Agent account not found.");
@@ -69803,7 +71845,9 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           config: { ...config, devices: [...config.devices || []] },
           logs,
           devices: [...config.devices || []],
-          pendingOrders
+          pendingOrders,
+          sharedBridgeActive: Boolean((db.smsForwarderConfig?.remoteViewUrl || "").trim()),
+          syncInfo
         };
       });
       res.json({
@@ -69820,6 +71864,38 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       });
     }
   });
+  router.post(
+    "/agent/sms/sync",
+    requireAuth,
+    requireAgent,
+    agentDeskLimiter,
+    async (req, res) => {
+      try {
+        const snap = getDbSnapshot();
+        const agentUser = snap.users.find((u) => u.id === req.authUser.id);
+        if (!agentUser) throw new Error("Agent account not found.");
+        const agent = resolveLinkedAgent(snap, agentUser);
+        if (!agent) throw new Error("Agent profile not found.");
+        const syncInfo = await syncAgentRemoteSmsViewLogs(agent.id, true);
+        const after = getDbSnapshot();
+        const cfg = (after.agentSmsConfigs || []).find((c) => c.agentId === agent.id);
+        const logs = (after.agentSmsLogs || []).filter((l) => l.agentId === agent.id).slice(0, 300);
+        res.json({
+          success: syncInfo.status !== "error",
+          message: syncInfo.message,
+          syncInfo,
+          config: cfg ? { ...cfg, devices: [...cfg.devices || []] } : void 0,
+          logs,
+          devices: cfg ? [...cfg.devices || []] : []
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not sync remote Agent SMS."
+        });
+      }
+    }
+  );
   router.put(
     "/agent/sms/config",
     requireAuth,
@@ -69832,6 +71908,14 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         const mobileBrand = AGENT_MOBILE_BRANDS.find((b) => b.toLowerCase() === rawBrand.toLowerCase()) || rawBrand;
         const deviceModel = sanitizeText(String(body.deviceModel ?? ""), 60);
         const simLabel = sanitizeText(String(body.simLabel ?? "SIM 1"), 24) || "SIM 1";
+        const remoteViewUrl = body.remoteViewUrl !== void 0 ? sanitizeText(String(body.remoteViewUrl ?? ""), 400).trim() : void 0;
+        if (remoteViewUrl && !isValidRemoteSmsUrl(remoteViewUrl)) {
+          res.status(400).json({
+            success: false,
+            message: "Remote PHP View URL must be a valid public http(s) URL."
+          });
+          return;
+        }
         const updatedConfig = await withTransaction((db) => {
           const agentUser = db.users.find((u) => u.id === req.authUser.id);
           if (!agentUser) throw new Error("Agent account not found.");
@@ -69844,6 +71928,12 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           if (typeof body.enabled === "boolean") config.enabled = body.enabled;
           if (typeof body.autoMatchOrders === "boolean") {
             config.autoMatchOrders = body.autoMatchOrders;
+          }
+          if (typeof body.remoteSyncEnabled === "boolean") {
+            config.remoteSyncEnabled = body.remoteSyncEnabled;
+          }
+          if (remoteViewUrl !== void 0) {
+            config.remoteViewUrl = remoteViewUrl;
           }
           if (body.matchTimeoutSeconds !== void 0) {
             config.matchTimeoutSeconds = Math.min(
@@ -69860,7 +71950,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         res.json({
           success: true,
           config: updatedConfig,
-          message: "Agent SMS Forwarder & mobile brand settings saved."
+          message: "Agent SMS Forwarder & remote polling settings saved."
         });
         void syncAgentSmsConfigToBridge(updatedConfig);
       } catch (err) {
@@ -69878,38 +71968,41 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
     agentDeskLimiter,
     async (req, res) => {
       try {
+        const snapPre = getDbSnapshot();
+        const agentUserPre = snapPre.users.find((u) => u.id === req.authUser.id);
+        if (!agentUserPre) throw new Error("Agent account not found.");
+        const agentPre = resolveLinkedAgent(snapPre, agentUserPre);
+        if (!agentPre) throw new Error("Agent profile not found.");
+        if (agentPre.status === "suspended") {
+          throw new Error("Your agent account is currently suspended.");
+        }
+        const updatedConfig = await ensureAgentPhpBridgeKey(agentPre.id, true);
+        if (!updatedConfig) {
+          throw new Error("Could not generate new random key.");
+        }
         const result = await withTransaction((db) => {
           const agentUser = db.users.find((u) => u.id === req.authUser.id);
           if (!agentUser) throw new Error("Agent account not found.");
           const agent = resolveLinkedAgent(db, agentUser);
           if (!agent) throw new Error("Agent profile not found.");
-          if (agent.status === "suspended") {
-            throw new Error("Your agent account is currently suspended.");
-          }
-          const config = ensureAgentSmsConfigInTransaction(db, agent);
-          const otherAgentKeys = (db.agentSmsConfigs || []).filter((c) => c.agentId !== agent.id).map((c) => c.secretKey);
-          config.secretKey = generateAgentSmsRandomKey(
-            otherAgentKeys,
-            db.smsForwarderConfig?.secretKey || ""
-          );
-          config.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          const cfg = ensureAgentSmsConfigInTransaction(db, agent);
           pushAuditLog(
             db,
             { id: agentUser.id, username: agentUser.username },
             "AGENT_SMS_KEY_REGENERATED",
             "agent",
             agent.id,
-            { mobileBrand: config.mobileBrand },
+            { mobileBrand: cfg.mobileBrand, phpBridgeKeySynced: Boolean(cfg.phpBridgeKeySynced) },
             getClientIp(req)
           );
-          return { config: { ...config, devices: [...config.devices || []] }, agent, db };
+          return { config: { ...cfg, devices: [...cfg.devices || []] }, agent, db };
         });
         notifyAgentSmsUpdated(result.db, result.agent, { reason: "key_regenerated" });
         void syncAgentSmsConfigToBridge(result.config);
         res.json({
           success: true,
           config: result.config,
-          message: "New random connection key generated. Update your mobile app with this key."
+          message: result.config.phpBridgeKeySynced ? "New 32-char Agent Key generated & synced to cPanel API Bridge!" : "New random connection key generated. Update your mobile app with this key."
         });
       } catch (err) {
         res.status(400).json({
@@ -70134,6 +72227,15 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           const target = list.find((l) => l.id === smsId && l.agentId === agent.id);
           if (!target) {
             throw new Error("SMS log entry not found in your Agent Desk.");
+          }
+          const cfg = ensureAgentSmsConfigInTransaction(db, agent);
+          const sameAgentChrono = list.filter((l) => l.agentId === agent.id).reverse();
+          const withSigs = buildSmsOccurrenceSignatures(sameAgentChrono);
+          const matchedSig = withSigs.find((item) => item.row.id === smsId)?.sig;
+          if (matchedSig) {
+            const existingDel = new Set(cfg.deletedSmsSignatures || []);
+            existingDel.add(matchedSig);
+            cfg.deletedSmsSignatures = Array.from(existingDel).slice(-1500);
           }
           db.agentSmsLogs = list.filter((l) => !(l.id === smsId && l.agentId === agent.id));
           return { agent, db };
@@ -71168,7 +73270,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       }
     }
   );
-  const MICRO_TASK_PROOFS_DIR = import_path5.default.resolve(process.cwd(), "data", "micro_task_proofs");
+  const MICRO_TASK_PROOFS_DIR = import_path7.default.resolve(process.cwd(), "data", "micro_task_proofs");
   const VALID_MICRO_TASK_CATEGORIES = /* @__PURE__ */ new Set([
     "website_traffic",
     "youtube",
@@ -71194,9 +73296,9 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       throw new Error("Proof screenshot must be under 6 MB.");
     }
     const ext = mime === "image/png" ? ".png" : mime === "image/webp" ? ".webp" : mime === "image/gif" ? ".gif" : mime === "image/avif" ? ".avif" : ".jpg";
-    import_fs6.default.mkdirSync(MICRO_TASK_PROOFS_DIR, { recursive: true });
+    import_fs7.default.mkdirSync(MICRO_TASK_PROOFS_DIR, { recursive: true });
     const filename = `${generateId("proof")}${ext}`;
-    import_fs6.default.writeFileSync(import_path5.default.join(MICRO_TASK_PROOFS_DIR, filename), buf);
+    import_fs7.default.writeFileSync(import_path7.default.join(MICRO_TASK_PROOFS_DIR, filename), buf);
     return `/api/micro-tasks/proof/${filename}`;
   }
   function parseMicroTaskInput(body, existing) {
@@ -71311,7 +73413,7 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
     };
   }
   router.get("/micro-tasks/proof/:filename", requireAuth, (req, res) => {
-    const safeName = import_path5.default.basename(sanitizeText(req.params.filename, 120));
+    const safeName = import_path7.default.basename(sanitizeText(req.params.filename, 120));
     if (!safeName || !/^[a-zA-Z0-9._\-]+$/.test(safeName)) {
       res.status(400).end();
       return;
@@ -71329,16 +73431,16 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         return;
       }
     }
-    const fullPath = import_path5.default.resolve(MICRO_TASK_PROOFS_DIR, safeName);
-    if (!fullPath.startsWith(MICRO_TASK_PROOFS_DIR) || !import_fs6.default.existsSync(fullPath)) {
+    const fullPath = import_path7.default.resolve(MICRO_TASK_PROOFS_DIR, safeName);
+    if (!fullPath.startsWith(MICRO_TASK_PROOFS_DIR) || !import_fs7.default.existsSync(fullPath)) {
       res.status(404).end();
       return;
     }
-    const ext = import_path5.default.extname(safeName).toLowerCase();
+    const ext = import_path7.default.extname(safeName).toLowerCase();
     const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : ext === ".avif" ? "image/avif" : "image/jpeg";
     res.setHeader("Content-Type", mime);
     res.setHeader("Cache-Control", "private, max-age=86400");
-    import_fs6.default.createReadStream(fullPath).pipe(res);
+    import_fs7.default.createReadStream(fullPath).pipe(res);
   });
   router.get("/micro-tasks", (req, res) => {
     const db = getDbSnapshot();
@@ -72646,10 +74748,22 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
     [
       "/sms/receiver",
       "/sms-receiver.php",
+      "/sms-agent.php",
       "/api/sms/receiver",
       "/api/sms-receiver.php",
+      "/api/sms-agent.php",
       "/sms/agent-receiver",
-      "/api/sms/agent-receiver"
+      "/api/sms/agent-receiver",
+      "/agent/sms/login",
+      "/agent/sms/connect",
+      "/agent/sms/ping",
+      "/agent/sms/poll",
+      "/agent/sms/receiver",
+      "/api/agent/sms/login",
+      "/api/agent/sms/connect",
+      "/api/agent/sms/ping",
+      "/api/agent/sms/poll",
+      "/api/agent/sms/receiver"
     ],
     import_express3.default.text({ type: ["text/plain", "application/octet-stream"], limit: "2mb" }),
     publicWriteLimiter,
@@ -72673,11 +74787,13 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         } else if (req.body && typeof req.body === "object") {
           body = req.body;
         }
-        const authHeader = String(req.headers["authorization"] || "");
-        const bearerKey = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
-        const apiKey = String(
-          req.headers["x-api-key"] || req.headers["x-secret-key"] || bearerKey || req.query.key || req.query.secret_key || req.query.api_key || body.key || body.secret_key || body.api_key || ""
-        ).trim();
+        const apiKey = extractSmsApiKeyFromRequest(
+          {
+            headers: req.headers,
+            query: req.query
+          },
+          body
+        );
         const db = getDbSnapshot();
         const config = db.smsForwarderConfig || {
           secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m",
@@ -72686,11 +74802,16 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
           matchTimeoutSeconds: 300,
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         };
-        const isAgentOnlyEndpoint = req.path.includes("agent-receiver");
+        const isSmsAgentPhp = req.path.includes("sms-agent.php");
+        const isAgentOnlyEndpoint = isSmsAgentPhp || req.path.includes("agent-receiver") || req.path.includes("/agent/sms/");
         const isAdminKey = !isAgentOnlyEndpoint && timingSafeEqualSmsKey(apiKey, config.secretKey || "");
         const matchedAgentConfig = !isAdminKey ? (db.agentSmsConfigs || []).find((c) => timingSafeEqualSmsKey(apiKey, c.secretKey || "")) : void 0;
         if (!isAdminKey && !matchedAgentConfig) {
-          res.status(403).json({ success: false, error: "Wrong secret key" });
+          res.status(403).json({
+            ok: false,
+            success: false,
+            error: isSmsAgentPhp ? "wrong key" : "Wrong secret key"
+          });
           return;
         }
         const rawSender = body.sender ?? body.from ?? body.phone ?? body.address ?? body.number ?? req.query.sender ?? req.query.from ?? "";
@@ -72700,13 +74821,89 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         const message = String(rawMessage || "").trim() || (isTestFlag ? "Test SMS from SMS Forwarder app" : "");
         const sender = sanitizeText(String(rawSender || (message ? "TEST" : "")), 50);
         const receivedAt = sanitizeText(String(rawReceivedAt || (/* @__PURE__ */ new Date()).toISOString()), 60);
-        if (!message && req.method === "GET") {
+        if (!message) {
+          if (matchedAgentConfig) {
+            const linkedAgentPing = (db.agents || []).find((a) => a.id === matchedAgentConfig.agentId);
+            if (!linkedAgentPing || linkedAgentPing.status === "suspended" || !matchedAgentConfig.enabled) {
+              res.status(403).json({
+                success: false,
+                error: "Agent SMS Forwarder is currently paused or inactive."
+              });
+              return;
+            }
+            const detected = detectMobileBrandAndModel({
+              body,
+              query: req.query,
+              userAgent: String(req.headers["user-agent"] || ""),
+              fallbackBrand: matchedAgentConfig.mobileBrand,
+              fallbackModel: matchedAgentConfig.deviceModel,
+              simLabel: matchedAgentConfig.simLabel
+            });
+            const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+            const pingOutcome = await withTransaction((dbState) => {
+              const liveCfg = (dbState.agentSmsConfigs || []).find(
+                (c) => c.agentId === matchedAgentConfig.agentId
+              );
+              const liveAgent = (dbState.agents || []).find(
+                (a) => a.id === matchedAgentConfig.agentId
+              );
+              if (liveCfg) {
+                upsertAgentSmsDeviceInTransaction(liveCfg, {
+                  device: detected.device,
+                  mobileBrand: detected.mobileBrand,
+                  deviceModel: detected.deviceModel,
+                  sender: "APP_CONNECT",
+                  message: "Android SMS Forwarder connected via Agent Key",
+                  seenAt: nowIso,
+                  detectedFromRequest: detected.detectedFromRequest
+                });
+              }
+              const pendingOrdersCount = liveAgent ? (dbState.payments || []).filter(
+                (p) => p.status === "pending" && isPaymentAssignedToAgentScope(dbState, liveAgent, p)
+              ).length : 0;
+              return { liveCfg, liveAgent, pendingOrdersCount, dbState };
+            });
+            if (pingOutcome.liveAgent) {
+              notifyAgentSmsUpdated(pingOutcome.dbState, pingOutcome.liveAgent, {
+                device: detected.device,
+                mobileBrand: detected.mobileBrand,
+                reason: "app_connect_ping"
+              });
+            }
+            if (pingOutcome.liveCfg) {
+              void syncAgentSmsConfigToBridge(pingOutcome.liveCfg);
+            }
+            res.json({
+              ok: true,
+              success: true,
+              verified: true,
+              connected: true,
+              loggedIn: true,
+              status: "active",
+              agent_name: matchedAgentConfig.agentUsername,
+              scope: "agent",
+              agentId: matchedAgentConfig.agentId,
+              agentUsername: matchedAgentConfig.agentUsername,
+              fullName: linkedAgentPing.fullName,
+              district: linkedAgentPing.district,
+              mobileBrand: pingOutcome.liveCfg?.mobileBrand || detected.mobileBrand,
+              deviceModel: pingOutcome.liveCfg?.deviceModel || detected.deviceModel,
+              simLabel: pingOutcome.liveCfg?.simLabel || matchedAgentConfig.simLabel || "SIM 1",
+              autoMatchOrders: matchedAgentConfig.autoMatchOrders,
+              pendingOrdersCount: pingOutcome.pendingOrdersCount,
+              pollIntervalMs: 3e3,
+              serverTime: nowIso,
+              lastConnectedAt: nowIso,
+              message: "Agent app connected & authenticated!"
+            });
+            return;
+          }
           res.json({
             success: true,
             verified: true,
-            scope: matchedAgentConfig ? "agent" : "admin",
-            agentUsername: matchedAgentConfig ? matchedAgentConfig.agentUsername : void 0,
-            mobileBrand: matchedAgentConfig ? matchedAgentConfig.mobileBrand : void 0,
+            connected: true,
+            loggedIn: true,
+            scope: "admin",
             message: "Connection key verified! Ready to receive forwarded SMS."
           });
           return;
@@ -73251,6 +75448,155 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
       });
     }
   });
+  router.get(
+    "/admin/backup/summary",
+    requireAuth,
+    requireAdminOnly,
+    (_req, res) => {
+      try {
+        const summary = getFullBackupSummary();
+        res.json({ success: true, summary });
+      } catch (err) {
+        res.status(500).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not compute backup summary."
+        });
+      }
+    }
+  );
+  router.get(
+    "/admin/backup/export",
+    requireAuth,
+    requireAdminOnly,
+    async (req, res) => {
+      try {
+        const rawModulesParam = typeof req.query.modules === "string" ? req.query.modules.trim() : "";
+        const requestedFormat = typeof req.query.format === "string" ? req.query.format.trim().toLowerCase() : "zip";
+        const moduleList = rawModulesParam ? rawModulesParam.split(",").map((s) => s.trim()).filter(Boolean) : null;
+        if (requestedFormat === "json" && moduleList && moduleList.length === 1 && moduleList[0] !== "all") {
+          const { buffer: buffer2, fileName: fileName2, module: module2 } = buildSingleModuleJsonExport(moduleList[0]);
+          await withTransaction((db) => {
+            pushAuditLog(
+              db,
+              { id: req.authUser.id, username: req.authUser.username },
+              "ADMIN_MODULE_BACKUP_EXPORTED",
+              "system_backup",
+              module2.id,
+              {
+                fileName: fileName2,
+                moduleId: module2.id,
+                recordCount: module2.recordCount
+              },
+              getClientIp(req)
+            );
+          });
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Content-Disposition", `attachment; filename="${fileName2}"`);
+          res.setHeader("Cache-Control", "no-store");
+          res.send(buffer2);
+          return;
+        }
+        if (requestedFormat === "json" && (!moduleList || moduleList.includes("all"))) {
+          const { buffer: buffer2, fileName: fileName2, counts } = buildFullDatabaseJsonExport();
+          await withTransaction((db) => {
+            pushAuditLog(
+              db,
+              { id: req.authUser.id, username: req.authUser.username },
+              "ADMIN_FULL_DB_JSON_EXPORTED",
+              "system_backup",
+              null,
+              {
+                fileName: fileName2,
+                users: counts.users,
+                agents: counts.agents,
+                lotteries: counts.lotteries
+              },
+              getClientIp(req)
+            );
+          });
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Content-Disposition", `attachment; filename="${fileName2}"`);
+          res.setHeader("Cache-Control", "no-store");
+          res.send(buffer2);
+          return;
+        }
+        const { buffer, fileName, manifest } = moduleList ? buildSelectiveBackupArchiveBuffer(moduleList) : buildFullBackupArchiveBuffer();
+        await withTransaction((db) => {
+          pushAuditLog(
+            db,
+            { id: req.authUser.id, username: req.authUser.username },
+            manifest.mode === "full" ? "ADMIN_FULL_BACKUP_EXPORTED" : "ADMIN_SELECTIVE_BACKUP_EXPORTED",
+            "system_backup",
+            null,
+            {
+              fileName,
+              mode: manifest.mode,
+              selectedModules: manifest.selectedModules,
+              mediaFilesCount: manifest.mediaFilesCount
+            },
+            getClientIp(req)
+          );
+        });
+        res.setHeader("Content-Type", "application/zip");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+        res.setHeader("Cache-Control", "no-store");
+        res.send(buffer);
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to build backup archive."
+        });
+      }
+    }
+  );
+  router.post(
+    "/admin/backup/restore",
+    requireAuth,
+    requireAdminOnly,
+    import_express3.default.raw({
+      type: ["application/octet-stream", "application/zip", "application/x-zip-compressed", "*/*"],
+      limit: "150mb"
+    }),
+    async (req, res) => {
+      try {
+        let uploadBuffer;
+        if (Buffer.isBuffer(req.body)) {
+          uploadBuffer = req.body;
+        } else if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
+          uploadBuffer = Buffer.from(JSON.stringify(req.body), "utf8");
+        } else {
+          uploadBuffer = Buffer.alloc(0);
+        }
+        if (!uploadBuffer.length) {
+          res.status(400).json({
+            success: false,
+            message: "No backup file payload received. Please choose a valid .zip or .json backup."
+          });
+          return;
+        }
+        const result = await restoreFullBackupArchive(uploadBuffer, {
+          id: req.authUser.id,
+          username: req.authUser.username,
+          ipAddress: getClientIp(req)
+        });
+        broadcastChatEvent("lottery:overview_updated", {
+          reason: "full_backup_restored",
+          ts: Date.now()
+        });
+        const modeDesc = result.mode === "zip_full" || result.mode === "json_database" ? `Full platform backup restored (${result.counts.users} users, ${result.counts.agents} agents, ${result.counts.subAgents} sub-agents, ${result.restoredFilesCount} asset files).` : `Selective backup restored (${result.restoredModules.join(", ")}${result.restoredFilesCount > 0 ? `, ${result.restoredFilesCount} asset files` : ""}).`;
+        res.json({
+          success: true,
+          message: modeDesc,
+          ...result
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Backup restore failed."
+        });
+      }
+    }
+  );
   router.use(createInstallerRouter());
   router.use(createSupportRouter());
   return router;
@@ -73259,9 +75605,9 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
 // server.ts
 function loadFallbackEnvFile() {
   try {
-    const envPath = import_path6.default.resolve(process.cwd(), ".env");
-    if (!import_fs7.default.existsSync(envPath)) return;
-    const raw = import_fs7.default.readFileSync(envPath, "utf8");
+    const envPath = import_path8.default.resolve(process.cwd(), ".env");
+    if (!import_fs8.default.existsSync(envPath)) return;
+    const raw = import_fs8.default.readFileSync(envPath, "utf8");
     for (const rawLine of raw.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line || line.startsWith("#")) continue;
@@ -73284,10 +75630,10 @@ var PORT = RAW_PORT && /^\d+$/.test(RAW_PORT) ? Number(RAW_PORT) : RAW_PORT || 3
 function anchorWorkingDirectory() {
   try {
     if (typeof __dirname === "string") {
-      const base2 = import_path6.default.basename(__dirname);
-      if ((base2 === "dist" || base2 === "prebuilt") && import_fs7.default.existsSync(import_path6.default.join(__dirname, "index.html"))) {
-        const parent = import_path6.default.resolve(__dirname, "..");
-        if (import_fs7.default.existsSync(import_path6.default.join(parent, "package.json")) || import_fs7.default.existsSync(import_path6.default.join(parent, "app.cjs"))) {
+      const base2 = import_path8.default.basename(__dirname);
+      if ((base2 === "dist" || base2 === "prebuilt") && import_fs8.default.existsSync(import_path8.default.join(__dirname, "index.html"))) {
+        const parent = import_path8.default.resolve(__dirname, "..");
+        if (import_fs8.default.existsSync(import_path8.default.join(parent, "package.json")) || import_fs8.default.existsSync(import_path8.default.join(parent, "app.cjs"))) {
           process.chdir(parent);
         }
       }
@@ -73317,11 +75663,17 @@ function startServer() {
   if (rawBaseUri && rawBaseUri !== "/") {
     app.use((req, _res, next) => {
       if (req.url === rawBaseUri || req.url.startsWith(rawBaseUri + "/") || req.url.startsWith(rawBaseUri + "?")) {
-        req.url = req.url.slice(rawBaseUri.length) || "/";
+        const stripped = req.url.slice(rawBaseUri.length) || "/";
+        req.url = stripped;
+        req.originalUrl = stripped;
       }
       next();
     });
   }
+  const applyBaseUriToHtml = (html) => {
+    if (!rawBaseUri || rawBaseUri === "/") return html;
+    return html.replace(/(href|src)=["']\/(assets\/|src\/assets\/|manifest\.webmanifest|icon\.svg|apple-touch-icon\.png|og-share-cover\.jpg|pwa-[^"']+|sw\.js)/g, `$1="${rawBaseUri}/$2`).replace(/content=["']\/(og-share-cover\.jpg)/g, `content="${rawBaseUri}/$1`);
+  };
   app.use((req, res, next) => {
     const httpsActive = isHttpsRequest(req);
     if (process.env.NODE_ENV === "production" && String(process.env.FORCE_HTTPS || "").toLowerCase() === "true" && !httpsActive && req.path !== "/api/health" && !req.path.startsWith("/api/payments/webhook/")) {
@@ -73376,7 +75728,7 @@ function startServer() {
   const forwardToSmsReceiver = (req, res, next) => {
     const qIdx = req.originalUrl.indexOf("?");
     const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
-    const target = req.path.includes("agent-receiver") ? "/sms/agent-receiver" : "/sms/receiver";
+    const target = req.path.includes("agent-receiver") || req.path.includes("/agent/sms/receiver") ? "/sms/agent-receiver" : "/sms/receiver";
     req.url = `${target}${qs}`;
     globalApiLimiter(req, res, () => {
       apiRouter(req, res, next);
@@ -73385,18 +75737,37 @@ function startServer() {
   app.all(
     [
       "/sms-receiver.php",
+      "/sms-agent.php",
       "/sms-receiver",
       "/sms/receiver",
       "/sms/agent-receiver",
       "/agent/sms/receiver",
+      "/agent/sms/connect",
+      "/agent/sms/login",
+      "/agent/sms/ping",
+      "/agent/sms/poll",
       "/webhook/sms"
     ],
-    forwardToSmsReceiver
+    (req, res, next) => {
+      if (req.path.startsWith("/sms-agent.php") || req.path.startsWith("/agent/sms/connect") || req.path.startsWith("/agent/sms/login") || req.path.startsWith("/agent/sms/ping") || req.path.startsWith("/agent/sms/poll")) {
+        const qIdx = req.originalUrl.indexOf("?");
+        const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : "";
+        req.url = `${req.path}${qs}`;
+        globalApiLimiter(req, res, () => {
+          apiRouter(req, res, next);
+        });
+        return;
+      }
+      forwardToSmsReceiver(req, res, next);
+    }
   );
   app.post("/", (req, res, next) => {
     const b = req.body && typeof req.body === "object" ? req.body : {};
     const hasSmsSignal = Boolean(
-      req.headers["x-api-key"] || req.headers["x-secret-key"] || req.query.key || req.query.secret_key || req.query.api_key || b.key || b.secret_key || b.api_key || b.message || b.msg || b.sender
+      extractSmsApiKeyFromRequest(
+        { headers: req.headers, query: req.query },
+        b
+      ) || b.message || b.msg || b.sender
     );
     if (hasSmsSignal) {
       forwardToSmsReceiver(req, res, next);
@@ -73406,19 +75777,22 @@ function startServer() {
   });
   app.get("/", (req, res, next) => {
     const hasKey = Boolean(
-      req.query.key || req.query.secret_key || req.query.api_key || req.headers["x-api-key"] || req.headers["x-secret-key"]
+      extractSmsApiKeyFromRequest(
+        { headers: req.headers, query: req.query },
+        {}
+      )
     );
-    const hasMsg = Boolean(
-      req.query.message || req.query.msg || req.query.text || req.query.test
-    );
-    if (hasKey && hasMsg) {
+    if (hasKey) {
       forwardToSmsReceiver(req, res, next);
       return;
     }
     next();
   });
   app.get(["/sms-view.php", "/api/sms-view.php"], (req, res) => {
-    const key = String(req.query.key || "").trim();
+    const key = extractSmsApiKeyFromRequest(
+      { headers: req.headers, query: req.query },
+      {}
+    );
     const db = getDbSnapshot();
     const config = db.smsForwarderConfig || { secretKey: "HSJZzuaM-FqvesVRdZszidpf_unwf86m" };
     const isAdmin = timingSafeEqualSmsKey(key, config.secretKey || "");
@@ -73544,8 +75918,12 @@ function startServer() {
           setInterval(runSafeCampaignSync, 1e3);
           void syncRemoteSmsViewLogs(false).catch(() => {
           });
+          void syncAllAgentRemoteSmsViewLogs(false).catch(() => {
+          });
           setInterval(() => {
             void syncRemoteSmsViewLogs(false).catch(() => {
+            });
+            void syncAllAgentRemoteSmsViewLogs(false).catch(() => {
             });
           }, 3e3);
         });
@@ -73565,7 +75943,9 @@ function startServer() {
       });
     }
   };
-  if (process.env.NODE_ENV !== "production") {
+  const isRunningCompiledCjs = typeof __filename === "string" && __filename.toLowerCase().endsWith(".cjs") && (import_path8.default.basename(__dirname) === "dist" || import_path8.default.basename(__dirname) === "prebuilt");
+  const hasViteInstalled = import_fs8.default.existsSync(import_path8.default.resolve(process.cwd(), "node_modules", "vite"));
+  if (process.env.NODE_ENV !== "production" && !isRunningCompiledCjs && hasViteInstalled) {
     import("vite").then(
       ({ createServer: createViteServer }) => createViteServer({
         server: {
@@ -73581,8 +75961,8 @@ function startServer() {
           return;
         }
         try {
-          const indexPath = import_path6.default.resolve(process.cwd(), "index.html");
-          const rawTemplate = import_fs7.default.readFileSync(indexPath, "utf-8");
+          const indexPath = import_path8.default.resolve(process.cwd(), "index.html");
+          const rawTemplate = import_fs8.default.readFileSync(indexPath, "utf-8");
           const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
           const db = getDbSnapshot();
           const seo = normalizeSeoConfig(
@@ -73608,41 +75988,41 @@ function startServer() {
     });
     return;
   }
-  const distDir = import_path6.default.resolve(process.cwd(), "dist");
-  const prebuiltDir = import_path6.default.resolve(process.cwd(), "prebuilt");
+  const distDir = import_path8.default.resolve(process.cwd(), "dist");
+  const prebuiltDir = import_path8.default.resolve(process.cwd(), "prebuilt");
   const isStaticDirValid = (dir) => {
     try {
-      const idxPath = import_path6.default.join(dir, "index.html");
-      if (!import_fs7.default.existsSync(idxPath)) return { valid: false, mtimeMs: 0 };
-      const html = import_fs7.default.readFileSync(idxPath, "utf-8");
+      const idxPath = import_path8.default.join(dir, "index.html");
+      if (!import_fs8.default.existsSync(idxPath)) return { valid: false, mtimeMs: 0 };
+      const html = import_fs8.default.readFileSync(idxPath, "utf-8");
       const jsMatch = html.match(/src=["'](\/assets\/[^"']+\.js)["']/i);
       if (jsMatch?.[1]) {
         const rel = jsMatch[1].replace(/^\/+/, "");
-        if (!import_fs7.default.existsSync(import_path6.default.join(dir, rel))) {
+        if (!import_fs8.default.existsSync(import_path8.default.join(dir, rel))) {
           return { valid: false, mtimeMs: 0 };
         }
       }
-      return { valid: true, mtimeMs: import_fs7.default.statSync(idxPath).mtimeMs };
+      return { valid: true, mtimeMs: import_fs8.default.statSync(idxPath).mtimeMs };
     } catch {
       return { valid: false, mtimeMs: 0 };
     }
   };
   const distCheck = isStaticDirValid(distDir);
   const prebuiltCheck = isStaticDirValid(prebuiltDir);
-  let staticDir = distCheck.valid ? distDir : prebuiltCheck.valid ? prebuiltDir : import_fs7.default.existsSync(import_path6.default.join(distDir, "index.html")) ? distDir : import_fs7.default.existsSync(import_path6.default.join(prebuiltDir, "index.html")) ? prebuiltDir : null;
+  let staticDir = distCheck.valid ? distDir : prebuiltCheck.valid ? prebuiltDir : import_fs8.default.existsSync(import_path8.default.join(distDir, "index.html")) ? distDir : import_fs8.default.existsSync(import_path8.default.join(prebuiltDir, "index.html")) ? prebuiltDir : null;
   if (distCheck.valid && prebuiltCheck.valid) {
     staticDir = prebuiltCheck.mtimeMs > distCheck.mtimeMs ? prebuiltDir : distDir;
   }
   if (staticDir) {
-    const staticIndexPath = import_path6.default.join(staticDir, "index.html");
+    const staticIndexPath = import_path8.default.join(staticDir, "index.html");
     let cachedIndexHtml = null;
     let cachedIndexMtime = -1;
     const readLatestIndexHtml = () => {
       try {
-        if (!import_fs7.default.existsSync(staticIndexPath)) return "";
-        const mtime = import_fs7.default.statSync(staticIndexPath).mtimeMs;
+        if (!import_fs8.default.existsSync(staticIndexPath)) return "";
+        const mtime = import_fs8.default.statSync(staticIndexPath).mtimeMs;
         if (!cachedIndexHtml || mtime !== cachedIndexMtime) {
-          cachedIndexHtml = import_fs7.default.readFileSync(staticIndexPath, "utf-8");
+          cachedIndexHtml = import_fs8.default.readFileSync(staticIndexPath, "utf-8");
           cachedIndexMtime = mtime;
         }
         return cachedIndexHtml;
@@ -73660,12 +76040,21 @@ function startServer() {
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
             res.setHeader("Pragma", "no-cache");
             res.setHeader("Expires", "0");
-          } else if (filePath.includes(`${import_path6.default.sep}assets${import_path6.default.sep}`)) {
+          } else if (filePath.includes(`${import_path8.default.sep}assets${import_path8.default.sep}`)) {
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         }
       })
     );
+    const publicDir = import_path8.default.resolve(process.cwd(), "public");
+    if (import_fs8.default.existsSync(publicDir)) {
+      app.use(
+        import_express4.default.static(publicDir, {
+          index: false,
+          redirect: false
+        })
+      );
+    }
     app.get("*", (req, res) => {
       if (req.path.startsWith("/assets/") || /\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json|xml|txt)$/i.test(req.path)) {
         res.status(404).type("text/plain").send("Asset not found");
@@ -73687,10 +76076,10 @@ function startServer() {
           db.settings?.siteName,
           db.settings?.siteTagline
         );
-        const finalHtml = seo.enabled ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo)) : rawHtml;
-        res.send(finalHtml);
+        const withSeo = seo.enabled ? injectSeoIntoHtml(rawHtml, resolveSeoForRequest(req.originalUrl, req, db, seo)) : rawHtml;
+        res.send(applyBaseUriToHtml(withSeo));
       } catch {
-        res.send(rawHtml);
+        res.send(applyBaseUriToHtml(rawHtml));
       }
     });
   } else {

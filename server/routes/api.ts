@@ -244,11 +244,24 @@ import {
   dispatchSmtpJobsInBackground,
   ensureSmtpConfig,
   hasCompleteSmtpCredentials,
+  isHttpMailApiPreset,
+  isSmtpLogInFlight,
+  normalizeSmtpPassword,
   recordSmtpLogInDb,
+  recoverStuckSmtpLogsInDb,
   toPublicSmtpConfig,
+  validateCpanelBridgeUrl,
   verifySmtpConnection,
   type QueuedSmtpJob,
 } from "../services/smtpService";
+import {
+  buildFullBackupArchiveBuffer,
+  buildFullDatabaseJsonExport,
+  buildSelectiveBackupArchiveBuffer,
+  buildSingleModuleJsonExport,
+  getFullBackupSummary,
+  restoreFullBackupArchive,
+} from "../services/backupService";
 import {
   answerTelegramCallback,
   buildOrderInlineKeyboard,
@@ -275,12 +288,14 @@ import {
   buildSmsDeviceList,
   buildSmsOccurrenceSignatures,
   detectMobileBrandAndModel,
+  ensureAgentPhpBridgeKey,
   ensureAgentSmsConfigInTransaction,
-  generateAgentSmsRandomKey,
+  extractSmsApiKeyFromRequest,
   isPaymentAssignedToAgentScope,
   isValidRemoteSmsUrl,
   notifyAgentSmsUpdated,
   notifyStaffSmsUpdated,
+  syncAgentRemoteSmsViewLogs,
   syncRemoteSmsViewLogs,
   timingSafeEqualSmsKey,
   tryAutoMatchAgentSmsInTransaction,
@@ -827,10 +842,22 @@ export function createApiRouter() {
       req.path === "/telegram/webhook" ||
       req.path === "/sms/receiver" ||
       req.path === "/sms-receiver.php" ||
+      req.path === "/sms-agent.php" ||
       req.path === "/sms/agent-receiver" ||
       req.path === "/api/sms/receiver" ||
       req.path === "/api/sms-receiver.php" ||
-      req.path === "/api/sms/agent-receiver"
+      req.path === "/api/sms-agent.php" ||
+      req.path === "/api/sms/agent-receiver" ||
+      req.path === "/agent/sms/connect" ||
+      req.path === "/agent/sms/login" ||
+      req.path === "/agent/sms/ping" ||
+      req.path === "/agent/sms/poll" ||
+      req.path === "/agent/sms/receiver" ||
+      req.path === "/api/agent/sms/connect" ||
+      req.path === "/api/agent/sms/login" ||
+      req.path === "/api/agent/sms/ping" ||
+      req.path === "/api/agent/sms/poll" ||
+      req.path === "/api/agent/sms/receiver"
     ) {
       next();
       return;
@@ -11861,6 +11888,7 @@ export function createApiRouter() {
       try {
         const snapshot = await withTransaction((db) => {
           const cfg = ensureSmtpConfig(db);
+          recoverStuckSmtpLogsInDb(db);
           const allLogs = Array.isArray(db.smtpLogs) ? db.smtpLogs : [];
           const stats = {
             totalEmails: allLogs.length,
@@ -11912,7 +11940,16 @@ export function createApiRouter() {
     async (req: AuthenticatedRequest, res) => {
       try {
         const body = req.body || {};
-        const validPresets = new Set(["custom", "gmail", "brevo", "zoho", "cpanel"]);
+        const validPresets = new Set([
+          "custom",
+          "gmail",
+          "brevo",
+          "zoho",
+          "cpanel",
+          "cpanel_https",
+          "brevo_api",
+          "resend_api",
+        ]);
 
         const updated = await withTransaction((db) => {
           const cfg = ensureSmtpConfig(db);
@@ -11924,7 +11961,7 @@ export function createApiRouter() {
             cfg.providerPreset = body.providerPreset as typeof cfg.providerPreset;
           }
           if (typeof body.host === "string") {
-            cfg.host = sanitizeText(body.host, 180);
+            cfg.host = sanitizeText(body.host, 240);
           }
           if (body.port !== undefined) {
             const parsedPort = Number(body.port);
@@ -11944,6 +11981,9 @@ export function createApiRouter() {
           } else if (typeof body.password === "string" && body.password.trim().length > 0) {
             cfg.password = body.password.trim().slice(0, 260);
           }
+          if (cfg.password) {
+            cfg.password = normalizeSmtpPassword(cfg).slice(0, 260);
+          }
           if (typeof body.fromName === "string") {
             cfg.fromName = sanitizeText(body.fromName, 120) || db.settings.siteName || "Shop";
           }
@@ -11952,6 +11992,23 @@ export function createApiRouter() {
           }
           if (typeof body.replyToEmail === "string") {
             cfg.replyToEmail = sanitizeText(body.replyToEmail, 180);
+          }
+          if (cfg.providerPreset === "cpanel_https") {
+            if (cfg.host && cfg.host.trim().length > 0) {
+              cfg.host = validateCpanelBridgeUrl(cfg.host);
+            }
+            cfg.port = 443;
+            cfg.secure = true;
+            if (!cfg.fromEmail && cfg.username && cfg.username.includes("@")) {
+              cfg.fromEmail = cfg.username;
+            }
+          } else if (isHttpMailApiPreset(cfg.providerPreset)) {
+            cfg.host = cfg.providerPreset === "brevo_api" ? "api.brevo.com" : "api.resend.com";
+            cfg.port = 443;
+            cfg.secure = true;
+            if (!cfg.fromEmail && cfg.username && cfg.username.includes("@")) {
+              cfg.fromEmail = cfg.username;
+            }
           }
           if (body.triggers && typeof body.triggers === "object") {
             if (typeof body.triggers.digitalProductSent === "boolean") {
@@ -11975,11 +12032,12 @@ export function createApiRouter() {
             cfg.lastHealthLatencyMs = null;
           } else if (!hasCompleteSmtpCredentials(cfg)) {
             cfg.lastHealthStatus = "not_configured";
-            cfg.lastHealthMessage =
-              "Enter SMTP Host, Port, Username & Password, then click Test Connection.";
+            cfg.lastHealthMessage = isHttpMailApiPreset(cfg.providerPreset)
+              ? "Enter your API Key & Verified Sender Email, then click Test Connection."
+              : "Enter SMTP Host, Port, Username & Password, then click Test Connection.";
             cfg.lastHealthLatencyMs = null;
           } else if (cfg.lastHealthStatus === "disabled" || cfg.lastHealthStatus === "not_configured") {
-            cfg.lastHealthMessage = "Credentials saved. Click Test Connection to verify live handshake.";
+            cfg.lastHealthMessage = "Credentials saved. Click Test Connection to verify live delivery.";
           }
 
           return toPublicSmtpConfig(cfg);
@@ -11987,7 +12045,7 @@ export function createApiRouter() {
 
         res.json({
           success: true,
-          message: "SMTP configuration and email triggers saved.",
+          message: "SMTP / Mail configuration and email triggers saved.",
           config: updated,
         });
       } catch (err: unknown) {
@@ -12120,9 +12178,12 @@ export function createApiRouter() {
           const cfg = ensureSmtpConfig(db);
           const rec = (db.smtpLogs || []).find((l) => l.id === logId);
           if (!rec) throw new Error("SMTP email log not found.");
+          if (isSmtpLogInFlight(rec.id)) {
+            throw new Error("This email delivery is currently in progress. Wait a few seconds.");
+          }
           if (!cfg.enabled || !hasCompleteSmtpCredentials(cfg)) {
             throw new Error(
-              "Enable SMTP and configure valid SMTP credentials before retrying delivery."
+              "Enable mail delivery and configure valid credentials before retrying delivery."
             );
           }
 
@@ -16972,17 +17033,22 @@ try {
         const zip = new AdmZip();
         const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4)$/i;
         const rootFiles = [
-          ".htaccess","app.cjs","package.json","bun.lock",".npmrc",".env.example",
+          "app.cjs","package.json","bun.lock",".npmrc",".env.example",
           "ecosystem.config.cjs","install.sh","Dockerfile","HOSTING_INSTALL_GUIDE.md",
           "index.html","server.ts","tsconfig.json","vite.config.ts","metadata.json"
         ];
-        const addFileFast = (fullPath, zipFolder) => {
+        const addFileFast = (fullPath, zipFolder, overrideName) => {
           const buf = fs.readFileSync(fullPath);
-          const name = zipFolder ? zipFolder.replace(/\\\\/g, "/").replace(/\\/$/, "") + "/" + path.basename(fullPath) : path.basename(fullPath);
+          const fileName = overrideName || path.basename(fullPath);
+          const name = zipFolder ? zipFolder.replace(/\\\\/g, "/").replace(/\\/$/, "") + "/" + fileName : fileName;
           zip.addFile(name, buf);
           const entry = zip.getEntry(name);
-          if (entry && binaryExts.test(fullPath)) {
-            entry.header.method = 0;
+          if (entry) {
+            const posixMode = fileName.endsWith(".sh") ? 0o100755 : 0o100644;
+            entry.header.attr = (posixMode << 16) >>> 0;
+            if (binaryExts.test(fullPath)) {
+              entry.header.method = 0;
+            }
           }
         };
         const walkAdd = (absDir, relBase) => {
@@ -16999,6 +17065,10 @@ try {
         for (const f of rootFiles) {
           const p = path.join(root, f);
           if (fs.existsSync(p) && fs.statSync(p).isFile()) addFileFast(p, "");
+        }
+        const htaccessPath = path.join(root, ".htaccess");
+        if (fs.existsSync(htaccessPath) && fs.statSync(htaccessPath).isFile()) {
+          addFileFast(htaccessPath, "", ".htaccess.template");
         }
         for (const d of ["dist", "prebuilt", "src", "server", "public", "database"]) {
           const p = path.join(root, d);
@@ -19120,9 +19190,28 @@ try {
     }
   );
 
-  // --- Isolated Agent SMS Forwarder Workspace (Random Key + Mobile Brand Pairing) ---
+  // --- Isolated Agent SMS Forwarder Workspace (Random Key + Mobile Brand Pairing + Remote Polling) ---
   router.get("/agent/sms/data", requireAuth, requireAgent, async (req: AuthenticatedRequest, res) => {
     try {
+      const snapBefore = getDbSnapshot();
+      const agentUserPre = snapBefore.users.find((u) => u.id === req.authUser!.id);
+      const agentPre = agentUserPre ? resolveLinkedAgent(snapBefore, agentUserPre) : null;
+      const adminBridgeUrl = (snapBefore.smsForwarderConfig?.remoteViewUrl || "").trim();
+      if (agentPre) {
+        await ensureAgentPhpBridgeKey(agentPre.id, false);
+      }
+      const snapAfterProvision = getDbSnapshot();
+      const cfgPre = agentPre
+        ? (snapAfterProvision.agentSmsConfigs || []).find((c) => c.agentId === agentPre.id)
+        : undefined;
+      const syncInfo =
+        agentPre &&
+        cfgPre &&
+        cfgPre.remoteSyncEnabled !== false &&
+        ((cfgPre.remoteViewUrl || "").trim() || adminBridgeUrl)
+          ? await syncAgentRemoteSmsViewLogs(agentPre.id, false)
+          : undefined;
+
       const outcome = await withTransaction((db) => {
         const agentUser = db.users.find((u) => u.id === req.authUser!.id);
         if (!agentUser) throw new Error("Agent account not found.");
@@ -19151,6 +19240,8 @@ try {
           logs,
           devices: [...(config.devices || [])],
           pendingOrders,
+          sharedBridgeActive: Boolean((db.smsForwarderConfig?.remoteViewUrl || "").trim()),
+          syncInfo,
         };
       });
 
@@ -19169,6 +19260,43 @@ try {
     }
   });
 
+  router.post(
+    "/agent/sms/sync",
+    requireAuth,
+    requireAgent,
+    agentDeskLimiter,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const snap = getDbSnapshot();
+        const agentUser = snap.users.find((u) => u.id === req.authUser!.id);
+        if (!agentUser) throw new Error("Agent account not found.");
+        const agent = resolveLinkedAgent(snap, agentUser);
+        if (!agent) throw new Error("Agent profile not found.");
+
+        const syncInfo = await syncAgentRemoteSmsViewLogs(agent.id, true);
+        const after = getDbSnapshot();
+        const cfg = (after.agentSmsConfigs || []).find((c) => c.agentId === agent.id);
+        const logs = (after.agentSmsLogs || [])
+          .filter((l) => l.agentId === agent.id)
+          .slice(0, 300);
+
+        res.json({
+          success: syncInfo.status !== "error",
+          message: syncInfo.message,
+          syncInfo,
+          config: cfg ? { ...cfg, devices: [...(cfg.devices || [])] } : undefined,
+          logs,
+          devices: cfg ? [...(cfg.devices || [])] : [],
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not sync remote Agent SMS.",
+        });
+      }
+    }
+  );
+
   router.put(
     "/agent/sms/config",
     requireAuth,
@@ -19183,6 +19311,17 @@ try {
           rawBrand;
         const deviceModel = sanitizeText(String(body.deviceModel ?? ""), 60);
         const simLabel = sanitizeText(String(body.simLabel ?? "SIM 1"), 24) || "SIM 1";
+        const remoteViewUrl =
+          body.remoteViewUrl !== undefined
+            ? sanitizeText(String(body.remoteViewUrl ?? ""), 400).trim()
+            : undefined;
+        if (remoteViewUrl && !isValidRemoteSmsUrl(remoteViewUrl)) {
+          res.status(400).json({
+            success: false,
+            message: "Remote PHP View URL must be a valid public http(s) URL.",
+          });
+          return;
+        }
 
         const updatedConfig = await withTransaction((db) => {
           const agentUser = db.users.find((u) => u.id === req.authUser!.id);
@@ -19197,6 +19336,12 @@ try {
           if (typeof body.enabled === "boolean") config.enabled = body.enabled;
           if (typeof body.autoMatchOrders === "boolean") {
             config.autoMatchOrders = body.autoMatchOrders;
+          }
+          if (typeof body.remoteSyncEnabled === "boolean") {
+            config.remoteSyncEnabled = body.remoteSyncEnabled;
+          }
+          if (remoteViewUrl !== undefined) {
+            config.remoteViewUrl = remoteViewUrl;
           }
           if (body.matchTimeoutSeconds !== undefined) {
             config.matchTimeoutSeconds = Math.min(
@@ -19214,7 +19359,7 @@ try {
         res.json({
           success: true,
           config: updatedConfig,
-          message: "Agent SMS Forwarder & mobile brand settings saved.",
+          message: "Agent SMS Forwarder & remote polling settings saved.",
         });
         void syncAgentSmsConfigToBridge(updatedConfig);
       } catch (err: unknown) {
@@ -19233,24 +19378,26 @@ try {
     agentDeskLimiter,
     async (req: AuthenticatedRequest, res) => {
       try {
+        const snapPre = getDbSnapshot();
+        const agentUserPre = snapPre.users.find((u) => u.id === req.authUser!.id);
+        if (!agentUserPre) throw new Error("Agent account not found.");
+        const agentPre = resolveLinkedAgent(snapPre, agentUserPre);
+        if (!agentPre) throw new Error("Agent profile not found.");
+        if (agentPre.status === "suspended") {
+          throw new Error("Your agent account is currently suspended.");
+        }
+
+        const updatedConfig = await ensureAgentPhpBridgeKey(agentPre.id, true);
+        if (!updatedConfig) {
+          throw new Error("Could not generate new random key.");
+        }
+
         const result = await withTransaction((db) => {
           const agentUser = db.users.find((u) => u.id === req.authUser!.id);
           if (!agentUser) throw new Error("Agent account not found.");
           const agent = resolveLinkedAgent(db, agentUser);
           if (!agent) throw new Error("Agent profile not found.");
-          if (agent.status === "suspended") {
-            throw new Error("Your agent account is currently suspended.");
-          }
-
-          const config = ensureAgentSmsConfigInTransaction(db, agent);
-          const otherAgentKeys = (db.agentSmsConfigs || [])
-            .filter((c) => c.agentId !== agent.id)
-            .map((c) => c.secretKey);
-          config.secretKey = generateAgentSmsRandomKey(
-            otherAgentKeys,
-            db.smsForwarderConfig?.secretKey || ""
-          );
-          config.updatedAt = new Date().toISOString();
+          const cfg = ensureAgentSmsConfigInTransaction(db, agent);
 
           pushAuditLog(
             db,
@@ -19258,11 +19405,11 @@ try {
             "AGENT_SMS_KEY_REGENERATED",
             "agent",
             agent.id,
-            { mobileBrand: config.mobileBrand },
+            { mobileBrand: cfg.mobileBrand, phpBridgeKeySynced: Boolean(cfg.phpBridgeKeySynced) },
             getClientIp(req)
           );
 
-          return { config: { ...config, devices: [...(config.devices || [])] }, agent, db };
+          return { config: { ...cfg, devices: [...(cfg.devices || [])] }, agent, db };
         });
 
         notifyAgentSmsUpdated(result.db, result.agent, { reason: "key_regenerated" });
@@ -19270,7 +19417,9 @@ try {
         res.json({
           success: true,
           config: result.config,
-          message: "New random connection key generated. Update your mobile app with this key.",
+          message: result.config.phpBridgeKeySynced
+            ? "New 32-char Agent Key generated & synced to cPanel API Bridge!"
+            : "New random connection key generated. Update your mobile app with this key.",
         });
       } catch (err: unknown) {
         res.status(400).json({
@@ -19528,6 +19677,15 @@ try {
           const target = list.find((l) => l.id === smsId && l.agentId === agent.id);
           if (!target) {
             throw new Error("SMS log entry not found in your Agent Desk.");
+          }
+          const cfg = ensureAgentSmsConfigInTransaction(db, agent);
+          const sameAgentChrono = list.filter((l) => l.agentId === agent.id).reverse();
+          const withSigs = buildSmsOccurrenceSignatures(sameAgentChrono);
+          const matchedSig = withSigs.find((item) => item.row.id === smsId)?.sig;
+          if (matchedSig) {
+            const existingDel = new Set(cfg.deletedSmsSignatures || []);
+            existingDel.add(matchedSig);
+            cfg.deletedSmsSignatures = Array.from(existingDel).slice(-1500);
           }
           db.agentSmsLogs = list.filter((l) => !(l.id === smsId && l.agentId === agent.id));
           return { agent, db };
@@ -22644,10 +22802,22 @@ try {
     [
       "/sms/receiver",
       "/sms-receiver.php",
+      "/sms-agent.php",
       "/api/sms/receiver",
       "/api/sms-receiver.php",
+      "/api/sms-agent.php",
       "/sms/agent-receiver",
       "/api/sms/agent-receiver",
+      "/agent/sms/login",
+      "/agent/sms/connect",
+      "/agent/sms/ping",
+      "/agent/sms/poll",
+      "/agent/sms/receiver",
+      "/api/agent/sms/login",
+      "/api/agent/sms/connect",
+      "/api/agent/sms/ping",
+      "/api/agent/sms/poll",
+      "/api/agent/sms/receiver",
     ],
     express.text({ type: ["text/plain", "application/octet-stream"], limit: "2mb" }),
     publicWriteLimiter,
@@ -22673,22 +22843,13 @@ try {
           body = req.body as Record<string, unknown>;
         }
 
-        const authHeader = String(req.headers["authorization"] || "");
-        const bearerKey = authHeader.toLowerCase().startsWith("bearer ")
-          ? authHeader.slice(7).trim()
-          : "";
-        const apiKey = String(
-          req.headers["x-api-key"] ||
-            req.headers["x-secret-key"] ||
-            bearerKey ||
-            req.query.key ||
-            req.query.secret_key ||
-            req.query.api_key ||
-            body.key ||
-            body.secret_key ||
-            body.api_key ||
-            ""
-        ).trim();
+        const apiKey = extractSmsApiKeyFromRequest(
+          {
+            headers: req.headers,
+            query: req.query as Record<string, unknown>,
+          },
+          body
+        );
 
         const db = getDbSnapshot();
         const config = db.smsForwarderConfig || {
@@ -22699,7 +22860,11 @@ try {
           updatedAt: new Date().toISOString(),
         };
 
-        const isAgentOnlyEndpoint = req.path.includes("agent-receiver");
+        const isSmsAgentPhp = req.path.includes("sms-agent.php");
+        const isAgentOnlyEndpoint =
+          isSmsAgentPhp ||
+          req.path.includes("agent-receiver") ||
+          req.path.includes("/agent/sms/");
         const isAdminKey =
           !isAgentOnlyEndpoint && timingSafeEqualSmsKey(apiKey, config.secretKey || "");
 
@@ -22708,7 +22873,11 @@ try {
           : undefined;
 
         if (!isAdminKey && !matchedAgentConfig) {
-          res.status(403).json({ success: false, error: "Wrong secret key" });
+          res.status(403).json({
+            ok: false,
+            success: false,
+            error: isSmsAgentPhp ? "wrong key" : "Wrong secret key",
+          });
           return;
         }
 
@@ -22746,14 +22915,93 @@ try {
         const sender = sanitizeText(String(rawSender || (message ? "TEST" : "")), 50);
         const receivedAt = sanitizeText(String(rawReceivedAt || new Date().toISOString()), 60);
 
-        // Connection-test ping (e.g. GET /api/sms/receiver?key=...) without SMS payload
-        if (!message && req.method === "GET") {
+        // Connection-test / app-login / poll ping without SMS payload
+        if (!message) {
+          if (matchedAgentConfig) {
+            const linkedAgentPing = (db.agents || []).find((a) => a.id === matchedAgentConfig.agentId);
+            if (!linkedAgentPing || linkedAgentPing.status === "suspended" || !matchedAgentConfig.enabled) {
+              res.status(403).json({
+                success: false,
+                error: "Agent SMS Forwarder is currently paused or inactive.",
+              });
+              return;
+            }
+            const detected = detectMobileBrandAndModel({
+              body,
+              query: req.query as Record<string, unknown>,
+              userAgent: String(req.headers["user-agent"] || ""),
+              fallbackBrand: matchedAgentConfig.mobileBrand,
+              fallbackModel: matchedAgentConfig.deviceModel,
+              simLabel: matchedAgentConfig.simLabel,
+            });
+            const nowIso = new Date().toISOString();
+            const pingOutcome = await withTransaction((dbState) => {
+              const liveCfg = (dbState.agentSmsConfigs || []).find(
+                (c) => c.agentId === matchedAgentConfig.agentId
+              );
+              const liveAgent = (dbState.agents || []).find(
+                (a) => a.id === matchedAgentConfig.agentId
+              );
+              if (liveCfg) {
+                upsertAgentSmsDeviceInTransaction(liveCfg, {
+                  device: detected.device,
+                  mobileBrand: detected.mobileBrand,
+                  deviceModel: detected.deviceModel,
+                  sender: "APP_CONNECT",
+                  message: "Android SMS Forwarder connected via Agent Key",
+                  seenAt: nowIso,
+                  detectedFromRequest: detected.detectedFromRequest,
+                });
+              }
+              const pendingOrdersCount = liveAgent
+                ? (dbState.payments || []).filter(
+                    (p) => p.status === "pending" && isPaymentAssignedToAgentScope(dbState, liveAgent, p)
+                  ).length
+                : 0;
+              return { liveCfg, liveAgent, pendingOrdersCount, dbState };
+            });
+            if (pingOutcome.liveAgent) {
+              notifyAgentSmsUpdated(pingOutcome.dbState, pingOutcome.liveAgent, {
+                device: detected.device,
+                mobileBrand: detected.mobileBrand,
+                reason: "app_connect_ping",
+              });
+            }
+            if (pingOutcome.liveCfg) {
+              void syncAgentSmsConfigToBridge(pingOutcome.liveCfg);
+            }
+            res.json({
+              ok: true,
+              success: true,
+              verified: true,
+              connected: true,
+              loggedIn: true,
+              status: "active",
+              agent_name: matchedAgentConfig.agentUsername,
+              scope: "agent",
+              agentId: matchedAgentConfig.agentId,
+              agentUsername: matchedAgentConfig.agentUsername,
+              fullName: linkedAgentPing.fullName,
+              district: linkedAgentPing.district,
+              mobileBrand: pingOutcome.liveCfg?.mobileBrand || detected.mobileBrand,
+              deviceModel: pingOutcome.liveCfg?.deviceModel || detected.deviceModel,
+              simLabel: pingOutcome.liveCfg?.simLabel || matchedAgentConfig.simLabel || "SIM 1",
+              autoMatchOrders: matchedAgentConfig.autoMatchOrders,
+              pendingOrdersCount: pingOutcome.pendingOrdersCount,
+              pollIntervalMs: 3000,
+              serverTime: nowIso,
+              lastConnectedAt: nowIso,
+              message: "Agent app connected & authenticated!",
+            });
+            return;
+          }
+
           res.json({
             success: true,
             verified: true,
-            scope: matchedAgentConfig ? "agent" : "admin",
-            agentUsername: matchedAgentConfig ? matchedAgentConfig.agentUsername : undefined,
-            mobileBrand: matchedAgentConfig ? matchedAgentConfig.mobileBrand : undefined,
+            connected: true,
+            loggedIn: true,
+            scope: "admin",
             message: "Connection key verified! Ready to receive forwarded SMS.",
           });
           return;
@@ -23387,6 +23635,186 @@ try {
       });
     }
   });
+
+  // =========================================================================
+  // ADMIN FULL A-TO-Z PLATFORM BACKUP & RESTORE
+  // =========================================================================
+  router.get(
+    "/admin/backup/summary",
+    requireAuth,
+    requireAdminOnly,
+    (_req: AuthenticatedRequest, res) => {
+      try {
+        const summary = getFullBackupSummary();
+        res.json({ success: true, summary });
+      } catch (err: unknown) {
+        res.status(500).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not compute backup summary.",
+        });
+      }
+    }
+  );
+
+  router.get(
+    "/admin/backup/export",
+    requireAuth,
+    requireAdminOnly,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const rawModulesParam =
+          typeof req.query.modules === "string" ? req.query.modules.trim() : "";
+        const requestedFormat =
+          typeof req.query.format === "string" ? req.query.format.trim().toLowerCase() : "zip";
+        const moduleList = rawModulesParam
+          ? rawModulesParam
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : null;
+
+        if (requestedFormat === "json" && moduleList && moduleList.length === 1 && moduleList[0] !== "all") {
+          const { buffer, fileName, module } = buildSingleModuleJsonExport(moduleList[0]);
+          await withTransaction((db) => {
+            pushAuditLog(
+              db,
+              { id: req.authUser!.id, username: req.authUser!.username },
+              "ADMIN_MODULE_BACKUP_EXPORTED",
+              "system_backup",
+              module.id,
+              {
+                fileName,
+                moduleId: module.id,
+                recordCount: module.recordCount,
+              },
+              getClientIp(req)
+            );
+          });
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+          res.setHeader("Cache-Control", "no-store");
+          res.send(buffer);
+          return;
+        }
+
+        if (requestedFormat === "json" && (!moduleList || moduleList.includes("all"))) {
+          const { buffer, fileName, counts } = buildFullDatabaseJsonExport();
+          await withTransaction((db) => {
+            pushAuditLog(
+              db,
+              { id: req.authUser!.id, username: req.authUser!.username },
+              "ADMIN_FULL_DB_JSON_EXPORTED",
+              "system_backup",
+              null,
+              {
+                fileName,
+                users: counts.users,
+                agents: counts.agents,
+                lotteries: counts.lotteries,
+              },
+              getClientIp(req)
+            );
+          });
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+          res.setHeader("Cache-Control", "no-store");
+          res.send(buffer);
+          return;
+        }
+
+        const { buffer, fileName, manifest } = moduleList
+          ? buildSelectiveBackupArchiveBuffer(moduleList)
+          : buildFullBackupArchiveBuffer();
+
+        await withTransaction((db) => {
+          pushAuditLog(
+            db,
+            { id: req.authUser!.id, username: req.authUser!.username },
+            manifest.mode === "full"
+              ? "ADMIN_FULL_BACKUP_EXPORTED"
+              : "ADMIN_SELECTIVE_BACKUP_EXPORTED",
+            "system_backup",
+            null,
+            {
+              fileName,
+              mode: manifest.mode,
+              selectedModules: manifest.selectedModules,
+              mediaFilesCount: manifest.mediaFilesCount,
+            },
+            getClientIp(req)
+          );
+        });
+        res.setHeader("Content-Type", "application/zip");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+        res.setHeader("Cache-Control", "no-store");
+        res.send(buffer);
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Failed to build backup archive.",
+        });
+      }
+    }
+  );
+
+  router.post(
+    "/admin/backup/restore",
+    requireAuth,
+    requireAdminOnly,
+    express.raw({
+      type: ["application/octet-stream", "application/zip", "application/x-zip-compressed", "*/*"],
+      limit: "150mb",
+    }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        let uploadBuffer: Buffer;
+        if (Buffer.isBuffer(req.body)) {
+          uploadBuffer = req.body;
+        } else if (req.body && typeof req.body === "object" && Object.keys(req.body).length > 0) {
+          uploadBuffer = Buffer.from(JSON.stringify(req.body), "utf8");
+        } else {
+          uploadBuffer = Buffer.alloc(0);
+        }
+
+        if (!uploadBuffer.length) {
+          res.status(400).json({
+            success: false,
+            message: "No backup file payload received. Please choose a valid .zip or .json backup.",
+          });
+          return;
+        }
+
+        const result = await restoreFullBackupArchive(uploadBuffer, {
+          id: req.authUser!.id,
+          username: req.authUser!.username,
+          ipAddress: getClientIp(req),
+        });
+
+        broadcastChatEvent("lottery:overview_updated", {
+          reason: "full_backup_restored",
+          ts: Date.now(),
+        });
+
+        const modeDesc =
+          result.mode === "zip_full" || result.mode === "json_database"
+            ? `Full platform backup restored (${result.counts.users} users, ${result.counts.agents} agents, ${result.counts.subAgents} sub-agents, ${result.restoredFilesCount} asset files).`
+            : `Selective backup restored (${result.restoredModules.join(", ")}${
+                result.restoredFilesCount > 0 ? `, ${result.restoredFilesCount} asset files` : ""
+              }).`;
+
+        res.json({
+          success: true,
+          message: modeDesc,
+          ...result,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Backup restore failed.",
+        });
+      }
+    }
+  );
 
   // Mount Direct Hosting Web Installer routes (/api/installer/*)
   router.use(createInstallerRouter());

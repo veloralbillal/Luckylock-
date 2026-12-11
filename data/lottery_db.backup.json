@@ -16,18 +16,46 @@
       "securityPinHash": "d8c2ee275ebf573364a1d28adb590266:f35e97b3769ef2fd09473480692d448a6fa2cbffcf914694e0c157952433c366c76b2c779c3c139c99db83f3d6749beac4395eeba47ce6fce62ac95cf7f48163",
       "pinLockEnabled": false,
       "createdAt": "2026-11-10T07:58:27.065Z",
-      "updatedAt": "2026-12-06T07:39:13.133Z",
+      "updatedAt": "2026-12-11T14:13:53.110Z",
       "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23881337%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23F43F5E%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3ESA%3C%2Ftext%3E%3C%2Fsvg%3E",
       "spinCredits": 2,
       "otpSecret": "89df75fe9a915c5021361b067881672f823345da",
-      "lastLoginIp": "127.0.0.1",
+      "lastLoginIp": "37.111.218.112",
       "referralCode": "LWADMI3501",
       "referralEarnings": 0,
       "referralCount": 0,
-      "deviceFingerprint": "dev_admin_test",
-      "lastLoginAt": "2026-12-06T07:39:13.133Z",
-      "lastLoginUserAgent": "node",
+      "deviceFingerprint": "hw_cfa7d7348b16c296",
+      "lastLoginAt": "2026-12-11T14:13:53.110Z",
+      "lastLoginUserAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
       "loginHistory": [
+        {
+          "id": "log_mxj2gx1y_b9ae6e68",
+          "ip": "37.111.218.112",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+          "method": "password",
+          "createdAt": "2026-12-11T14:13:53.110Z"
+        },
+        {
+          "id": "log_mxiz0p7t_267908e0",
+          "ip": "37.111.221.248",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+          "method": "password",
+          "createdAt": "2026-12-11T12:37:17.609Z"
+        },
+        {
+          "id": "log_mxiy9hzn_302f8354",
+          "ip": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+          "method": "password",
+          "createdAt": "2026-12-11T12:16:08.531Z"
+        },
+        {
+          "id": "log_mxixcyhp_92677cb7",
+          "ip": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+          "method": "password",
+          "createdAt": "2026-12-11T11:50:50.269Z"
+        },
         {
           "id": "log_mxbj644t_9afe9e90",
           "ip": "127.0.0.1",
@@ -154,7 +182,8 @@
           "method": "password",
           "createdAt": "2026-12-04T04:51:25.928Z"
         }
-      ]
+      ],
+      "deviceToken": "dt_c4d66cde31fa4cf0"
     },
     {
       "id": "u_mod_01",
@@ -201,14 +230,14 @@
       "passwordHash": "1609e20085e46a6494e340e9415aada7:816b49b94820d9395f1e46a557e09a07e511e2612b77b6ee800118001bf7481fb6d7a992a2b29947b83e6ec2aba3ab8c7bb6d455dffd35635387fd4a9ec9c9ae",
       "role": "user",
       "status": "active",
-      "balance": 1737,
-      "totalDeposited": 2050,
+      "balance": 2237,
+      "totalDeposited": 2550,
       "totalWithdrawn": 500,
       "winsCount": 2,
       "securityPinHash": "f49a28c609e31cdc5f19c72bf45fe853:9ca1e95e10beba2c379f84cc02d994ac9945d38313dcb6f291f170292b4270c45b7771e48073b110e68ecddcebcf7aca56788a4ed2bd8b2c18b364d1c67d69ee",
       "pinLockEnabled": false,
       "createdAt": "2026-11-13T15:58:27.065Z",
-      "updatedAt": "2026-12-05T14:43:37.667Z",
+      "updatedAt": "2026-12-10T10:49:28.590Z",
       "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23581C87%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23A855F7%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3EAR%3C%2Ftext%3E%3C%2Fsvg%3E",
       "spinCredits": 3,
       "dateOfBirth": "2026-11-21",
@@ -483,7 +512,7 @@
       "passwordHash": "2223cf3bf8a2327d43526513f844dbd4:2992ea6a1d9661d87f16d340c46dbb4114dd10984dc139e9255132f76745b406c60a1a3f88a6a31f331ca33572f2b9f509822a2370fecc7ea73dc7ab580963ab",
       "role": "agent",
       "status": "active",
-      "balance": 24952.25,
+      "balance": 24974.75,
       "spinCredits": 0,
       "totalDeposited": 25000,
       "totalWithdrawn": 0,
@@ -492,15 +521,22 @@
       "pinLockEnabled": false,
       "agentId": "agt_5_dhaka",
       "createdAt": "2026-11-21T12:52:49.514Z",
-      "updatedAt": "2026-12-09T18:09:26.978Z",
-      "lastLoginIp": "2400:c600:531e:6793:775e:64cc:577:a382",
+      "updatedAt": "2026-12-10T13:06:08.957Z",
+      "lastLoginIp": "37.111.218.228",
       "otpSecret": "994df8201ec93369d48c8fa075ad4e7a5e412ec1",
       "referralCode": "LWDHAK09DA",
       "referralEarnings": 0,
       "referralCount": 0,
-      "lastLoginAt": "2026-12-09T18:09:26.978Z",
+      "lastLoginAt": "2026-12-10T13:06:08.957Z",
       "lastLoginUserAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
       "loginHistory": [
+        {
+          "id": "log_mxhklygt_f1ccc7e2",
+          "ip": "37.111.218.228",
+          "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+          "method": "password",
+          "createdAt": "2026-12-10T13:06:08.957Z"
+        },
         {
           "id": "log_mxgg05he_fa8721ec",
           "ip": "2400:c600:531e:6793:775e:64cc:577:a382",
@@ -509,7 +545,7 @@
           "createdAt": "2026-12-09T18:09:26.978Z"
         }
       ],
-      "deviceFingerprint": "hw_e501b918dd566a96",
+      "deviceFingerprint": "hw_d82d31478e86d029",
       "deviceToken": "dt_ad6fe5cb2b9745e2"
     },
     {
@@ -1228,10 +1264,10 @@
       "senderNumber": "01711223344",
       "trxId": "BKAG948271",
       "amount": 500,
-      "status": "pending",
-      "verificationNote": "Submitted via District Agent @dhaka_kamrul",
-      "verifiedBy": null,
-      "verifiedAt": null,
+      "status": "approved",
+      "verificationNote": "Auto-matched via Agent SMS (dhaka_kamrul) from bKash: You have received Tk 500.00 from 01711223344. TrxID BKAG948271.",
+      "verifiedBy": "u_agent_dhaka_01",
+      "verifiedAt": "2026-12-10T10:49:28.590Z",
       "agentId": "agt_5_dhaka",
       "agentUsername": "dhaka_kamrul",
       "agentDistrict": "Dhaka",
@@ -1432,6 +1468,32 @@
     }
   ],
   "transactions": [
+    {
+      "id": "txn_mxhfq70v_85ea2494",
+      "userId": "u_agent_dhaka_01",
+      "username": "dhaka_kamrul",
+      "direction": "credit",
+      "category": "agent_commission",
+      "amount": 22.5,
+      "balanceAfter": 24974.75,
+      "referenceId": "pay_agent_seed_01",
+      "gateway": "bKash",
+      "description": "Cash-In Commission (4.5%) on ৳500 for @arif_99",
+      "createdAt": "2026-12-10T10:49:28.590Z"
+    },
+    {
+      "id": "txn_mxhfq70u_81e0129c",
+      "userId": "u_player_arif",
+      "username": "arif_99",
+      "direction": "credit",
+      "category": "deposit",
+      "amount": 500,
+      "balanceAfter": 2237,
+      "referenceId": "pay_agent_seed_01",
+      "gateway": "bKash (Agent @dhaka_kamrul)",
+      "description": "Cash-In approved by Agent @dhaka_kamrul via SMS Forwarder (TrxID: BKAG948271)",
+      "createdAt": "2026-12-10T10:49:28.590Z"
+    },
     {
       "id": "txn_mxaiw20z_1355e8a2",
       "userId": "u_player_arif",
@@ -2019,6 +2081,15 @@
     }
   ],
   "notifications": [
+    {
+      "id": "notif_mxhfq70u_d9823ccf",
+      "userId": "u_player_arif",
+      "title": "Agent Cash-In Approved Automatically",
+      "message": "Agent @dhaka_kamrul verified your bKash deposit of ৳500 automatically via SMS Forwarder (TrxID: BKAG948271).",
+      "type": "success",
+      "isRead": false,
+      "createdAt": "2026-12-10T10:49:28.590Z"
+    },
     {
       "id": "notif_mxaiw20z_fb4af7c6",
       "userId": "u_player_arif",
@@ -2887,6 +2958,150 @@
     }
   },
   "auditLogs": [
+    {
+      "id": "audit_mxj2gx1y_0cd4ab79",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "USER_LOGIN",
+      "targetType": "user",
+      "targetId": "u_admin_01",
+      "details": {
+        "method": "password",
+        "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+      },
+      "ipAddress": "37.111.218.112",
+      "createdAt": "2026-12-11T14:13:53.110Z"
+    },
+    {
+      "id": "audit_mxiz0p7u_0de72018",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "USER_LOGIN",
+      "targetType": "user",
+      "targetId": "u_admin_01",
+      "details": {
+        "method": "password",
+        "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+      },
+      "ipAddress": "37.111.221.248",
+      "createdAt": "2026-12-11T12:37:17.610Z"
+    },
+    {
+      "id": "audit_mxiy9hzn_0215a8db",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "USER_LOGIN",
+      "targetType": "user",
+      "targetId": "u_admin_01",
+      "details": {
+        "method": "password",
+        "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+      },
+      "ipAddress": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+      "createdAt": "2026-12-11T12:16:08.531Z"
+    },
+    {
+      "id": "audit_mxixhit7_98f1838f",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "ADMIN_FULL_BACKUP_RESTORED",
+      "targetType": "system_backup",
+      "targetId": null,
+      "details": {
+        "mode": "zip_full",
+        "restoredModules": [
+          "categories",
+          "campaigns",
+          "tickets_purchases",
+          "users",
+          "agents",
+          "sub_agents",
+          "blog",
+          "shop_catalog",
+          "shop_orders",
+          "finance",
+          "gateways",
+          "banners_tasks_promos",
+          "referrals",
+          "settings_brand",
+          "integrations",
+          "support_audit"
+        ],
+        "restoredFilesCount": 5
+      },
+      "ipAddress": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+      "createdAt": "2026-12-11T11:54:23.227Z"
+    },
+    {
+      "id": "audit_mxixewwq_2977829a",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "AGENT_DELETED",
+      "targetType": "agent",
+      "targetId": "agt_3_habiganj",
+      "details": {
+        "username": "habiganj_shuvo",
+        "district": "Habiganj"
+      },
+      "ipAddress": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+      "createdAt": "2026-12-11T11:52:21.530Z"
+    },
+    {
+      "id": "audit_mxixeuln_135cf38a",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "AGENT_DELETED",
+      "targetType": "agent",
+      "targetId": "agt_2_moulvibazar",
+      "details": {
+        "username": "moulvibazar_tariq",
+        "district": "Moulvibazar"
+      },
+      "ipAddress": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+      "createdAt": "2026-12-11T11:52:18.539Z"
+    },
+    {
+      "id": "audit_mxixerze_fa995751",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "AGENT_DELETED",
+      "targetType": "agent",
+      "targetId": "agt_1_sylhet",
+      "details": {
+        "username": "sylhet_rafi",
+        "district": "Sylhet"
+      },
+      "ipAddress": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+      "createdAt": "2026-12-11T11:52:15.146Z"
+    },
+    {
+      "id": "audit_mxixcyhp_75fc150d",
+      "actorId": "u_admin_01",
+      "actorUsername": "Admin",
+      "action": "USER_LOGIN",
+      "targetType": "user",
+      "targetId": "u_admin_01",
+      "details": {
+        "method": "password",
+        "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+      },
+      "ipAddress": "2400:c600:5300:869e:ee07:27a3:362e:5e90",
+      "createdAt": "2026-12-11T11:50:50.269Z"
+    },
+    {
+      "id": "audit_mxhklygt_54ebd60a",
+      "actorId": "u_agent_dhaka_01",
+      "actorUsername": "dhaka_kamrul",
+      "action": "USER_LOGIN",
+      "targetType": "user",
+      "targetId": "u_agent_dhaka_01",
+      "details": {
+        "method": "password",
+        "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36"
+      },
+      "ipAddress": "37.111.218.228",
+      "createdAt": "2026-12-10T13:06:08.957Z"
+    },
     {
       "id": "audit_mxgg05he_676c7e92",
       "actorId": "u_agent_dhaka_01",
@@ -6138,78 +6353,6 @@
   ],
   "agents": [
     {
-      "id": "agt_1_sylhet",
-      "username": "sylhet_rafi",
-      "fullName": "Rafi Ahmed",
-      "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230F172A%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%2314B8A6%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3ERA%3C%2Ftext%3E%3C%2Fsvg%3E",
-      "district": "Sylhet",
-      "division": "Sylhet",
-      "phone": "01711482001",
-      "channels": [
-        "bKash",
-        "Nagad",
-        "Rocket",
-        "Upay",
-        "Cash"
-      ],
-      "totalOrders": 148,
-      "cashInOrders": 96,
-      "cashOutOrders": 52,
-      "isOnline": true,
-      "isVerified": true,
-      "tier": "agent",
-      "status": "active",
-      "commissionRate": 4.5
-    },
-    {
-      "id": "agt_2_moulvibazar",
-      "username": "moulvibazar_tariq",
-      "fullName": "Tariq Chowdhury",
-      "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231E3A8A%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%233B82F6%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3ETC%3C%2Ftext%3E%3C%2Fsvg%3E",
-      "district": "Moulvibazar",
-      "division": "Sylhet",
-      "phone": "01711482002",
-      "channels": [
-        "bKash",
-        "Nagad",
-        "Rocket",
-        "Upay",
-        "Cash"
-      ],
-      "totalOrders": 71,
-      "cashInOrders": 44,
-      "cashOutOrders": 27,
-      "isOnline": true,
-      "isVerified": true,
-      "tier": "agent",
-      "status": "active",
-      "commissionRate": 4.5
-    },
-    {
-      "id": "agt_3_habiganj",
-      "username": "habiganj_shuvo",
-      "fullName": "Shuvo Mia",
-      "avatarUrl": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%237C2D12%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23F59E0B%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2260%22%20fill%3D%22url(%23g)%22%2F%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%2244%22%20r%3D%2218%22%20fill%3D%22rgba(255%2C255%2C255%2C0.2)%22%2F%3E%3Cpath%20d%3D%22M26%20106c6-20%2020-30%2034-30s28%2010%2034%2030%22%20fill%3D%22rgba(255%2C255%2C255%2C0.18)%22%2F%3E%3Ctext%20x%3D%2260%22%20y%3D%2270%22%20text-anchor%3D%22middle%22%20font-family%3D%22system-ui%2C%20-apple-system%2C%20sans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22700%22%20fill%3D%22%23ffffff%22%20letter-spacing%3D%221%22%3ESM%3C%2Ftext%3E%3C%2Fsvg%3E",
-      "district": "Habiganj",
-      "division": "Sylhet",
-      "phone": "01711482003",
-      "channels": [
-        "bKash",
-        "Nagad",
-        "Rocket",
-        "Upay",
-        "Cash"
-      ],
-      "totalOrders": 60,
-      "cashInOrders": 39,
-      "cashOutOrders": 21,
-      "isOnline": true,
-      "isVerified": true,
-      "tier": "agent",
-      "status": "active",
-      "commissionRate": 4.5
-    },
-    {
       "id": "agt_4_sunamganj",
       "username": "sunamganj_nahid",
       "fullName": "Nahid Hasan",
@@ -6248,8 +6391,8 @@
         "Upay",
         "Cash"
       ],
-      "totalOrders": 313,
-      "cashInOrders": 199,
+      "totalOrders": 314,
+      "cashInOrders": 200,
       "cashOutOrders": 114,
       "isOnline": true,
       "isVerified": true,
@@ -6258,7 +6401,7 @@
       "commissionRate": 4.5,
       "userId": "u_agent_dhaka_01",
       "loginEmail": "agent@lotterywinner.app",
-      "commissionEarned": 1482.25
+      "commissionEarned": 1504.75
     },
     {
       "id": "agt_6_gazipur",
@@ -7770,8 +7913,8 @@
       "isOnline": false,
       "isVerified": true,
       "tier": "sub_agent",
-      "parentAgentId": "agt_1_sylhet",
-      "parentAgentName": "Rafi Ahmed (@sylhet_rafi)",
+      "parentAgentId": null,
+      "parentAgentName": null,
       "commissionRate": 2.5,
       "status": "active",
       "createdAt": "2026-11-15T14:01:12.419Z"
@@ -9397,12 +9540,12 @@
   ],
   "smtpConfig": {
     "enabled": true,
-    "providerPreset": "cpanel",
-    "host": "mail.veloralbillal.top",
-    "port": 465,
+    "providerPreset": "cpanel_https",
+    "host": "https://api.veloralbillal.top/smtp-bridge.php",
+    "port": 443,
     "secure": true,
     "username": "luckylock@veloralbillal.top",
-    "password": "Z3[9T*x39URzna",
+    "password": "HSJZzuaM-FqvesVRdZszidpf_unwf86m",
     "fromName": "LuckyLock Store",
     "fromEmail": "luckylock@veloralbillal.top",
     "replyToEmail": "luckylock@veloralbillal.top",
@@ -9412,13 +9555,103 @@
       "onDemandConfirmation": true,
       "cyberPackSent": true
     },
-    "lastHealthStatus": "error",
-    "lastHealthMessage": "Invalid login: 535 Incorrect authentication data",
-    "lastHealthLatencyMs": 3364,
-    "lastCheckedAt": "2026-12-05T14:43:19.199Z",
-    "updatedAt": "2026-11-21T12:33:13.892Z"
+    "lastHealthStatus": "connected",
+    "lastHealthMessage": "Delivered to bh9957455@gmail.com (497 ms)",
+    "lastHealthLatencyMs": 497,
+    "lastCheckedAt": "2026-12-11T12:41:45.567Z",
+    "updatedAt": "2026-12-11T12:27:27.886Z"
   },
   "smtpLogs": [
+    {
+      "id": "smtp_mxiz6fl5_24905157",
+      "orderId": null,
+      "userId": "u_admin_01",
+      "username": "Admin",
+      "trigger": "test_email",
+      "toEmail": "bh9957455@gmail.com",
+      "subject": "[SMTP Test] Lottery Winner Live Mail Engine Verification",
+      "bodyPreview": "Hello,\n\nThis is a live SMTP verification email sent from Lottery Winner Admin Panel.\nActive Email Triggers:\n- Digital Product Sent (Auto Email + Digital File)\n- Physical Product Order Confirmation & Updates\n- On-Demand Product Confirmation\n- Cyber Pack Product",
+      "attachmentName": null,
+      "attachmentPath": null,
+      "status": "sent",
+      "providerMessageId": "<a574c7c6f8f39afe@veloralbillal.top>",
+      "errorMessage": null,
+      "latencyMs": 497,
+      "createdAt": "2026-12-11T12:41:45.065Z",
+      "completedAt": "2026-12-11T12:41:45.567Z"
+    },
+    {
+      "id": "smtp_mxiz2h42_9b2dc3e0",
+      "orderId": null,
+      "userId": "u_admin_01",
+      "username": "Admin",
+      "trigger": "test_email",
+      "toEmail": "bh9957455@gmail.com",
+      "subject": "[SMTP Test] Lottery Winner Live Mail Engine Verification",
+      "bodyPreview": "Hello,\n\nThis is a live SMTP verification email sent from Lottery Winner Admin Panel.\nActive Email Triggers:\n- Digital Product Sent (Auto Email + Digital File)\n- Physical Product Order Confirmation & Updates\n- On-Demand Product Confirmation\n- Cyber Pack Product",
+      "attachmentName": null,
+      "attachmentPath": null,
+      "status": "sent",
+      "providerMessageId": "<afab31eefbdb7449@veloralbillal.top>",
+      "errorMessage": null,
+      "latencyMs": 490,
+      "createdAt": "2026-12-11T12:38:40.418Z",
+      "completedAt": "2026-12-11T12:38:40.914Z"
+    },
+    {
+      "id": "smtp_mxiyolhr_fa3c2b87",
+      "orderId": null,
+      "userId": "u_admin_01",
+      "username": "Admin",
+      "trigger": "test_email",
+      "toEmail": "billalhossen.self@gmail.com",
+      "subject": "[SMTP Test] Lottery Winner Live Mail Engine Verification",
+      "bodyPreview": "Hello,\n\nThis is a live SMTP verification email sent from Lottery Winner Admin Panel.\nActive Email Triggers:\n- Digital Product Sent (Auto Email + Digital File)\n- Physical Product Order Confirmation & Updates\n- On-Demand Product Confirmation\n- Cyber Pack Product",
+      "attachmentName": null,
+      "attachmentPath": null,
+      "status": "sent",
+      "providerMessageId": "<9c57d5b1b5414e88@veloralbillal.top>",
+      "errorMessage": null,
+      "latencyMs": 497,
+      "createdAt": "2026-12-11T12:27:52.911Z",
+      "completedAt": "2026-12-11T12:27:53.414Z"
+    },
+    {
+      "id": "smtp_mxixk427_53e07e92",
+      "orderId": null,
+      "userId": "u_admin_01",
+      "username": "Admin",
+      "trigger": "test_email",
+      "toEmail": "billalhossen.self@gmail.com",
+      "subject": "[SMTP Test] Lottery Winner Live Mail Engine Verification",
+      "bodyPreview": "Hello,\n\nThis is a live SMTP verification email sent from Lottery Winner Admin Panel.\nActive Email Triggers:\n- Digital Product Sent (Auto Email + Digital File)\n- Physical Product Order Confirmation & Updates\n- On-Demand Product Confirmation\n- Cyber Pack Product",
+      "attachmentName": null,
+      "attachmentPath": null,
+      "status": "failed",
+      "providerMessageId": null,
+      "errorMessage": "Connection timeout (tried ports: 465, 587). Outbound SMTP ports (25/465/587) may be blocked by your cloud host/firewall — switch Quick Provider to \"Brevo API (443)\" or \"Resend API (443)\" to send over HTTPS.",
+      "latencyMs": 22507,
+      "createdAt": "2026-12-11T11:56:24.079Z",
+      "completedAt": "2026-12-11T11:56:46.593Z"
+    },
+    {
+      "id": "smtp_mxixjkmi_66b7ea5b",
+      "orderId": null,
+      "userId": "u_admin_01",
+      "username": "Admin",
+      "trigger": "test_email",
+      "toEmail": "admin@lotterywinner.app",
+      "subject": "[SMTP Test] Lottery Winner Live Mail Engine Verification",
+      "bodyPreview": "Hello,\n\nThis is a live SMTP verification email sent from Lottery Winner Admin Panel.\nActive Email Triggers:\n- Digital Product Sent (Auto Email + Digital File)\n- Physical Product Order Confirmation & Updates\n- On-Demand Product Confirmation\n- Cyber Pack Product",
+      "attachmentName": null,
+      "attachmentPath": null,
+      "status": "failed",
+      "providerMessageId": null,
+      "errorMessage": "Connection timeout (tried ports: 465, 587). Outbound SMTP ports (25/465/587) may be blocked by your cloud host/firewall — switch Quick Provider to \"Brevo API (443)\" or \"Resend API (443)\" to send over HTTPS.",
+      "latencyMs": 22563,
+      "createdAt": "2026-12-11T11:55:58.890Z",
+      "completedAt": "2026-12-11T11:56:21.459Z"
+    },
     {
       "id": "smtp_mxaiw20z_2dafd4b9",
       "orderId": "ord_mxaiw208_b9bda966",
@@ -9430,12 +9663,12 @@
       "bodyPreview": "Canva Pro & Brand Kit (1-Year Access): Cancelled by Admin & refunded ৳299 to Main Wallet. Test cleanup refund",
       "attachmentName": null,
       "attachmentPath": null,
-      "status": "sending",
+      "status": "failed",
       "providerMessageId": null,
-      "errorMessage": null,
+      "errorMessage": "Delivery timed out or was interrupted before completion. Click Retry to resend.",
       "latencyMs": null,
       "createdAt": "2026-12-05T14:43:37.667Z",
-      "completedAt": null
+      "completedAt": "2026-12-11T11:55:16.689Z"
     },
     {
       "id": "smtp_mxaiw20m_75b742df",
@@ -9448,12 +9681,12 @@
       "bodyPreview": "CANVA-PRO-LINK-https://canva.test/invite-9988",
       "attachmentName": null,
       "attachmentPath": null,
-      "status": "sending",
+      "status": "failed",
       "providerMessageId": null,
-      "errorMessage": null,
+      "errorMessage": "Delivery timed out or was interrupted before completion. Click Retry to resend.",
       "latencyMs": null,
       "createdAt": "2026-12-05T14:43:37.654Z",
-      "completedAt": null
+      "completedAt": "2026-12-11T11:55:16.689Z"
     },
     {
       "id": "smtp_mxaiw208_2938e0db",
@@ -9466,12 +9699,12 @@
       "bodyPreview": "Your payment of ৳299 is confirmed. CANVA-PRO-1YR-MXAIW208_03CB75BA · Activation Link: https://portal.access/canva/MXAIW208_03CB75BA",
       "attachmentName": null,
       "attachmentPath": null,
-      "status": "sending",
+      "status": "failed",
       "providerMessageId": null,
-      "errorMessage": null,
+      "errorMessage": "Delivery timed out or was interrupted before completion. Click Retry to resend.",
       "latencyMs": null,
       "createdAt": "2026-12-05T14:43:37.640Z",
-      "completedAt": null
+      "completedAt": "2026-12-11T11:55:16.689Z"
     },
     {
       "id": "smtp_mxaivl6p_d752370f",
@@ -10427,16 +10660,16 @@
     "matchTimeoutSeconds": 300,
     "remoteSyncEnabled": true,
     "remoteViewUrl": "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
-    "lastSyncedAt": "2026-12-09T18:12:28.791Z",
+    "lastSyncedAt": "2026-12-11T16:13:41.095Z",
     "lastSyncStatus": "ok",
-    "lastSyncMessage": "Connected (6 SMS on remote, all up to date)",
+    "lastSyncMessage": "Connected (13 SMS on remote, all up to date)",
     "devices": [
       {
         "device": "25062RN2DA",
-        "lastSender": "TEST",
-        "lastMessage": "Test SMS from SMS Forwarder app",
-        "lastSeenAt": "2026-12-09 23:03:12",
-        "smsCount": 6,
+        "lastSender": "bKash",
+        "lastMessage": ".44. TrxID DLB6P31AK2 at 11/12/2026 20:20",
+        "lastSeenAt": "2026-12-11 20:20:19",
+        "smsCount": 21,
         "source": "remote_sync"
       },
       {
@@ -10451,6 +10684,171 @@
     "updatedAt": "2026-12-06T07:39:13.151Z"
   },
   "smsLogs": [
+    {
+      "id": "sms_mxj2pgr7_4aef38fc",
+      "receivedAt": "2026-12-11 20:20:19",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": ".44. TrxID DLB6P31AK2 at 11/12/2026 20:20",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-11T14:20:31.891Z"
+    },
+    {
+      "id": "sms_mxj2pgr6_e11f4cd1",
+      "receivedAt": "2026-12-11 20:20:19",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": "Congratulations! You have received Cashback Tk 0.49. Balance Tk 143",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-11T14:20:31.890Z"
+    },
+    {
+      "id": "sms_mxj2ht8a_e198a756",
+      "receivedAt": "2026-12-11 20:14:31",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-11T14:14:34.810Z"
+    },
+    {
+      "id": "sms_mxiuo8cs_77862e7f",
+      "receivedAt": "2026-12-10 20:45:30",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-11T10:35:37.420Z"
+    },
+    {
+      "id": "sms_mxiuo8cs_7f6da587",
+      "receivedAt": "2026-12-10 20:44:00",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-11T10:35:37.420Z"
+    },
+    {
+      "id": "sms_mxhfpvsb_3b214bd6",
+      "receivedAt": "2026-12-10 08:59:02",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": "k 17,379.39. TrxID DLA9MHCW65 at 10/12/2026 08:59.",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:49:14.027Z"
+    },
+    {
+      "id": "sms_mxhfpvsb_e1b61f98",
+      "receivedAt": "2026-12-10 08:59:02",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": "Your Digital Loan Repayment of Tk 1,032.36 is successful. Balance T",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:49:14.027Z"
+    },
+    {
+      "id": "sms_mxhew2y2_9654c42e",
+      "receivedAt": "2026-12-10 08:59:02",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": "— k 17,379.39. TrxID DLA9MHCW65 at 10/12/2026 08:59.",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.626Z"
+    },
+    {
+      "id": "sms_mxhew2y2_bb1df5e1",
+      "receivedAt": "2026-12-10 08:59:02",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": "— Your Digital Loan Repayment of Tk 1,032.36 is successful. Balance T",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.626Z"
+    },
+    {
+      "id": "sms_mxhew2y2_fc78a0b3",
+      "receivedAt": "2026-12-09 23:03:12",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "— Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.626Z"
+    },
+    {
+      "id": "sms_mxhew2y2_2579723f",
+      "receivedAt": "2026-12-06 16:19:43",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": "— 24.12. TrxID DL62GQVB1W at 06/12/2026 16:19",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.626Z"
+    },
+    {
+      "id": "sms_mxhew2y2_073192c2",
+      "receivedAt": "2026-12-06 16:19:43",
+      "sender": "bKash",
+      "device": "25062RN2DA",
+      "message": "— Congratulations! You have received Cashback Tk 0.20. Balance Tk 1,2",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.626Z"
+    },
+    {
+      "id": "sms_mxhew2y1_cd88ea4a",
+      "receivedAt": "2026-12-06 16:02:37",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "— Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.625Z"
+    },
+    {
+      "id": "sms_mxhew2y1_18fad903",
+      "receivedAt": "2026-12-06 13:30:56",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "— Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.625Z"
+    },
+    {
+      "id": "sms_mxhew2y1_aec487f6",
+      "receivedAt": "2026-12-06 12:33:30",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "— Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:26:03.625Z"
+    },
     {
       "id": "sms_mxgfsaop_ff72917c",
       "receivedAt": "2026-12-09 23:03:12",
@@ -10636,16 +11034,83 @@
       "agentUsername": "dhaka_kamrul",
       "enabled": true,
       "secretKey": "agk_B5qIFGFu-TeCy9Y_VUcMp5K19RkKG9c7",
-      "mobileBrand": "Auto-Detect",
-      "deviceModel": "",
+      "mobileBrand": "Samsung",
+      "deviceModel": "Galaxy A54",
       "simLabel": "SIM 1",
       "autoMatchOrders": true,
       "matchTimeoutSeconds": 300,
-      "devices": [],
-      "lastConnectedAt": null,
-      "lastConnectedDevice": null,
-      "updatedAt": "2026-12-09T18:09:32.192Z"
+      "devices": [
+        {
+          "device": "OnePlus 12 · SIM 1",
+          "mobileBrand": "OnePlus",
+          "deviceModel": "OnePlus 12",
+          "lastSender": "Nagad",
+          "lastMessage": "Cash In Tk 999 TrxID NAGAD88112",
+          "lastSeenAt": "2026-12-10 10:20:00",
+          "smsCount": 1
+        },
+        {
+          "device": "Samsung A54 · SIM 1",
+          "mobileBrand": "Samsung",
+          "deviceModel": "Galaxy A54",
+          "lastSender": "bKash",
+          "lastMessage": "You have received Tk 500.00 from 01711223344. TrxID BKAG948271.",
+          "lastSeenAt": "2026-12-10 10:15:00",
+          "smsCount": 2
+        }
+      ],
+      "lastConnectedAt": "2026-12-10 10:20:00",
+      "lastConnectedDevice": "OnePlus 12 · SIM 1",
+      "updatedAt": "2026-12-10 10:20:00",
+      "remoteViewUrl": "https://mock-public.veloralbillal.top/sms-view.php?key=agk_B5qIFGFu-TeCy9Y_VUcMp5K19RkKG9c7",
+      "remoteSyncEnabled": true,
+      "lastSyncedAt": "2026-12-11T16:14:33.689Z",
+      "lastSyncStatus": "error",
+      "lastSyncMessage": "fetch failed"
     }
   ],
-  "agentSmsLogs": []
+  "agentSmsLogs": [
+    {
+      "id": "agsms_mxhfq71b_e7402144",
+      "agentId": "agt_5_dhaka",
+      "agentUsername": "dhaka_kamrul",
+      "receivedAt": "2026-12-10 10:20:00",
+      "sender": "Nagad",
+      "device": "OnePlus 12 · SIM 1",
+      "mobileBrand": "OnePlus",
+      "deviceModel": "OnePlus 12",
+      "message": "Cash In Tk 999 TrxID NAGAD88112",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:49:28.607Z"
+    },
+    {
+      "id": "agsms_mxhfq70v_68616c33",
+      "agentId": "agt_5_dhaka",
+      "agentUsername": "dhaka_kamrul",
+      "receivedAt": "2026-12-10 10:15:00",
+      "sender": "bKash",
+      "device": "Samsung A54 · SIM 1",
+      "mobileBrand": "Samsung",
+      "deviceModel": "Galaxy A54",
+      "message": "You have received Tk 500.00 from 01711223344. TrxID BKAG948271.",
+      "matchedOrderId": "pay_agent_seed_01",
+      "matchedAction": "auto_approved_agent_cashin",
+      "createdAt": "2026-12-10T10:49:28.591Z"
+    },
+    {
+      "id": "agsms_mxhfq70t_980f2fc2",
+      "agentId": "agt_5_dhaka",
+      "agentUsername": "dhaka_kamrul",
+      "receivedAt": "2026-12-10 10:14:00",
+      "sender": "AGENT_LOGIN",
+      "device": "Samsung A54 · SIM 1",
+      "mobileBrand": "Samsung",
+      "deviceModel": "Galaxy A54",
+      "message": "APP_LOGIN",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-10T10:49:28.589Z"
+    }
+  ]
 }

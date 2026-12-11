@@ -1,11 +1,9 @@
-# Lottery Winner - cPanel / LiteSpeed / Apache Root Configuration
-# Note: cPanel "Setup Node.js App" automatically appends its CloudLinux Passenger
-# directives below when you link your domain/subdomain and click Save/Restart.
+# Lottery Winner - cPanel / LiteSpeed / Apache Node.js Configuration
+# IMPORTANT: Do NOT block app.cjs or use Options -Indexes + DirectoryIndex disabled,
+# as LiteSpeed Web Server returns "403 Forbidden" on "/" when Passenger routes via app.cjs.
+# If you see 403 or 404 after upload, open cPanel -> Setup Node.js App -> Save -> Restart.
 
-Options -Indexes
-
-# Protect sensitive config, source, and database directories from direct web access
-<FilesMatch "^(\.env.*|app\.cjs|package\.json|bun\.lock|tsconfig\.json|vite\.config\.ts|server\.ts|ecosystem\.config\.cjs|install\.sh|Dockerfile|composer\.json|artisan)$">
+<FilesMatch "^\.env(\..*)?$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -17,5 +15,5 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^(data|server|node_modules|\.git|\.aistudio)(/|$) - [F,L,NC]
+  RewriteRule ^(data|server|\.git|\.aistudio)(/|$) - [F,L,NC]
 </IfModule>

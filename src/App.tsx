@@ -1751,7 +1751,7 @@ function AppShell() {
         <div className="relative z-10 my-auto flex flex-col items-center justify-center w-full max-w-sm">
           <div className="relative w-64 h-64 sm:w-72 sm:h-72 rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(139,92,246,0.3)] border border-purple-500/30 bg-gradient-to-b from-purple-900/40 to-slate-950/80 backdrop-blur-md flex items-center justify-center p-3">
             <img 
-              src="/public/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png" 
+              src="/assets/aistudio/file_0000000061a48211bbd812eeabf34d07_633be4a5.png" 
               alt="Lottery Winner Splash" 
               className="w-full h-full object-cover rounded-2xl shadow-inner filter saturate-110"
               onError={(e) => {
