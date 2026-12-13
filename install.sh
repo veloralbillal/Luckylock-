@@ -51,6 +51,9 @@ echo "[...] Installing dependencies..."
 npm install --legacy-peer-deps --no-audit --no-fund
 
 echo "[...] Building frontend and production server..."
+if [ ! -f index.html ] && [ -f src/index.vite.html ]; then
+  cp src/index.vite.html index.html
+fi
 npm run build
 
 # 5. Start with PM2 if available, otherwise display direct start command

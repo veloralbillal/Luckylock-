@@ -32,21 +32,23 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" /></noscript>
-    <script type="module" crossorigin src="/assets/index-CqBQ7vXq.js"></script>
+    <style>@keyframes lwSpinnerRotate{0%{transform:rotate(0)}to{transform:rotate(360deg)}}.lw-spinner{border:4px solid #fbbf2433;border-top-color:#fbbf24;border-radius:50%;width:48px;height:48px;animation:.8s linear infinite lwSpinnerRotate}</style>
+    <script type="module" crossorigin src="/assets/index-BW6-ONFd.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BWaJ3C7D.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-icons-BVVPhU-U.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-CHIex4BE.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-motion-DP2_JUxQ.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-CU2nqY9t.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-C5omWhxZ.css">
   </head>
   <body class="bg-[#060D1E] text-slate-100 antialiased selection:bg-amber-300 selection:text-slate-950">
     <div id="root">
-      <div id="lw-boot-loader" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#060D1E;color:#F8FAFC;font-family:system-ui,-apple-system,sans-serif;font-size:14px;padding:24px;text-align:center;">
-        <div>Loading Lottery Winner...</div>
-        <div id="lw-boot-hint" style="display:none;font-size:12px;color:#94A3B8;max-width:340px;">
-          Slow network detected — still downloading app bundle...
+      <div id="lw-boot-loader" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#060D1E;color:#F8FAFC;font-family:system-ui,-apple-system,sans-serif;font-size:14px;padding:24px;text-align:center;">
+        <div class="lw-spinner"></div>
+        <div style="font-weight:700;font-size:16px;color:#FBBF24;letter-spacing:0.5px;">Loading Lottery Winner...</div>
+        <div id="lw-boot-hint" style="display:none;font-size:13px;color:#94A3B8;max-width:340px;line-height:1.5;">
+          Slow network detected — still downloading app bundle. Hang tight!
         </div>
-        <button id="lw-boot-retry" type="button" style="display:none;margin-top:4px;background:rgba(251,191,36,0.16);color:#FBBF24;border:1px solid rgba(251,191,36,0.35);border-radius:8px;padding:6px 14px;font-weight:600;font-size:12px;cursor:pointer;">
+        <button id="lw-boot-retry" type="button" style="display:none;margin-top:6px;background:linear-gradient(135deg,#FDE047,#FACC15,#EAB308);color:#060D1E;border:none;border-radius:12px;padding:10px 22px;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 4px 12px rgba(250,204,21,0.25);">
           Reload Now
         </button>
       </div>
@@ -54,7 +56,8 @@
     <script>
       (function () {
         var bootErr = "";
-        var isRawSourceHtml = !!document.querySelector('script[src*="/src/main.tsx"]');
+        var srcEntryToken = "/src/" + "main.tsx";
+        var isRawSourceHtml = !!document.querySelector('script[src*="' + srcEntryToken + '"]');
         var hasViteClient = !!document.querySelector('script[src*="/@vite/client"]');
         var isStaticSourceTrap = isRawSourceHtml && !hasViteClient;
 
@@ -86,22 +89,36 @@
           if (!root) return;
           root.innerHTML =
             '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#060D1E;color:#F8FAFC;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">' +
-            '<div style="max-width:420px;width:100%;background:#0F172A;border:1px solid rgba(251,191,36,0.3);border-radius:16px;padding:20px;">' +
+            '<div style="max-width:420px;width:100%;background:#0F172A;border:1px solid rgba(251,191,36,0.3);border-radius:16px;padding:24px;">' +
             '<h2 style="margin:0 0 8px;font-size:18px;color:#FBBF24;">Unable to Load App</h2>' +
-            '<p style="margin:0 0 14px;font-size:13px;color:#CBD5E1;word-break:break-word;">' +
-            String(reason).replace(/[<>&"]/g, "") +
+            '<p style="margin:0 0 16px;font-size:13px;color:#CBD5E1;word-break:break-word;line-height:1.5;">' +
+            String(reason).replace(/<[^>]*>/g, "") +
             "</p>" +
-            '<button id="lw-clear-reload" style="background:#FBBF24;color:#060D1E;border:none;border-radius:10px;padding:10px 18px;font-weight:700;font-size:13px;cursor:pointer;">Clear Cache &amp; Reload</button>' +
+            '<button id="lw-clear-reload" style="background:linear-gradient(135deg,#FDE047,#FACC15,#EAB308);color:#060D1E;border:none;border-radius:12px;padding:12px 20px;font-weight:700;font-size:13px;cursor:pointer;box-shadow:0 4px 12px rgba(250,204,21,0.25);">Clear Cache &amp; Reload</button>' +
             "</div></div>";
           var btn = document.getElementById("lw-clear-reload");
           if (btn) {
             btn.onclick = function () {
-              var nextPath = isStaticSourceTrap
-                ? "/home"
-                : window.location.pathname && window.location.pathname !== "/index.html"
-                ? window.location.pathname
-                : "/";
-              clearAndReload(nextPath);
+              var currentPath =
+                window.location.pathname && window.location.pathname !== "/index.html"
+                  ? window.location.pathname
+                  : "/";
+              if (!isStaticSourceTrap) {
+                clearAndReload(currentPath);
+                return;
+              }
+              fetch("/home", { method: "GET", cache: "no-store", headers: { Accept: "text/html" } })
+                .then(function (r) {
+                  var ct = (r && r.headers && r.headers.get("content-type")) || "";
+                  if (r && r.ok && ct.toLowerCase().indexOf("text/html") !== -1) {
+                    clearAndReload("/home");
+                  } else {
+                    clearAndReload("/");
+                  }
+                })
+                .catch(function () {
+                  clearAndReload("/");
+                });
             };
           }
         }
@@ -109,10 +126,15 @@
         if (isStaticSourceTrap) {
           var p = window.location.pathname || "/";
           if (p === "/" || p === "/index.html") {
-            fetch("/api/health", { cache: "no-store" })
+            fetch("/home", { method: "GET", cache: "no-store", headers: { Accept: "text/html" } })
               .then(function (r) {
-                if (r && r.ok) {
-                  window.location.replace("/home" + (window.location.search || "") + (window.location.hash || ""));
+                var ct = (r && r.headers && r.headers.get("content-type")) || "";
+                if (r && r.ok && ct.toLowerCase().indexOf("text/html") !== -1) {
+                  return r.text().then(function (html) {
+                    if (html && html.indexOf(srcEntryToken) === -1) {
+                      window.location.replace("/home" + (window.location.search || "") + (window.location.hash || ""));
+                    }
+                  });
                 }
               })
               .catch(function () {});
@@ -181,4 +203,3 @@
     </script>
   </body>
 </html>
-

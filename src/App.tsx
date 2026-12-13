@@ -537,6 +537,10 @@ function buildAppUrl(path: string): string {
 function AppShell() {
   const { showToast } = useToast();
   const [overview, setOverview] = useState<PublicOverviewResponse | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [splashSlowHint, setSplashSlowHint] = useState(false);
+  const overviewRetryTimerRef = useRef<number | null>(null);
+  const overviewAttemptRef = useRef(0);
   const [user, setUser] = useState<PublicUser | null>(null);
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>("home");
   const [activeNav, setActiveNav] = useState<NavTarget>("home");
@@ -759,9 +763,17 @@ function AppShell() {
     );
   }, []);
 
-  const loadPublicOverview = useCallback(async () => {
+  const loadPublicOverview = useCallback(async (isAutoRetry = false) => {
+    if (overviewRetryTimerRef.current !== null) {
+      window.clearTimeout(overviewRetryTimerRef.current);
+      overviewRetryTimerRef.current = null;
+    }
     try {
-      const data = await apiRequest<PublicOverviewResponse>("/api/public/overview");
+      const data = await apiRequest<PublicOverviewResponse>("/api/public/overview", {
+        timeoutMs: 18_000,
+      });
+      overviewAttemptRef.current = 0;
+      setOverviewError(null);
       setOverview(data);
       setNativeNotificationConfig({
         pushLogoUrl: data.settings?.notificationFlags?.pushLogoUrl ?? null,
@@ -769,7 +781,25 @@ function AppShell() {
         notificationsEnabled: data.settings?.notificationFlags?.notificationsEnabled ?? true,
       });
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to load lottery portal.", "error");
+      const msg = err instanceof Error ? err.message : "Failed to load lottery portal.";
+      if (!isAutoRetry && overviewAttemptRef.current < 3) {
+        const delayMs = (overviewAttemptRef.current + 1) * 1800;
+        overviewAttemptRef.current += 1;
+        overviewRetryTimerRef.current = window.setTimeout(() => {
+          void loadPublicOverview(true);
+        }, delayMs);
+        return;
+      }
+      if (overviewAttemptRef.current < 3) {
+        overviewAttemptRef.current += 1;
+        const delayMs = overviewAttemptRef.current * 2200;
+        overviewRetryTimerRef.current = window.setTimeout(() => {
+          void loadPublicOverview(true);
+        }, delayMs);
+      } else {
+        setOverviewError(msg);
+        showToast(msg, "error");
+      }
     }
   }, [showToast]);
 
@@ -1719,7 +1749,13 @@ function AppShell() {
         return prev + Math.floor(Math.random() * 15) + 5;
       });
     }, 200);
-    return () => clearInterval(timer);
+    const slowTimer = window.setTimeout(() => {
+      setSplashSlowHint(true);
+    }, 8000);
+    return () => {
+      clearInterval(timer);
+      window.clearTimeout(slowTimer);
+    };
   }, [overview]);
 
   if (!overview) {
@@ -1766,7 +1802,13 @@ function AppShell() {
           <div className="flex items-center gap-2.5">
             <div className="w-5 h-5 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin" />
             <span className="text-sm font-medium tracking-wide text-slate-200">
-              Loading <span className="text-yellow-400 font-semibold">Lottery Winner</span> Portal...
+              {overviewError ? (
+                <span className="text-rose-300">Connection interrupted</span>
+              ) : (
+                <>
+                  Loading <span className="text-yellow-400 font-semibold">Lottery Winner</span> Portal...
+                </>
+              )}
             </span>
           </div>
 
@@ -1778,7 +1820,38 @@ function AppShell() {
             />
           </div>
 
-          <div className="flex items-center gap-1.5 mt-2 text-xs text-yellow-300/80 font-medium tracking-wide">
+          {(overviewError || splashSlowHint) && (
+            <div className="w-full rounded-xl border border-amber-400/25 bg-slate-900/80 px-3 py-2.5 text-center space-y-2">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {overviewError
+                  ? overviewError
+                  : "Server is warming up or network is slow. You can retry below."}
+              </p>
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    overviewAttemptRef.current = 0;
+                    setOverviewError(null);
+                    setSplashProgress(35);
+                    void loadPublicOverview(false);
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-400 text-[#070514] text-xs font-bold hover:bg-amber-300 cursor-pointer transition-colors"
+                >
+                  Retry Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="px-3.5 py-1.5 rounded-lg border border-white/20 bg-white/10 text-white text-xs font-semibold hover:bg-white/15 cursor-pointer transition-colors"
+                >
+                  Reload Page
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 mt-1 text-xs text-yellow-300/80 font-medium tracking-wide">
             <span>⭐</span>
             <span>Your Luck, Our Platform 🚀</span>
           </div>

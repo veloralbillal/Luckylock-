@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "../ToastProvider";
 import { UserAvatar } from "../UserAvatar";
 import { apiRequest } from "../../lib/api";
@@ -60,6 +60,8 @@ export function AdminAgentWorkspace({
   const [statusFilter, setStatusFilter] = useState<"all" | "online" | "offline" | "suspended">("all");
   const [parentFilter, setParentFilter] = useState("all");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const headerCheckboxRef = useRef<HTMLInputElement | null>(null);
 
   // Create / Edit Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -121,6 +123,87 @@ export function AdminAgentWorkspace({
       );
     });
   }, [scopedAgents, query, divisionFilter, statusFilter, parentFilter, isSub]);
+
+  // Clear selection when switching tabs (agent vs sub_agent) and prune removed IDs
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [mode]);
+
+  useEffect(() => {
+    const validIds = new Set(scopedAgents.map((a) => a.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [scopedAgents]);
+
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const filteredIds = useMemo(() => filteredAgents.map((a) => a.id), [filteredAgents]);
+  const selectedInFilteredCount = useMemo(
+    () => filteredIds.filter((id) => selectedSet.has(id)).length,
+    [filteredIds, selectedSet]
+  );
+  const allFilteredSelected =
+    filteredIds.length > 0 && selectedInFilteredCount === filteredIds.length;
+  const someFilteredSelected = selectedInFilteredCount > 0 && !allFilteredSelected;
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = someFilteredSelected;
+    }
+  }, [someFilteredSelected]);
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      const filteredSet = new Set(filteredIds);
+      setSelectedIds((prev) => prev.filter((id) => !filteredSet.has(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  const handleBulkDelete = () => {
+    const targets = scopedAgents.filter((a) => selectedSet.has(a.id));
+    if (targets.length === 0) return;
+
+    const previewNames = targets
+      .slice(0, 5)
+      .map((a) => `${a.fullName} (@${a.username})`)
+      .join(", ");
+    const extraCount = targets.length - Math.min(5, targets.length);
+    const targetSummary =
+      extraCount > 0 ? `${previewNames}, and ${extraCount} more` : previewNames;
+
+    onConfirmAction({
+      title: `Delete ${targets.length} Selected ${targets.length === 1 ? singularLabel : pluralLabel}`,
+      message: `Permanently remove ${targets.length} selected ${
+        targets.length === 1 ? singularLabel.toLowerCase() : pluralLabel.toLowerCase()
+      }? (${targetSummary})`,
+      tone: "danger",
+      confirmLabel: `Delete (${targets.length})`,
+      action: async () => {
+        const res = await apiRequest<{
+          success?: boolean;
+          deletedCount?: number;
+          message?: string;
+        }>("/api/admin/agents/bulk-delete", {
+          method: "POST",
+          body: { ids: targets.map((a) => a.id) },
+        });
+        setSelectedIds([]);
+        showToast(
+          res.message || `${targets.length} ${pluralLabel.toLowerCase()} removed.`,
+          "info"
+        );
+      },
+    });
+  };
 
   const stats = useMemo(() => {
     const total = scopedAgents.length;
@@ -391,22 +474,91 @@ export function AdminAgentWorkspace({
           </div>
         ) : (
           <>
+            {/* Multi-Select & Bulk Delete Action Bar */}
+            <div
+              className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors ${
+                selectedIds.length > 0
+                  ? "border-rose-200 bg-rose-50/70"
+                  : "border-slate-200 bg-slate-50/80"
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-2.5 min-h-[38px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-slate-300 text-xs font-semibold text-slate-800 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAllFiltered}
+                    className="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                  />
+                  <span>
+                    {allFilteredSelected
+                      ? `Deselect All (${filteredAgents.length})`
+                      : `Select All (${filteredAgents.length})`}
+                  </span>
+                </label>
+
+                {selectedIds.length > 0 ? (
+                  <>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 text-xs font-bold font-mono">
+                      {selectedIds.length} Selected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds([])}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-white border border-transparent hover:border-slate-200 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-xs text-slate-500">
+                    Tick checkboxes to select specific {pluralLabel.toLowerCase()} for bulk deletion
+                  </span>
+                )}
+              </div>
+
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Delete Selected ({selectedIds.length})
+                </button>
+              )}
+            </div>
+
             {/* Mobile & Tablet Stacked Cards (zero horizontal overflow) */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:hidden gap-3">
               {filteredAgents.map((agent) => {
                 const isSuspended = agent.status === "suspended";
                 const linkedSubs = subCountByParent.get(agent.id) || 0;
+                const isSelected = selectedSet.has(agent.id);
                 return (
                   <div
                     key={agent.id}
-                    className={`rounded-xl border p-4 space-y-3 ${
-                      isSuspended
+                    className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                      isSelected
+                        ? "border-rose-400 bg-rose-50/50 ring-1 ring-rose-300"
+                        : isSuspended
                         ? "border-rose-200 bg-rose-50/40"
                         : "border-slate-200 bg-slate-50/50"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <label
+                          className="min-w-[36px] min-h-[36px] -ml-1 flex items-center justify-center rounded-lg hover:bg-white/80 cursor-pointer shrink-0"
+                          aria-label={`Select ${agent.fullName}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectOne(agent.id)}
+                            className="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                          />
+                        </label>
                         <UserAvatar src={agent.avatarUrl} name={agent.fullName} size="md" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -534,6 +686,16 @@ export function AdminAgentWorkspace({
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>
+                    <th className="py-2.5 px-3 w-10 text-center">
+                      <input
+                        ref={headerCheckboxRef}
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAllFiltered}
+                        aria-label={`Select all filtered ${pluralLabel.toLowerCase()}`}
+                        className="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer align-middle"
+                      />
+                    </th>
                     <th className="py-2.5 px-3 text-left font-semibold">{singularLabel}</th>
                     <th className="py-2.5 px-3 text-left font-semibold">
                       {isSub ? "Area & Master Agent" : "District & Division"}
@@ -549,8 +711,25 @@ export function AdminAgentWorkspace({
                   {filteredAgents.map((agent) => {
                     const isSuspended = agent.status === "suspended";
                     const linkedSubs = subCountByParent.get(agent.id) || 0;
+                    const isSelected = selectedSet.has(agent.id);
                     return (
-                      <tr key={agent.id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={agent.id}
+                        className={
+                          isSelected
+                            ? "bg-rose-50/60 hover:bg-rose-50/80"
+                            : "hover:bg-slate-50/70"
+                        }
+                      >
+                        <td className="py-3 px-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectOne(agent.id)}
+                            aria-label={`Select ${agent.fullName}`}
+                            className="w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer align-middle"
+                          />
+                        </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2.5">
                             <UserAvatar src={agent.avatarUrl} name={agent.fullName} size="sm" />

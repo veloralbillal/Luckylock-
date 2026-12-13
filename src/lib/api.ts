@@ -139,9 +139,11 @@ export async function apiRequest<T>(
     method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
     headers?: Record<string, string>;
+    timeoutMs?: number;
   } = {}
 ): Promise<T> {
   const method = options.method || "GET";
+  const timeoutMs = typeof options.timeoutMs === "number" && options.timeoutMs > 0 ? options.timeoutMs : 25_000;
   const deviceToken = getClientDeviceToken();
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -172,12 +174,28 @@ export async function apiRequest<T>(
       ? JSON.stringify(options.body)
       : undefined;
 
-  let response = await fetch(normalizedPath, {
-    method,
-    headers,
-    credentials: "include",
-    body: requestBody,
-  });
+  const runFetchWithTimeout = async () => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      return await fetch(normalizedPath, {
+        method,
+        headers,
+        credentials: "include",
+        body: requestBody,
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        throw new Error("Server response timed out. Please check your connection and try again.");
+      }
+      throw err;
+    } finally {
+      if (timer !== null) window.clearTimeout(timer);
+    }
+  };
+
+  let response = await runFetchWithTimeout();
 
   // If CSRF token expired after server restart, refresh once and retry
   if (response.status === 403 && method !== "GET") {
@@ -185,12 +203,7 @@ export async function apiRequest<T>(
     if (cloned?.message?.toLowerCase().includes("csrf")) {
       cachedCsrfToken = null;
       headers["X-CSRF-Token"] = await ensureCsrfToken();
-      response = await fetch(normalizedPath, {
-        method,
-        headers,
-        credentials: "include",
-        body: requestBody,
-      });
+      response = await runFetchWithTimeout();
     }
   }
 

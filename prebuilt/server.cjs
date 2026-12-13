@@ -61977,6 +61977,79 @@ function createApiRouter() {
       });
     }
   });
+  router.post("/admin/agents/bulk-delete", requireAuth, requireStaff, async (req, res) => {
+    try {
+      let body = req.body;
+      if (typeof body === "string") {
+        try {
+          body = JSON.parse(body);
+        } catch {
+        }
+      }
+      const rawIds = Array.isArray(body?.ids) ? body.ids : null;
+      if (!rawIds) {
+        res.status(400).json({ success: false, message: "Agent IDs array is required." });
+        return;
+      }
+      const uniqueIds = Array.from(
+        new Set(
+          rawIds.map((id) => sanitizeText(String(id || ""), 100)).filter(Boolean)
+        )
+      );
+      if (uniqueIds.length === 0) {
+        res.status(400).json({ success: false, message: "Select at least one agent to delete." });
+        return;
+      }
+      if (uniqueIds.length > 500) {
+        res.status(400).json({ success: false, message: "Cannot delete more than 500 agents at once." });
+        return;
+      }
+      const targetIdSet = new Set(uniqueIds);
+      const ip = getClientIp(req);
+      const outcome = await withTransaction((db) => {
+        const matched = db.agents.filter((a) => targetIdSet.has(a.id));
+        if (matched.length === 0) {
+          throw new Error("No matching agents found.");
+        }
+        const removedIds = matched.map((a) => a.id);
+        const removedSet = new Set(removedIds);
+        db.agents = db.agents.filter((a) => !removedSet.has(a.id));
+        for (const child of db.agents) {
+          if (child.parentAgentId && removedSet.has(child.parentAgentId)) {
+            child.parentAgentId = null;
+            child.parentAgentName = null;
+          }
+        }
+        pushAuditLog(
+          db,
+          { id: req.authUser.id, username: req.authUser.username },
+          "AGENTS_BULK_DELETED",
+          "agent",
+          removedIds[0],
+          {
+            deletedCount: matched.length,
+            usernames: matched.slice(0, 25).map((a) => a.username)
+          },
+          ip
+        );
+        return {
+          deletedCount: matched.length,
+          deletedIds: removedIds
+        };
+      });
+      res.json({
+        success: true,
+        deletedCount: outcome.deletedCount,
+        deletedIds: outcome.deletedIds,
+        message: `${outcome.deletedCount} agent${outcome.deletedCount > 1 ? "s" : ""} removed successfully.`
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err instanceof Error ? err.message : "Failed to delete selected agents."
+      });
+    }
+  });
   router.get("/user/agent-applications", requireAuth, async (req, res) => {
     try {
       const db = getDbSnapshot();
@@ -70133,7 +70206,7 @@ try {
         const rootFiles = [
           "app.cjs","package.json","bun.lock",".npmrc",".env.example",
           "ecosystem.config.cjs","install.sh","Dockerfile","HOSTING_INSTALL_GUIDE.md",
-          "index.html","server.ts","tsconfig.json","vite.config.ts","metadata.json"
+          "server.ts","tsconfig.json","vite.config.ts","metadata.json"
         ];
         const isTransientDataFile = (name) => (
           name.endsWith(".tmp") ||
@@ -70170,6 +70243,10 @@ try {
         for (const f of rootFiles) {
           const p = path.join(root, f);
           if (fs.existsSync(p) && fs.statSync(p).isFile()) addFileFast(p, "");
+        }
+        const devIndexPath = path.join(root, "index.html");
+        if (fs.existsSync(devIndexPath) && fs.statSync(devIndexPath).isFile()) {
+          addFileFast(devIndexPath, "src", "index.vite.html");
         }
         const htaccessPath = path.join(root, ".htaccess");
         if (fs.existsSync(htaccessPath) && fs.statSync(htaccessPath).isFile()) {
