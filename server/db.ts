@@ -62,9 +62,26 @@ export function createDefaultAndroidAppConfig(siteName = "Lottery Winner"): Andr
   };
 }
 
-const DATA_DIR = path.resolve(process.cwd(), "data");
-const DB_FILE = path.join(DATA_DIR, "lottery_db.json");
-const DB_BACKUP_FILE = path.join(DATA_DIR, "lottery_db.backup.json");
+function resolveProjectDataRoot(): string {
+  const cwd = process.cwd();
+  const base = path.basename(cwd);
+  if ((base === "dist" || base === "prebuilt") && fs.existsSync(path.join(cwd, "..", "package.json"))) {
+    return path.resolve(cwd, "..", "data");
+  }
+  return path.resolve(cwd, "data");
+}
+
+function getDataDir(): string {
+  return resolveProjectDataRoot();
+}
+
+function getDbFile(): string {
+  return path.join(getDataDir(), "lottery_db.json");
+}
+
+function getDbBackupFile(): string {
+  return path.join(getDataDir(), "lottery_db.backup.json");
+}
 
 export function buildSvgAvatar(nameOrUsername: string, accentIndex = 0): string {
   const palettes = [
@@ -2599,26 +2616,51 @@ export function createDefaultSmsForwarderConfig(): SmsForwarderConfig {
 }
 
 let memoryDb: LotteryDatabase | null = null;
+let lastLoadedDbFile = "";
+let lastLoadedMtimeMs = -1;
 let writeQueue: Promise<unknown> = Promise.resolve();
 
 function loadDbFromDisk(): LotteryDatabase {
-  if (memoryDb) return memoryDb;
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  const dataDir = getDataDir();
+  const dbFile = getDbFile();
+  const dbBackupFile = getDbBackupFile();
+
+  if (memoryDb && lastLoadedDbFile === dbFile) {
+    try {
+      if (fs.existsSync(dbFile)) {
+        const currentMtime = fs.statSync(dbFile).mtimeMs;
+        if (currentMtime === lastLoadedMtimeMs) {
+          return memoryDb;
+        }
+      } else {
+        return memoryDb;
+      }
+    } catch {
+      return memoryDb;
+    }
   }
-  if (!fs.existsSync(DB_FILE) && !fs.existsSync(DB_BACKUP_FILE)) {
+
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  if (!fs.existsSync(dbFile) && !fs.existsSync(dbBackupFile)) {
     const seeded = createSeedDatabase();
-    fs.writeFileSync(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
+    fs.writeFileSync(dbFile, JSON.stringify(seeded, null, 2), "utf8");
     memoryDb = seeded;
+    lastLoadedDbFile = dbFile;
+    lastLoadedMtimeMs = fs.existsSync(dbFile) ? fs.statSync(dbFile).mtimeMs : -1;
     return memoryDb;
   }
   try {
     let raw = "";
-    if (fs.existsSync(DB_FILE)) {
-      raw = fs.readFileSync(DB_FILE, "utf8");
-    } else if (fs.existsSync(DB_BACKUP_FILE)) {
-      raw = fs.readFileSync(DB_BACKUP_FILE, "utf8");
+    if (fs.existsSync(dbFile)) {
+      raw = fs.readFileSync(dbFile, "utf8");
+      lastLoadedMtimeMs = fs.statSync(dbFile).mtimeMs;
+    } else if (fs.existsSync(dbBackupFile)) {
+      raw = fs.readFileSync(dbBackupFile, "utf8");
+      lastLoadedMtimeMs = -1;
     }
+    lastLoadedDbFile = dbFile;
     const parsed = JSON.parse(raw) as LotteryDatabase;
     let cachedSeeded: LotteryDatabase | null = null;
     const getSeeded = (): LotteryDatabase => {
@@ -3188,15 +3230,17 @@ function loadDbFromDisk(): LotteryDatabase {
   } catch (err) {
     // Preserve corrupt file for diagnostics and attempt backup recovery before ever falling back to seed
     try {
-      if (fs.existsSync(DB_FILE)) {
-        const corruptCopy = path.join(DATA_DIR, `lottery_db.corrupt.${Date.now()}.json`);
-        fs.copyFileSync(DB_FILE, corruptCopy);
+      if (fs.existsSync(dbFile)) {
+        const corruptCopy = path.join(dataDir, `lottery_db.corrupt.${Date.now()}.json`);
+        fs.copyFileSync(dbFile, corruptCopy);
       }
-      if (fs.existsSync(DB_BACKUP_FILE)) {
-        const backupRaw = fs.readFileSync(DB_BACKUP_FILE, "utf8");
+      if (fs.existsSync(dbBackupFile)) {
+        const backupRaw = fs.readFileSync(dbBackupFile, "utf8");
         const recovered = JSON.parse(backupRaw) as LotteryDatabase;
         persistDbToDisk(recovered);
         memoryDb = recovered;
+        lastLoadedDbFile = dbFile;
+        lastLoadedMtimeMs = fs.existsSync(dbFile) ? fs.statSync(dbFile).mtimeMs : -1;
         console.warn("[db] Recovered database from lottery_db.backup.json after read error:", err);
         return memoryDb;
       }
@@ -3204,27 +3248,38 @@ function loadDbFromDisk(): LotteryDatabase {
       // Fall through to seed only if both primary and backup are unusable
     }
     const seeded = createSeedDatabase();
-    fs.writeFileSync(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
+    fs.writeFileSync(dbFile, JSON.stringify(seeded, null, 2), "utf8");
     memoryDb = seeded;
+    lastLoadedDbFile = dbFile;
+    lastLoadedMtimeMs = fs.existsSync(dbFile) ? fs.statSync(dbFile).mtimeMs : -1;
     return memoryDb;
   }
 }
 
 function persistDbToDisk(db: LotteryDatabase) {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  const dataDir = getDataDir();
+  const dbFile = getDbFile();
+  const dbBackupFile = getDbBackupFile();
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
   }
   const serialized = JSON.stringify(db, null, 2);
-  const tmpFile = `${DB_FILE}.tmp`;
+  const tmpFile = `${dbFile}.tmp`;
   fs.writeFileSync(tmpFile, serialized, "utf8");
-  if (fs.existsSync(DB_FILE)) {
+  if (fs.existsSync(dbFile)) {
     try {
-      fs.copyFileSync(DB_FILE, DB_BACKUP_FILE);
+      fs.copyFileSync(dbFile, dbBackupFile);
     } catch {
       // Non-fatal if backup copy cannot be written
     }
   }
-  fs.renameSync(tmpFile, DB_FILE);
+  fs.renameSync(tmpFile, dbFile);
+  lastLoadedDbFile = dbFile;
+  try {
+    lastLoadedMtimeMs = fs.statSync(dbFile).mtimeMs;
+  } catch {
+    lastLoadedMtimeMs = -1;
+  }
 }
 
 export function getDbSnapshot(): LotteryDatabase {
@@ -3249,20 +3304,23 @@ export async function replaceFullDatabaseSnapshot(
   nextDb: LotteryDatabase
 ): Promise<{ safetyBackupFile: string | null; restoredDb: LotteryDatabase }> {
   const run = async (): Promise<{ safetyBackupFile: string | null; restoredDb: LotteryDatabase }> => {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    const dataDir = getDataDir();
+    const dbFile = getDbFile();
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
     }
     let safetyBackupFile: string | null = null;
-    if (fs.existsSync(DB_FILE)) {
+    if (fs.existsSync(dbFile)) {
       const fileName = `lottery_db.pre-restore.${Date.now()}.json`;
-      const target = path.join(DATA_DIR, fileName);
-      fs.copyFileSync(DB_FILE, target);
+      const target = path.join(dataDir, fileName);
+      fs.copyFileSync(dbFile, target);
       safetyBackupFile = fileName;
     }
 
     const cloned = structuredClone(nextDb);
     persistDbToDisk(cloned);
     memoryDb = null;
+    lastLoadedMtimeMs = -1;
     const restoredDb = loadDbFromDisk();
     return { safetyBackupFile, restoredDb };
   };

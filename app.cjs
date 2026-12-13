@@ -79,19 +79,11 @@ function isValidBundleDir(dir) {
   try {
     const serverFile = path.join(dir, "server.cjs");
     const indexFile = path.join(dir, "index.html");
-    if (!fs.existsSync(serverFile) || !fs.existsSync(indexFile)) {
+    if (!fs.existsSync(serverFile)) {
       return { valid: false, mtimeMs: 0, serverFile };
     }
-    const html = fs.readFileSync(indexFile, "utf8");
-    const match = html.match(/src=["'](\/assets\/[^"']+\.js)["']/i);
-    if (match && match[1]) {
-      const assetRel = match[1].replace(/^\/+/, "");
-      if (!fs.existsSync(path.join(dir, assetRel))) {
-        return { valid: false, mtimeMs: 0, serverFile };
-      }
-    }
     const serverStat = fs.statSync(serverFile);
-    const indexStat = fs.statSync(indexFile);
+    const indexStat = fs.existsSync(indexFile) ? fs.statSync(indexFile) : serverStat;
     return {
       valid: true,
       mtimeMs: Math.min(serverStat.mtimeMs, indexStat.mtimeMs),

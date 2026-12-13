@@ -17012,10 +17012,13 @@ try {
     }
   });
 
-  router.get("/admin/server/download-hosting-package", requireAuth, requireAdminOnly, async (_req, res) => {
+  router.get("/admin/server/download-hosting-package", requireAuth, requireAdminOnly, async (req, res) => {
     let tmpZipPath = "";
     try {
       await ensureFreshHostingBundles(false);
+      // Ensure live database snapshot is initialized and synced on disk before packaging
+      getDbSnapshot();
+      const cleanInstall = req.query.clean === "1" || req.query.includeData === "0";
       const root = process.cwd();
       const dataDir = path.resolve(root, "data");
       if (!fs.existsSync(dataDir)) {
@@ -17030,13 +17033,21 @@ try {
         const AdmZip = require("adm-zip");
         const root = process.argv[1];
         const outFile = process.argv[2];
+        const includeData = process.argv[3] !== "0";
         const zip = new AdmZip();
-        const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4)$/i;
+        const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4|apk)$/i;
         const rootFiles = [
           "app.cjs","package.json","bun.lock",".npmrc",".env.example",
           "ecosystem.config.cjs","install.sh","Dockerfile","HOSTING_INSTALL_GUIDE.md",
           "index.html","server.ts","tsconfig.json","vite.config.ts","metadata.json"
         ];
+        const isTransientDataFile = (name) => (
+          name.endsWith(".tmp") ||
+          name.startsWith(".hosting-pkg-") ||
+          name.startsWith("lottery_db.corrupt.") ||
+          name.startsWith("lottery_db.pre-restore.") ||
+          name === "startup-error.log"
+        );
         const addFileFast = (fullPath, zipFolder, overrideName) => {
           const buf = fs.readFileSync(fullPath);
           const fileName = overrideName || path.basename(fullPath);
@@ -17057,7 +17068,7 @@ try {
             const rel = relBase + "/" + item.name;
             if (item.isDirectory()) {
               walkAdd(full, rel);
-            } else if (item.isFile() && !item.name.endsWith(".map")) {
+            } else if (item.isFile() && !item.name.endsWith(".map") && !isTransientDataFile(item.name)) {
               addFileFast(full, relBase);
             }
           }
@@ -17070,7 +17081,11 @@ try {
         if (fs.existsSync(htaccessPath) && fs.statSync(htaccessPath).isFile()) {
           addFileFast(htaccessPath, "", ".htaccess.template");
         }
-        for (const d of ["dist", "prebuilt", "src", "server", "public", "database"]) {
+        const dirsToPack = ["dist", "prebuilt", "src", "server", "public", "database"];
+        if (includeData) {
+          dirsToPack.push("data");
+        }
+        for (const d of dirsToPack) {
           const p = path.join(root, d);
           if (fs.existsSync(p) && fs.statSync(p).isDirectory()) walkAdd(p, d);
         }
@@ -17080,7 +17095,7 @@ try {
       await new Promise<void>((resolve, reject) => {
         execFile(
           process.execPath,
-          ["-e", workerScript, root, tmpZipPath],
+          ["-e", workerScript, root, tmpZipPath, cleanInstall ? "0" : "1"],
           { cwd: root, timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
           (err, _stdout, stderr) => {
             if (err) {
@@ -17092,8 +17107,9 @@ try {
         );
       });
 
+      const pkgLabel = cleanInstall ? "lottery-winner-clean-install" : "lottery-winner-hosting";
       res.setHeader("Cache-Control", "no-store");
-      res.download(tmpZipPath, `lottery-winner-hosting-${stamp}.zip`, () => {
+      res.download(tmpZipPath, `${pkgLabel}-${stamp}.zip`, () => {
         if (tmpZipPath && fs.existsSync(tmpZipPath)) {
           fs.unlink(tmpZipPath, () => undefined);
         }

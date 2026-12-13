@@ -17,6 +17,8 @@ COPY package*.json .npmrc ./
 RUN npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/prebuilt ./prebuilt
+COPY --from=builder /app/data ./data
 COPY --from=builder /app/app.cjs ./app.cjs
 COPY --from=builder /app/public ./public
 

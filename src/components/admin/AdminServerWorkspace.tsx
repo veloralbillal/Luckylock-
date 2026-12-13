@@ -179,14 +179,22 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadHostingPackage = async () => {
+  const handleDownloadHostingPackage = async (clean = false) => {
     setDownloadingPackage(true);
     try {
+      const stamp = new Date().toISOString().slice(0, 10);
       await triggerAuthenticatedDownload(
-        "/api/admin/server/download-hosting-package",
-        `lottery-winner-hosting-${new Date().toISOString().slice(0, 10)}.zip`
+        clean
+          ? "/api/admin/server/download-hosting-package?clean=1"
+          : "/api/admin/server/download-hosting-package",
+        clean ? `lottery-winner-clean-install-${stamp}.zip` : `lottery-winner-hosting-${stamp}.zip`
       );
-      showToast("Hosting .ZIP downloaded! Set Application startup file to app.cjs.", "success");
+      showToast(
+        clean
+          ? "Clean install .ZIP downloaded (no live DB). Set startup file to app.cjs."
+          : "Full Hosting .ZIP downloaded (includes dist/, prebuilt/, live DB & media). Startup file: app.cjs.",
+        "success"
+      );
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not download hosting package.", "error");
     } finally {
@@ -1902,7 +1910,7 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
             <div>
               <h4 className="text-sm font-bold text-slate-900">Ready-to-Upload Hosting Package (.zip)</h4>
               <p className="text-xs text-slate-500">
-                Builds latest dist/ + prebuilt/ cleanly and keeps existing cPanel Passenger .htaccess intact (.htaccess.template). Startup file: <span className="font-mono font-semibold text-slate-700">app.cjs</span>.
+                Includes latest <span className="font-mono">dist/</span> + <span className="font-mono">prebuilt/</span> + live <span className="font-mono">data/</span> (DB &amp; media) so Production shows 100% identical data to Development. Keeps existing cPanel <span className="font-mono">.htaccess</span> safe. Startup file: <span className="font-mono font-semibold text-slate-700">app.cjs</span>.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1918,7 +1926,16 @@ export function AdminServerWorkspace({ canEdit }: AdminServerWorkspaceProps) {
               <button
                 type="button"
                 disabled={downloadingPackage}
-                onClick={() => void handleDownloadHostingPackage()}
+                onClick={() => void handleDownloadHostingPackage(true)}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Clean .ZIP (No Data)
+              </button>
+              <button
+                type="button"
+                disabled={downloadingPackage}
+                onClick={() => void handleDownloadHostingPackage(false)}
                 className="min-h-[38px] px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />

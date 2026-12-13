@@ -1,7 +1,17 @@
 # Lottery Winner - cPanel / LiteSpeed / Apache Node.js Configuration
-# IMPORTANT: Do NOT block app.cjs or use Options -Indexes + DirectoryIndex disabled,
-# as LiteSpeed Web Server returns "403 Forbidden" on "/" when Passenger routes via app.cjs.
-# If you see 403 or 404 after upload, open cPanel -> Setup Node.js App -> Save -> Restart.
+# Robust rules to ensure all dynamic traffic routes correctly to Node.js Passenger without 404 or 403 errors.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  
+  # Protect sensitive environment and data files
+  RewriteRule ^(data|server|\.git|\.aistudio)(/|$) - [F,L,NC]
+  
+  # If a requested file or directory doesn't exist on disk, let Node.js app handle it
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^(.*)$ app.cjs [QSA,L]
+</IfModule>
 
 <FilesMatch "^\.env(\..*)?$">
   <IfModule mod_authz_core.c>
@@ -12,8 +22,3 @@
     Deny from all
   </IfModule>
 </FilesMatch>
-
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteRule ^(data|server|\.git|\.aistudio)(/|$) - [F,L,NC]
-</IfModule>

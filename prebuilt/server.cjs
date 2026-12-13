@@ -45563,9 +45563,23 @@ function createDefaultAndroidAppConfig(siteName = "Lottery Winner") {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
-var DATA_DIR = import_path.default.resolve(process.cwd(), "data");
-var DB_FILE = import_path.default.join(DATA_DIR, "lottery_db.json");
-var DB_BACKUP_FILE = import_path.default.join(DATA_DIR, "lottery_db.backup.json");
+function resolveProjectDataRoot() {
+  const cwd = process.cwd();
+  const base2 = import_path.default.basename(cwd);
+  if ((base2 === "dist" || base2 === "prebuilt") && import_fs.default.existsSync(import_path.default.join(cwd, "..", "package.json"))) {
+    return import_path.default.resolve(cwd, "..", "data");
+  }
+  return import_path.default.resolve(cwd, "data");
+}
+function getDataDir() {
+  return resolveProjectDataRoot();
+}
+function getDbFile() {
+  return import_path.default.join(getDataDir(), "lottery_db.json");
+}
+function getDbBackupFile() {
+  return import_path.default.join(getDataDir(), "lottery_db.backup.json");
+}
 function buildSvgAvatar(nameOrUsername, accentIndex = 0) {
   const palettes = [
     ["#065F46", "#10B981"],
@@ -48013,25 +48027,48 @@ function createDefaultSmsForwarderConfig() {
   };
 }
 var memoryDb = null;
+var lastLoadedDbFile = "";
+var lastLoadedMtimeMs = -1;
 var writeQueue = Promise.resolve();
 function loadDbFromDisk() {
-  if (memoryDb) return memoryDb;
-  if (!import_fs.default.existsSync(DATA_DIR)) {
-    import_fs.default.mkdirSync(DATA_DIR, { recursive: true });
+  const dataDir = getDataDir();
+  const dbFile = getDbFile();
+  const dbBackupFile = getDbBackupFile();
+  if (memoryDb && lastLoadedDbFile === dbFile) {
+    try {
+      if (import_fs.default.existsSync(dbFile)) {
+        const currentMtime = import_fs.default.statSync(dbFile).mtimeMs;
+        if (currentMtime === lastLoadedMtimeMs) {
+          return memoryDb;
+        }
+      } else {
+        return memoryDb;
+      }
+    } catch {
+      return memoryDb;
+    }
   }
-  if (!import_fs.default.existsSync(DB_FILE) && !import_fs.default.existsSync(DB_BACKUP_FILE)) {
+  if (!import_fs.default.existsSync(dataDir)) {
+    import_fs.default.mkdirSync(dataDir, { recursive: true });
+  }
+  if (!import_fs.default.existsSync(dbFile) && !import_fs.default.existsSync(dbBackupFile)) {
     const seeded = createSeedDatabase();
-    import_fs.default.writeFileSync(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
+    import_fs.default.writeFileSync(dbFile, JSON.stringify(seeded, null, 2), "utf8");
     memoryDb = seeded;
+    lastLoadedDbFile = dbFile;
+    lastLoadedMtimeMs = import_fs.default.existsSync(dbFile) ? import_fs.default.statSync(dbFile).mtimeMs : -1;
     return memoryDb;
   }
   try {
     let raw = "";
-    if (import_fs.default.existsSync(DB_FILE)) {
-      raw = import_fs.default.readFileSync(DB_FILE, "utf8");
-    } else if (import_fs.default.existsSync(DB_BACKUP_FILE)) {
-      raw = import_fs.default.readFileSync(DB_BACKUP_FILE, "utf8");
+    if (import_fs.default.existsSync(dbFile)) {
+      raw = import_fs.default.readFileSync(dbFile, "utf8");
+      lastLoadedMtimeMs = import_fs.default.statSync(dbFile).mtimeMs;
+    } else if (import_fs.default.existsSync(dbBackupFile)) {
+      raw = import_fs.default.readFileSync(dbBackupFile, "utf8");
+      lastLoadedMtimeMs = -1;
     }
+    lastLoadedDbFile = dbFile;
     const parsed = JSON.parse(raw);
     let cachedSeeded = null;
     const getSeeded = () => {
@@ -48563,40 +48600,53 @@ function loadDbFromDisk() {
     return memoryDb;
   } catch (err) {
     try {
-      if (import_fs.default.existsSync(DB_FILE)) {
-        const corruptCopy = import_path.default.join(DATA_DIR, `lottery_db.corrupt.${Date.now()}.json`);
-        import_fs.default.copyFileSync(DB_FILE, corruptCopy);
+      if (import_fs.default.existsSync(dbFile)) {
+        const corruptCopy = import_path.default.join(dataDir, `lottery_db.corrupt.${Date.now()}.json`);
+        import_fs.default.copyFileSync(dbFile, corruptCopy);
       }
-      if (import_fs.default.existsSync(DB_BACKUP_FILE)) {
-        const backupRaw = import_fs.default.readFileSync(DB_BACKUP_FILE, "utf8");
+      if (import_fs.default.existsSync(dbBackupFile)) {
+        const backupRaw = import_fs.default.readFileSync(dbBackupFile, "utf8");
         const recovered = JSON.parse(backupRaw);
         persistDbToDisk(recovered);
         memoryDb = recovered;
+        lastLoadedDbFile = dbFile;
+        lastLoadedMtimeMs = import_fs.default.existsSync(dbFile) ? import_fs.default.statSync(dbFile).mtimeMs : -1;
         console.warn("[db] Recovered database from lottery_db.backup.json after read error:", err);
         return memoryDb;
       }
     } catch {
     }
     const seeded = createSeedDatabase();
-    import_fs.default.writeFileSync(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
+    import_fs.default.writeFileSync(dbFile, JSON.stringify(seeded, null, 2), "utf8");
     memoryDb = seeded;
+    lastLoadedDbFile = dbFile;
+    lastLoadedMtimeMs = import_fs.default.existsSync(dbFile) ? import_fs.default.statSync(dbFile).mtimeMs : -1;
     return memoryDb;
   }
 }
 function persistDbToDisk(db) {
-  if (!import_fs.default.existsSync(DATA_DIR)) {
-    import_fs.default.mkdirSync(DATA_DIR, { recursive: true });
+  const dataDir = getDataDir();
+  const dbFile = getDbFile();
+  const dbBackupFile = getDbBackupFile();
+  if (!import_fs.default.existsSync(dataDir)) {
+    import_fs.default.mkdirSync(dataDir, { recursive: true });
   }
   const serialized = JSON.stringify(db, null, 2);
-  const tmpFile = `${DB_FILE}.tmp`;
+  const tmpFile = `${dbFile}.tmp`;
   import_fs.default.writeFileSync(tmpFile, serialized, "utf8");
-  if (import_fs.default.existsSync(DB_FILE)) {
+  if (import_fs.default.existsSync(dbFile)) {
     try {
-      import_fs.default.copyFileSync(DB_FILE, DB_BACKUP_FILE);
+      import_fs.default.copyFileSync(dbFile, dbBackupFile);
     } catch {
     }
   }
-  import_fs.default.renameSync(tmpFile, DB_FILE);
+  import_fs.default.renameSync(tmpFile, dbFile);
+  lastLoadedDbFile = dbFile;
+  try {
+    lastLoadedMtimeMs = import_fs.default.statSync(dbFile).mtimeMs;
+  } catch {
+    lastLoadedMtimeMs = -1;
+  }
 }
 function getDbSnapshot() {
   return loadDbFromDisk();
@@ -48616,19 +48666,22 @@ async function withTransaction(fn) {
 }
 async function replaceFullDatabaseSnapshot(nextDb) {
   const run = async () => {
-    if (!import_fs.default.existsSync(DATA_DIR)) {
-      import_fs.default.mkdirSync(DATA_DIR, { recursive: true });
+    const dataDir = getDataDir();
+    const dbFile = getDbFile();
+    if (!import_fs.default.existsSync(dataDir)) {
+      import_fs.default.mkdirSync(dataDir, { recursive: true });
     }
     let safetyBackupFile = null;
-    if (import_fs.default.existsSync(DB_FILE)) {
+    if (import_fs.default.existsSync(dbFile)) {
       const fileName = `lottery_db.pre-restore.${Date.now()}.json`;
-      const target = import_path.default.join(DATA_DIR, fileName);
-      import_fs.default.copyFileSync(DB_FILE, target);
+      const target = import_path.default.join(dataDir, fileName);
+      import_fs.default.copyFileSync(dbFile, target);
       safetyBackupFile = fileName;
     }
     const cloned = structuredClone(nextDb);
     persistDbToDisk(cloned);
     memoryDb = null;
+    lastLoadedMtimeMs = -1;
     const restoredDb = loadDbFromDisk();
     return { safetyBackupFile, restoredDb };
   };
@@ -49355,8 +49408,8 @@ var import_crypto4 = __toESM(require("crypto"), 1);
 var import_express = __toESM(require_express2(), 1);
 var import_fs2 = __toESM(require("fs"), 1);
 var import_path2 = __toESM(require("path"), 1);
-var DATA_DIR2 = import_path2.default.resolve(process.cwd(), "data");
-var LOCK_FILE = import_path2.default.join(DATA_DIR2, ".installed.lock");
+var DATA_DIR = import_path2.default.resolve(process.cwd(), "data");
+var LOCK_FILE = import_path2.default.join(DATA_DIR, ".installed.lock");
 var DIST_INDEX = import_path2.default.resolve(process.cwd(), "dist", "index.html");
 var DIST_SERVER = import_path2.default.resolve(process.cwd(), "dist", "server.cjs");
 var PREBUILT_INDEX = import_path2.default.resolve(process.cwd(), "prebuilt", "index.html");
@@ -49380,10 +49433,10 @@ function readInstallLock() {
 }
 function checkDataDirWritable() {
   try {
-    if (!import_fs2.default.existsSync(DATA_DIR2)) {
-      import_fs2.default.mkdirSync(DATA_DIR2, { recursive: true });
+    if (!import_fs2.default.existsSync(DATA_DIR)) {
+      import_fs2.default.mkdirSync(DATA_DIR, { recursive: true });
     }
-    const probe = import_path2.default.join(DATA_DIR2, `.write_probe_${process.pid}_${Date.now()}`);
+    const probe = import_path2.default.join(DATA_DIR, `.write_probe_${process.pid}_${Date.now()}`);
     import_fs2.default.writeFileSync(probe, "ok", "utf8");
     import_fs2.default.unlinkSync(probe);
     return true;
@@ -49490,8 +49543,8 @@ function createInstallerRouter() {
       siteName
     };
     try {
-      if (!import_fs2.default.existsSync(DATA_DIR2)) {
-        import_fs2.default.mkdirSync(DATA_DIR2, { recursive: true });
+      if (!import_fs2.default.existsSync(DATA_DIR)) {
+        import_fs2.default.mkdirSync(DATA_DIR, { recursive: true });
       }
       import_fs2.default.writeFileSync(LOCK_FILE, JSON.stringify(lockPayload, null, 2), {
         encoding: "utf8",
@@ -53778,7 +53831,7 @@ var MODULE_SPEC_BY_ID = new Map(
   BACKUP_MODULE_SPECS.map((m) => [m.id, m])
 );
 var ALL_BACKUP_MODULE_IDS = BACKUP_MODULE_SPECS.map((m) => m.id);
-function getDataDir() {
+function getDataDir2() {
   return import_path6.default.resolve(process.cwd(), "data");
 }
 function isExcludedRootDbFile(fileName) {
@@ -53863,7 +53916,7 @@ function normalizeRequestedModuleIds(rawModules) {
   return ALL_BACKUP_MODULE_IDS.filter((id) => unique.has(id));
 }
 function getFullBackupSummary() {
-  const dataDir = getDataDir();
+  const dataDir = getDataDir2();
   const db = getDbSnapshot();
   const files = collectDataFiles(dataDir);
   const mediaTotalBytes = files.reduce((acc, f) => acc + f.sizeBytes, 0);
@@ -53953,7 +54006,7 @@ function buildSingleModuleJsonExport(moduleIdRaw) {
 function buildSelectiveBackupArchiveBuffer(requestedModules) {
   const selectedIds = normalizeRequestedModuleIds(requestedModules);
   const isFullExport = selectedIds.length === ALL_BACKUP_MODULE_IDS.length;
-  const dataDir = getDataDir();
+  const dataDir = getDataDir2();
   const db = getDbSnapshot();
   const allFiles = collectDataFiles(dataDir);
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -54074,7 +54127,7 @@ async function restoreFullBackupArchive(rawBuffer, actor) {
   if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length < 2) {
     throw new Error("Uploaded backup file is empty.");
   }
-  const dataDir = getDataDir();
+  const dataDir = getDataDir2();
   const isZipMagic = rawBuffer[0] === 80 && rawBuffer[1] === 75;
   let nextDb;
   let mode = "json_database";
@@ -70055,10 +70108,12 @@ try {
       });
     }
   });
-  router.get("/admin/server/download-hosting-package", requireAuth, requireAdminOnly, async (_req, res) => {
+  router.get("/admin/server/download-hosting-package", requireAuth, requireAdminOnly, async (req, res) => {
     let tmpZipPath = "";
     try {
       await ensureFreshHostingBundles(false);
+      getDbSnapshot();
+      const cleanInstall = req.query.clean === "1" || req.query.includeData === "0";
       const root = process.cwd();
       const dataDir = import_path7.default.resolve(root, "data");
       if (!import_fs7.default.existsSync(dataDir)) {
@@ -70072,13 +70127,21 @@ try {
         const AdmZip = require("adm-zip");
         const root = process.argv[1];
         const outFile = process.argv[2];
+        const includeData = process.argv[3] !== "0";
         const zip = new AdmZip();
-        const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4)$/i;
+        const binaryExts = /\\.(?:jpg|jpeg|png|webp|gif|woff2?|ico|mp3|mp4|apk)$/i;
         const rootFiles = [
           "app.cjs","package.json","bun.lock",".npmrc",".env.example",
           "ecosystem.config.cjs","install.sh","Dockerfile","HOSTING_INSTALL_GUIDE.md",
           "index.html","server.ts","tsconfig.json","vite.config.ts","metadata.json"
         ];
+        const isTransientDataFile = (name) => (
+          name.endsWith(".tmp") ||
+          name.startsWith(".hosting-pkg-") ||
+          name.startsWith("lottery_db.corrupt.") ||
+          name.startsWith("lottery_db.pre-restore.") ||
+          name === "startup-error.log"
+        );
         const addFileFast = (fullPath, zipFolder, overrideName) => {
           const buf = fs.readFileSync(fullPath);
           const fileName = overrideName || path.basename(fullPath);
@@ -70099,7 +70162,7 @@ try {
             const rel = relBase + "/" + item.name;
             if (item.isDirectory()) {
               walkAdd(full, rel);
-            } else if (item.isFile() && !item.name.endsWith(".map")) {
+            } else if (item.isFile() && !item.name.endsWith(".map") && !isTransientDataFile(item.name)) {
               addFileFast(full, relBase);
             }
           }
@@ -70112,7 +70175,11 @@ try {
         if (fs.existsSync(htaccessPath) && fs.statSync(htaccessPath).isFile()) {
           addFileFast(htaccessPath, "", ".htaccess.template");
         }
-        for (const d of ["dist", "prebuilt", "src", "server", "public", "database"]) {
+        const dirsToPack = ["dist", "prebuilt", "src", "server", "public", "database"];
+        if (includeData) {
+          dirsToPack.push("data");
+        }
+        for (const d of dirsToPack) {
           const p = path.join(root, d);
           if (fs.existsSync(p) && fs.statSync(p).isDirectory()) walkAdd(p, d);
         }
@@ -70121,7 +70188,7 @@ try {
       await new Promise((resolve3, reject) => {
         (0, import_child_process.execFile)(
           process.execPath,
-          ["-e", workerScript, root, tmpZipPath],
+          ["-e", workerScript, root, tmpZipPath, cleanInstall ? "0" : "1"],
           { cwd: root, timeout: 6e4, maxBuffer: 4 * 1024 * 1024 },
           (err, _stdout, stderr) => {
             if (err) {
@@ -70132,8 +70199,9 @@ try {
           }
         );
       });
+      const pkgLabel = cleanInstall ? "lottery-winner-clean-install" : "lottery-winner-hosting";
       res.setHeader("Cache-Control", "no-store");
-      res.download(tmpZipPath, `lottery-winner-hosting-${stamp}.zip`, () => {
+      res.download(tmpZipPath, `${pkgLabel}-${stamp}.zip`, () => {
         if (tmpZipPath && import_fs7.default.existsSync(tmpZipPath)) {
           import_fs7.default.unlink(tmpZipPath, () => void 0);
         }

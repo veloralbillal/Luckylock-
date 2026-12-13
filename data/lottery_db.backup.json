@@ -10660,7 +10660,7 @@
     "matchTimeoutSeconds": 300,
     "remoteSyncEnabled": true,
     "remoteViewUrl": "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
-    "lastSyncedAt": "2026-12-11T16:13:41.095Z",
+    "lastSyncedAt": "2026-12-12T00:54:27.501Z",
     "lastSyncStatus": "ok",
     "lastSyncMessage": "Connected (13 SMS on remote, all up to date)",
     "devices": [
@@ -11064,7 +11064,7 @@
       "updatedAt": "2026-12-10 10:20:00",
       "remoteViewUrl": "https://mock-public.veloralbillal.top/sms-view.php?key=agk_B5qIFGFu-TeCy9Y_VUcMp5K19RkKG9c7",
       "remoteSyncEnabled": true,
-      "lastSyncedAt": "2026-12-11T16:14:33.689Z",
+      "lastSyncedAt": "2026-12-12T00:55:30.158Z",
       "lastSyncStatus": "error",
       "lastSyncMessage": "fetch failed"
     }
