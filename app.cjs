@@ -15,10 +15,35 @@ if (!process.env.UV_THREADPOOL_SIZE) {
   process.env.UV_THREADPOOL_SIZE = "2";
 }
 
+const writeStartupStatus = (status, details) => {
+  try {
+    const dataDir = path.resolve(__dirname, "data");
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const lines = [
+      `timestamp=${new Date().toISOString()}`,
+      `status=${status}`,
+      `node=${process.version}`,
+      `cwd=${process.cwd()}`,
+      `port=${process.env.PORT || "(unset -> 3000)"}`,
+      `passenger=${typeof globalThis.PhusionPassenger !== "undefined" ? "yes" : process.env.PASSENGER_APP_ENV || "no"}`,
+      `lsnode=${process.env.LSNODE_ROOT || process.env.LSNODE_SOCKET || "no"}`,
+      details ? `details=${details}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    fs.writeFileSync(path.join(dataDir, "startup-status.txt"), lines + "\n", "utf8");
+  } catch {
+    // Ignore status write failures on read-only filesystems
+  }
+};
+
 const logStartupMessage = (label, err) => {
   const details = err && err.stack ? err.stack : String(err || "");
   const line = `[${new Date().toISOString()}] ${label} (${process.version}):\n${details}\n\n`;
   console.error(line);
+  writeStartupStatus("ERROR", `${label}: ${details.split("\n")[0]}`);
   try {
     const dataDir = path.resolve(__dirname, "data");
     if (!fs.existsSync(dataDir)) {
@@ -96,6 +121,21 @@ function isValidBundleDir(dir) {
 
 const distCheck = isValidBundleDir(distDir);
 const prebuiltCheck = isValidBundleDir(prebuiltDir);
+
+// If an old upload left raw source index.html in the hosting document root alongside prebuilt/ or dist/,
+// remove it safely (when src/index.vite.html exists) so LiteSpeed/Apache never serves /src/main.tsx directly.
+try {
+  const rootIndex = path.join(__dirname, "index.html");
+  const viteTemplate = path.join(__dirname, "src", "index.vite.html");
+  if ((distCheck.valid || prebuiltCheck.valid) && fs.existsSync(rootIndex) && fs.existsSync(viteTemplate)) {
+    const rawHtml = fs.readFileSync(rootIndex, "utf8");
+    if (rawHtml.includes("/src/main.tsx")) {
+      fs.unlinkSync(rootIndex);
+    }
+  }
+} catch {
+  // Ignore filesystem permission issues
+}
 
 const candidates = [];
 if (distCheck.valid && prebuiltCheck.valid) {
@@ -176,6 +216,7 @@ if (candidates.length === 0) {
     try {
       require(candidate);
       booted = true;
+      writeStartupStatus("BOOTED", path.relative(__dirname, candidate));
       break;
     } catch (err) {
       lastBootError = err && err.message ? err.message : String(err);

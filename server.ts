@@ -85,21 +85,6 @@ function startServer() {
   app.disable("x-powered-by");
   app.set("trust proxy", true);
 
-  // Normalize LiteSpeed / cPanel .htaccess /__node_entry__ rewrite target back to "/"
-  app.use((req, _res, next) => {
-    if (req.url === "/__node_entry__" || req.url.startsWith("/__node_entry__?")) {
-      const nextUrl = "/" + req.url.slice("/__node_entry__".length);
-      req.url = nextUrl;
-      req.originalUrl = nextUrl;
-    } else if (req.url.startsWith("/__node_entry__/")) {
-      const nextUrl = req.url.slice("/__node_entry__".length);
-      req.url = nextUrl;
-      req.originalUrl = nextUrl;
-    }
-    next();
-  });
-
-  // Strip Passenger / LiteSpeed subpath prefix if hosted under a subdirectory
   const rawBaseUri = (
     process.env.PASSENGER_BASE_URI ||
     process.env.LSNODE_BASE_URI ||
@@ -108,20 +93,38 @@ function startServer() {
   )
     .trim()
     .replace(/\/+$/, "");
-  if (rawBaseUri && rawBaseUri !== "/") {
-    app.use((req, _res, next) => {
-      if (
-        req.url === rawBaseUri ||
-        req.url.startsWith(rawBaseUri + "/") ||
-        req.url.startsWith(rawBaseUri + "?")
-      ) {
-        const stripped = req.url.slice(rawBaseUri.length) || "/";
-        req.url = stripped;
-        req.originalUrl = stripped;
+
+  // Normalize cPanel Passenger BASE_URI and LiteSpeed .htaccess /__node_entry__ rewrite target back to app route
+  app.use((req, _res, next) => {
+    const stripPrefix = (url: string, prefix: string): string | null => {
+      if (!prefix || prefix === "/") return null;
+      if (url === prefix || url.startsWith(prefix + "?")) {
+        return "/" + url.slice(prefix.length);
       }
-      next();
-    });
-  }
+      if (url.startsWith(prefix + "/")) {
+        return url.slice(prefix.length);
+      }
+      return null;
+    };
+
+    let nextUrl = req.url;
+    const strippedBase = stripPrefix(nextUrl, rawBaseUri);
+    if (strippedBase !== null) nextUrl = strippedBase;
+
+    const strippedEntry = stripPrefix(nextUrl, "/__node_entry__");
+    if (strippedEntry !== null) nextUrl = strippedEntry;
+
+    if (rawBaseUri && rawBaseUri !== "/") {
+      const strippedBaseAfter = stripPrefix(nextUrl, rawBaseUri);
+      if (strippedBaseAfter !== null) nextUrl = strippedBaseAfter;
+    }
+
+    if (nextUrl !== req.url) {
+      req.url = nextUrl;
+      req.originalUrl = nextUrl;
+    }
+    next();
+  });
 
   const applyBaseUriToHtml = (html: string): string => {
     if (!rawBaseUri || rawBaseUri === "/") return html;

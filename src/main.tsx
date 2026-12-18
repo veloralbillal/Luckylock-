@@ -110,6 +110,10 @@ class AppErrorBoundary extends React.Component<
 }
 
 window.__lwAppMounted = true;
+try {
+  sessionStorage.removeItem("lw_boot_script_retry");
+  sessionStorage.removeItem("lw_preload_retry");
+} catch {}
 
 createRoot(document.getElementById("root")!).render(
   <AppErrorBoundary>

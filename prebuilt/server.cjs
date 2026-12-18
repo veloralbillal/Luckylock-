@@ -46791,7 +46791,13 @@ function createSeedDatabase() {
     blogPosts: createSeedBlogPosts(),
     blogComments: createSeedBlogComments(),
     agentApplications: [],
-    agentProgram: createDefaultAgentProgramConfig()
+    agentProgram: createDefaultAgentProgramConfig(),
+    seedMigrations: {
+      districtAgentsSeeded: true,
+      subAgentsSeeded: false,
+      blogPostsSeeded: true,
+      blogCommentsSeeded: true
+    }
   };
 }
 function createDefaultAgentProgramConfig() {
@@ -48099,41 +48105,37 @@ function loadDbFromDisk() {
       const defaults = getSeeded().banners.filter((b) => b.placement === "hero");
       parsed.banners = [...defaults, ...parsed.banners];
     }
-    if (!Array.isArray(parsed.shopItems) || parsed.shopItems.length === 0) {
+    if (!parsed.seedMigrations || typeof parsed.seedMigrations !== "object") {
+      parsed.seedMigrations = {};
+    }
+    const hasShopDeletionHistory = Array.isArray(parsed.auditLogs) && parsed.auditLogs.some(
+      (log) => log && (log.action === "SHOP_PRODUCT_DELETED" || log.action === "PRODUCT_DELETED")
+    );
+    if (!Array.isArray(parsed.shopItems)) {
+      parsed.shopItems = parsed.seedMigrations.shopItemsSeeded || hasShopDeletionHistory ? [] : getSeeded().shopItems;
+    } else if (parsed.shopItems.length === 0 && !parsed.seedMigrations.shopItemsSeeded && !hasShopDeletionHistory) {
       parsed.shopItems = getSeeded().shopItems;
     } else {
       const needsShopMetaUpgrade = parsed.shopItems.some(
         (item) => !item.category || !item.deliveryMode || item.isActive === void 0
       );
-      const hasEcommerceCats = parsed.shopItems.some(
-        (i) => i.category === "cyber_pack" || i.category === "physical" || i.category === "smm"
-      );
-      if (needsShopMetaUpgrade || !hasEcommerceCats) {
+      if (needsShopMetaUpgrade) {
         const seedItems = getSeeded().shopItems;
-        const existingIds = new Set(parsed.shopItems.map((i) => i.id));
-        if (needsShopMetaUpgrade) {
-          const seedById = new Map(seedItems.map((s) => [s.id, s]));
-          parsed.shopItems = parsed.shopItems.map((item) => {
-            const seedMatch = seedById.get(item.id);
-            return {
-              ...seedMatch,
-              ...item,
-              category: item.category || seedMatch?.category || "digital",
-              deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
-              imageKey: item.imageKey || seedMatch?.imageKey,
-              isActive: item.isActive ?? true
-            };
-          });
-        }
-        if (!hasEcommerceCats) {
-          for (const seedItem of seedItems) {
-            if (!existingIds.has(seedItem.id)) {
-              parsed.shopItems.push(seedItem);
-            }
-          }
-        }
+        const seedById = new Map(seedItems.map((s) => [s.id, s]));
+        parsed.shopItems = parsed.shopItems.map((item) => {
+          const seedMatch = seedById.get(item.id);
+          return {
+            ...seedMatch,
+            ...item,
+            category: item.category || seedMatch?.category || "digital",
+            deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
+            imageKey: item.imageKey || seedMatch?.imageKey,
+            isActive: item.isActive ?? true
+          };
+        });
       }
     }
+    parsed.seedMigrations.shopItemsSeeded = true;
     if (!Array.isArray(parsed.shopOrders)) {
       parsed.shopOrders = [];
     }
@@ -48152,12 +48154,25 @@ function loadDbFromDisk() {
     if (!Array.isArray(parsed.microTaskSubmissions)) {
       parsed.microTaskSubmissions = [];
     }
-    if (!Array.isArray(parsed.blogPosts) || parsed.blogPosts.length === 0) {
+    if (!parsed.seedMigrations || typeof parsed.seedMigrations !== "object") {
+      parsed.seedMigrations = {};
+    }
+    const hasAgentDeletionHistory = Array.isArray(parsed.auditLogs) && parsed.auditLogs.some(
+      (log) => log && (log.action === "AGENT_DELETED" || log.action === "SUB_AGENT_DELETED" || log.action === "AGENTS_BULK_DELETED")
+    );
+    const hasBlogDeletionHistory = Array.isArray(parsed.auditLogs) && parsed.auditLogs.some((log) => log && log.action === "BLOG_POST_DELETED");
+    if (!Array.isArray(parsed.blogPosts)) {
+      parsed.blogPosts = createSeedBlogPosts();
+    } else if (parsed.blogPosts.length === 0 && !parsed.seedMigrations.blogPostsSeeded && !hasBlogDeletionHistory) {
       parsed.blogPosts = createSeedBlogPosts();
     }
+    parsed.seedMigrations.blogPostsSeeded = true;
     if (!Array.isArray(parsed.blogComments)) {
       parsed.blogComments = createSeedBlogComments();
+    } else if (parsed.blogComments.length === 0 && !parsed.seedMigrations.blogCommentsSeeded && !hasBlogDeletionHistory) {
+      parsed.blogComments = createSeedBlogComments();
     }
+    parsed.seedMigrations.blogCommentsSeeded = true;
     if (!Array.isArray(parsed.agentApplications)) {
       parsed.agentApplications = [];
     }
@@ -48230,15 +48245,18 @@ function loadDbFromDisk() {
         parsed.liveSupport.settings = getLiveDef().settings;
       }
     }
-    if (!Array.isArray(parsed.agents) || parsed.agents.length < 64) {
+    if (!Array.isArray(parsed.agents)) {
+      parsed.agents = getSeeded().agents;
+    } else if (parsed.agents.length < 64 && !parsed.seedMigrations.districtAgentsSeeded && !hasAgentDeletionHistory) {
       const existingByDistrict = new Map(
-        (Array.isArray(parsed.agents) ? parsed.agents : []).map((a) => [a.district.toLowerCase(), a])
+        parsed.agents.map((a) => [a.district.toLowerCase(), a])
       );
       parsed.agents = getSeeded().agents.map((seedAgent) => {
         const prev = existingByDistrict.get(seedAgent.district.toLowerCase());
         return prev ? { ...seedAgent, ...prev } : seedAgent;
       });
     }
+    parsed.seedMigrations.districtAgentsSeeded = true;
     for (const agent of parsed.agents) {
       if (!agent.tier) agent.tier = "agent";
       if (!agent.status) agent.status = "active";
@@ -48246,7 +48264,7 @@ function loadDbFromDisk() {
         agent.commissionRate = agent.tier === "sub_agent" ? 2.5 : 4.5;
       }
     }
-    if (!parsed.agents.some((a) => a.tier === "sub_agent")) {
+    if (!parsed.agents.some((a) => a.tier === "sub_agent") && !parsed.seedMigrations.subAgentsSeeded && !hasAgentDeletionHistory) {
       const masterAgents = parsed.agents.filter((a) => (a.tier || "agent") === "agent");
       const subSeedSpecs = [
         { district: "Dhaka", area: "Mirpur-10, Dhaka", fullName: "Kamrul Hasan", username: "sub_dhaka_mirpur", phone: "01791-224401", cashIn: 84, cashOut: 52, online: true },
@@ -48283,6 +48301,7 @@ function loadDbFromDisk() {
         });
       });
     }
+    parsed.seedMigrations.subAgentsSeeded = true;
     if (!Array.isArray(parsed.videoPromotions)) {
       parsed.videoPromotions = [];
     }
@@ -48624,6 +48643,58 @@ function loadDbFromDisk() {
     return memoryDb;
   }
 }
+function isDiskQuotaOrSpaceError(err) {
+  if (!err || typeof err !== "object") return false;
+  const e = err;
+  const code = String(e.code || "").toUpperCase();
+  const errno = Number(e.errno);
+  const msg = String(e.message || "");
+  return code === "EDQUOT" || code === "ENOSPC" || errno === -122 || errno === 122 || errno === -28 || errno === 28 || msg.includes("-122") || /EDQUOT|ENOSPC|quota exceeded|no space left/i.test(msg);
+}
+function cleanupDatabaseArtifacts(dataDir, keepPreRestoreCount = 2) {
+  try {
+    if (!import_fs.default.existsSync(dataDir)) return;
+    const entries = import_fs.default.readdirSync(dataDir);
+    const preRestoreFiles = [];
+    const corruptFiles = [];
+    for (const name2 of entries) {
+      const fullPath = import_path.default.join(dataDir, name2);
+      if (name2 === "lottery_db.json.tmp" || name2.endsWith(".tmp")) {
+        try {
+          import_fs.default.unlinkSync(fullPath);
+        } catch {
+        }
+        continue;
+      }
+      if (name2.startsWith("lottery_db.pre-restore.") && name2.endsWith(".json")) {
+        try {
+          preRestoreFiles.push({ name: name2, mtimeMs: import_fs.default.statSync(fullPath).mtimeMs });
+        } catch {
+        }
+      } else if (name2.startsWith("lottery_db.corrupt.") && name2.endsWith(".json")) {
+        try {
+          corruptFiles.push({ name: name2, mtimeMs: import_fs.default.statSync(fullPath).mtimeMs });
+        } catch {
+        }
+      }
+    }
+    preRestoreFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of preRestoreFiles.slice(Math.max(0, keepPreRestoreCount))) {
+      try {
+        import_fs.default.unlinkSync(import_path.default.join(dataDir, old.name));
+      } catch {
+      }
+    }
+    corruptFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of corruptFiles.slice(keepPreRestoreCount === 0 ? 0 : 1)) {
+      try {
+        import_fs.default.unlinkSync(import_path.default.join(dataDir, old.name));
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
 function persistDbToDisk(db) {
   const dataDir = getDataDir();
   const dbFile = getDbFile();
@@ -48631,16 +48702,56 @@ function persistDbToDisk(db) {
   if (!import_fs.default.existsSync(dataDir)) {
     import_fs.default.mkdirSync(dataDir, { recursive: true });
   }
-  const serialized = JSON.stringify(db, null, 2);
+  cleanupDatabaseArtifacts(dataDir, 2);
   const tmpFile = `${dbFile}.tmp`;
-  import_fs.default.writeFileSync(tmpFile, serialized, "utf8");
-  if (import_fs.default.existsSync(dbFile)) {
+  const removeSafe = (filePath) => {
     try {
-      import_fs.default.copyFileSync(dbFile, dbBackupFile);
+      if (import_fs.default.existsSync(filePath)) import_fs.default.unlinkSync(filePath);
     } catch {
     }
+  };
+  try {
+    const serialized = JSON.stringify(db, null, 2);
+    import_fs.default.writeFileSync(tmpFile, serialized, "utf8");
+    if (import_fs.default.existsSync(dbFile)) {
+      try {
+        import_fs.default.copyFileSync(dbFile, dbBackupFile);
+      } catch (backupErr) {
+        if (isDiskQuotaOrSpaceError(backupErr)) {
+          removeSafe(dbBackupFile);
+        }
+      }
+    }
+    import_fs.default.renameSync(tmpFile, dbFile);
+  } catch (err) {
+    removeSafe(tmpFile);
+    if (!isDiskQuotaOrSpaceError(err)) {
+      throw err;
+    }
+    cleanupDatabaseArtifacts(dataDir, 0);
+    removeSafe(dbBackupFile);
+    const compact = JSON.stringify(db);
+    try {
+      import_fs.default.writeFileSync(tmpFile, compact, "utf8");
+      import_fs.default.renameSync(tmpFile, dbFile);
+    } catch (retryErr) {
+      removeSafe(tmpFile);
+      if (isDiskQuotaOrSpaceError(retryErr)) {
+        try {
+          import_fs.default.writeFileSync(dbFile, compact, "utf8");
+        } catch (directErr) {
+          if (isDiskQuotaOrSpaceError(directErr)) {
+            throw new Error(
+              "Hosting disk quota is full (EDQUOT). Free up space in cPanel File Manager / Trash or remove unused old backups, then try again."
+            );
+          }
+          throw directErr;
+        }
+      } else {
+        throw retryErr;
+      }
+    }
   }
-  import_fs.default.renameSync(tmpFile, dbFile);
   lastLoadedDbFile = dbFile;
   try {
     lastLoadedMtimeMs = import_fs.default.statSync(dbFile).mtimeMs;
@@ -61953,6 +62064,11 @@ function createApiRouter() {
         const idx = db.agents.findIndex((a) => a.id === agentId);
         if (idx === -1) throw new Error("Agent not found.");
         const [removed] = db.agents.splice(idx, 1);
+        db.seedMigrations = {
+          ...db.seedMigrations || {},
+          districtAgentsSeeded: true,
+          subAgentsSeeded: true
+        };
         for (const child of db.agents) {
           if (child.parentAgentId === agentId) {
             child.parentAgentId = null;
@@ -62014,6 +62130,11 @@ function createApiRouter() {
         const removedIds = matched.map((a) => a.id);
         const removedSet = new Set(removedIds);
         db.agents = db.agents.filter((a) => !removedSet.has(a.id));
+        db.seedMigrations = {
+          ...db.seedMigrations || {},
+          districtAgentsSeeded: true,
+          subAgentsSeeded: true
+        };
         for (const child of db.agents) {
           if (child.parentAgentId && removedSet.has(child.parentAgentId)) {
             child.parentAgentId = null;
@@ -65541,6 +65662,10 @@ function createApiRouter() {
           const idx = (db.shopItems || []).findIndex((p) => p.id === productId);
           if (idx === -1) throw new Error("Product not found.");
           db.shopItems.splice(idx, 1);
+          db.seedMigrations = {
+            ...db.seedMigrations || {},
+            shopItemsSeeded: true
+          };
         });
         broadcastChatEvent("shop:catalog_updated", {
           action: "admin_deleted",
@@ -70156,10 +70281,14 @@ try {
         isStale = true;
       }
     }
-    if (force || isStale) {
+    const hasBuildTools = import_fs7.default.existsSync(import_path7.default.join(root, "node_modules", "vite")) && import_fs7.default.existsSync(import_path7.default.join(root, "node_modules", "esbuild"));
+    if (force || isStale && hasBuildTools) {
       await runProductionBuildSync();
+    } else if (!distReady && prebuiltReady) {
+      import_fs7.default.cpSync(import_path7.default.join(root, "prebuilt"), import_path7.default.join(root, "dist"), { recursive: true });
     }
-    const html = import_fs7.default.existsSync(distIdx) ? import_fs7.default.readFileSync(distIdx, "utf8") : "";
+    const activeIdx = import_fs7.default.existsSync(distIdx) ? distIdx : prebuiltIdx;
+    const html = import_fs7.default.existsSync(activeIdx) ? import_fs7.default.readFileSync(activeIdx, "utf8") : "";
     const jsMatch = html.match(/src=["']\/assets\/([^"']+\.js)["']/i);
     return {
       bundleJsFile: jsMatch?.[1] || "index.js",
@@ -70213,7 +70342,8 @@ try {
           name.startsWith(".hosting-pkg-") ||
           name.startsWith("lottery_db.corrupt.") ||
           name.startsWith("lottery_db.pre-restore.") ||
-          name === "startup-error.log"
+          name === "startup-error.log" ||
+          name === "startup-status.txt"
         );
         const addFileFast = (fullPath, zipFolder, overrideName) => {
           const buf = fs.readFileSync(fullPath);
@@ -70232,10 +70362,16 @@ try {
         const walkAdd = (absDir, relBase) => {
           for (const item of fs.readdirSync(absDir, { withFileTypes: true })) {
             const full = path.join(absDir, item.name);
-            const rel = relBase + "/" + item.name;
+            const rel = (relBase + "/" + item.name).replace(/\\\\/g, "/");
             if (item.isDirectory()) {
+              if (rel === "public/assets/aistudio") {
+                continue;
+              }
               walkAdd(full, rel);
             } else if (item.isFile() && !item.name.endsWith(".map") && !isTransientDataFile(item.name)) {
+              if (rel.includes("/assets/aistudio/") && item.name !== "file_0000000061a48211bbd812eeabf34d07_633be4a5.png") {
+                continue;
+              }
               addFileFast(full, relBase);
             }
           }
@@ -70252,7 +70388,10 @@ try {
         if (fs.existsSync(htaccessPath) && fs.statSync(htaccessPath).isFile()) {
           addFileFast(htaccessPath, "", ".htaccess.template");
         }
-        const dirsToPack = ["dist", "prebuilt", "src", "server", "public", "database"];
+        const hasPrebuilt = fs.existsSync(path.join(root, "prebuilt", "server.cjs")) && fs.existsSync(path.join(root, "prebuilt", "index.html"));
+        const dirsToPack = hasPrebuilt
+          ? ["prebuilt", "src", "server", "public", "database"]
+          : ["dist", "prebuilt", "src", "server", "public", "database"];
         if (includeData) {
           dirsToPack.push("data");
         }
@@ -74677,6 +74816,11 @@ If you did not request this Cash-Out, do NOT share this code with anyone.`
         }
         const title = target.title;
         db.blogPosts = db.blogPosts.filter((p) => p.id !== postId);
+        db.seedMigrations = {
+          ...db.seedMigrations || {},
+          blogPostsSeeded: true,
+          blogCommentsSeeded: true
+        };
         if (Array.isArray(db.blogComments)) {
           db.blogComments = db.blogComments.filter((c) => c.postId !== postId);
         }
@@ -75792,29 +75936,33 @@ function startServer() {
   const app = (0, import_express4.default)();
   app.disable("x-powered-by");
   app.set("trust proxy", true);
+  const rawBaseUri = (process.env.PASSENGER_BASE_URI || process.env.LSNODE_BASE_URI || process.env.BASE_URI || "").trim().replace(/\/+$/, "");
   app.use((req, _res, next) => {
-    if (req.url === "/__node_entry__" || req.url.startsWith("/__node_entry__?")) {
-      const nextUrl = "/" + req.url.slice("/__node_entry__".length);
-      req.url = nextUrl;
-      req.originalUrl = nextUrl;
-    } else if (req.url.startsWith("/__node_entry__/")) {
-      const nextUrl = req.url.slice("/__node_entry__".length);
+    const stripPrefix = (url, prefix) => {
+      if (!prefix || prefix === "/") return null;
+      if (url === prefix || url.startsWith(prefix + "?")) {
+        return "/" + url.slice(prefix.length);
+      }
+      if (url.startsWith(prefix + "/")) {
+        return url.slice(prefix.length);
+      }
+      return null;
+    };
+    let nextUrl = req.url;
+    const strippedBase = stripPrefix(nextUrl, rawBaseUri);
+    if (strippedBase !== null) nextUrl = strippedBase;
+    const strippedEntry = stripPrefix(nextUrl, "/__node_entry__");
+    if (strippedEntry !== null) nextUrl = strippedEntry;
+    if (rawBaseUri && rawBaseUri !== "/") {
+      const strippedBaseAfter = stripPrefix(nextUrl, rawBaseUri);
+      if (strippedBaseAfter !== null) nextUrl = strippedBaseAfter;
+    }
+    if (nextUrl !== req.url) {
       req.url = nextUrl;
       req.originalUrl = nextUrl;
     }
     next();
   });
-  const rawBaseUri = (process.env.PASSENGER_BASE_URI || process.env.LSNODE_BASE_URI || process.env.BASE_URI || "").trim().replace(/\/+$/, "");
-  if (rawBaseUri && rawBaseUri !== "/") {
-    app.use((req, _res, next) => {
-      if (req.url === rawBaseUri || req.url.startsWith(rawBaseUri + "/") || req.url.startsWith(rawBaseUri + "?")) {
-        const stripped = req.url.slice(rawBaseUri.length) || "/";
-        req.url = stripped;
-        req.originalUrl = stripped;
-      }
-      next();
-    });
-  }
   const applyBaseUriToHtml = (html) => {
     if (!rawBaseUri || rawBaseUri === "/") return html;
     return html.replace(/(href|src)=["']\/(assets\/|src\/assets\/|manifest\.webmanifest|icon\.svg|apple-touch-icon\.png|og-share-cover\.jpg|pwa-[^"']+|sw\.js)/g, `$1="${rawBaseUri}/$2`).replace(/content=["']\/(og-share-cover\.jpg)/g, `content="${rawBaseUri}/$1`);

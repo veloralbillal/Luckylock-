@@ -1552,6 +1552,13 @@ export interface LotteryDatabase {
   agentSmsLogs?: AgentSmsLogRecord[];
   agentApplications?: AgentApplication[];
   agentProgram?: AgentProgramConfig;
+  seedMigrations?: {
+    districtAgentsSeeded?: boolean;
+    subAgentsSeeded?: boolean;
+    blogPostsSeeded?: boolean;
+    blogCommentsSeeded?: boolean;
+    shopItemsSeeded?: boolean;
+  };
 }
 
 export interface SmsDeviceRecord {

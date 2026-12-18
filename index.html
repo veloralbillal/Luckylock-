@@ -91,6 +91,37 @@
           Promise.all(tasks).then(finish, finish);
         }
 
+        function attemptNodeEntryRedirect() {
+          var p = window.location.pathname || "/";
+          var probePath =
+            p && p !== "/" && p !== "/index.html" && p !== "/__node_entry__"
+              ? "/__node_entry__" + p
+              : "/__node_entry__";
+          return fetch(probePath, {
+            method: "GET",
+            cache: "no-store",
+            headers: { Accept: "text/html" },
+          })
+            .then(function (r) {
+              var ct = (r && r.headers && r.headers.get("content-type")) || "";
+              if (r && r.ok && ct.toLowerCase().indexOf("text/html") !== -1) {
+                return r.text().then(function (html) {
+                  if (html && html.indexOf(srcEntryToken) === -1) {
+                    window.location.replace(
+                      probePath + (window.location.search || "") + (window.location.hash || "")
+                    );
+                    return true;
+                  }
+                  return false;
+                });
+              }
+              return false;
+            })
+            .catch(function () {
+              return false;
+            });
+        }
+
         function showBootFailure(reason) {
           if (window.__lwAppMounted) return;
           var root = document.getElementById("root");
@@ -107,46 +138,64 @@
           var btn = document.getElementById("lw-clear-reload");
           if (btn) {
             btn.onclick = function () {
+              try {
+                sessionStorage.removeItem("lw_boot_script_retry");
+              } catch (e) {}
               var currentPath =
-                window.location.pathname && window.location.pathname !== "/index.html"
+                window.location.pathname &&
+                window.location.pathname !== "/index.html" &&
+                window.location.pathname !== "/__node_entry__"
                   ? window.location.pathname
                   : "/";
               if (!isStaticSourceTrap) {
                 clearAndReload(currentPath);
                 return;
               }
-              fetch("/home", { method: "GET", cache: "no-store", headers: { Accept: "text/html" } })
-                .then(function (r) {
-                  var ct = (r && r.headers && r.headers.get("content-type")) || "";
-                  if (r && r.ok && ct.toLowerCase().indexOf("text/html") !== -1) {
-                    clearAndReload("/home");
-                  } else {
-                    clearAndReload("/");
-                  }
-                })
-                .catch(function () {
-                  clearAndReload("/");
-                });
+              attemptNodeEntryRedirect().then(function (redirected) {
+                if (!redirected) clearAndReload(currentPath);
+              });
             };
           }
         }
 
         if (isStaticSourceTrap) {
-          var p = window.location.pathname || "/";
-          if (p === "/" || p === "/index.html") {
-            fetch("/home", { method: "GET", cache: "no-store", headers: { Accept: "text/html" } })
-              .then(function (r) {
-                var ct = (r && r.headers && r.headers.get("content-type")) || "";
-                if (r && r.ok && ct.toLowerCase().indexOf("text/html") !== -1) {
-                  return r.text().then(function (html) {
-                    if (html && html.indexOf(srcEntryToken) === -1) {
-                      window.location.replace("/home" + (window.location.search || "") + (window.location.hash || ""));
-                    }
-                  });
-                }
-              })
-              .catch(function () {});
-          }
+          attemptNodeEntryRedirect().then(function (redirected) {
+            if (!redirected) {
+              window.setTimeout(function () {
+                if (!window.__lwAppMounted) attemptNodeEntryRedirect();
+              }, 1400);
+            }
+          });
+        }
+
+        function scheduleTransientScriptRetry(failedSrc) {
+          try {
+            var key = "lw_boot_script_retry";
+            var raw = sessionStorage.getItem(key);
+            var state = raw ? JSON.parse(raw) : { count: 0, ts: 0 };
+            var now = Date.now();
+            if (!state || typeof state.count !== "number" || now - (state.ts || 0) > 20000) {
+              state = { count: 0, ts: now };
+            }
+            if (state.count < 2) {
+              state.count += 1;
+              state.ts = now;
+              sessionStorage.setItem(key, JSON.stringify(state));
+              var hint = document.getElementById("lw-boot-hint");
+              if (hint) {
+                hint.style.display = "block";
+                hint.textContent = "Server warming up — reconnecting automatically...";
+              }
+              window.setTimeout(function () {
+                if (window.__lwAppMounted) return;
+                window.location.reload();
+              }, 1200 * state.count);
+              return true;
+            }
+          } catch (e) {}
+          bootErr = "Failed to load script: " + failedSrc;
+          showBootFailure(bootErr);
+          return false;
         }
 
         window.addEventListener(
@@ -159,8 +208,10 @@
             }
             var target = ev && ev.target;
             if (target && target.tagName === "SCRIPT" && target.src) {
-              bootErr = "Failed to load script: " + target.src;
-              showBootFailure(bootErr);
+              if (isStaticSourceTrap && target.src.indexOf(srcEntryToken) !== -1) {
+                return;
+              }
+              scheduleTransientScriptRetry(target.src);
             }
           },
           true
@@ -191,7 +242,10 @@
             if (retryBtn) {
               retryBtn.style.display = "inline-block";
               retryBtn.onclick = function () {
-                var p = window.location.pathname && window.location.pathname !== "/index.html" ? window.location.pathname : "/";
+                var p =
+                  window.location.pathname && window.location.pathname !== "/index.html"
+                    ? window.location.pathname
+                    : "/";
                 clearAndReload(p);
               };
             }
@@ -201,12 +255,12 @@
         window.setTimeout(function () {
           if (window.__lwAppMounted) return;
           var reason = isStaticSourceTrap
-            ? "Hosting served source index.html instead of Node.js app (app.cjs). Click below to open app."
+            ? "Hosting served raw source index.html instead of Node.js (app.cjs). Delete root index.html in File Manager, check .htaccess rewrite rules from .htaccess.template, and Restart Node.js App in cPanel."
             : bootErr
             ? bootErr
             : "App bundle is taking longer than expected. Clear cache and reload.";
           showBootFailure(reason);
-        }, isStaticSourceTrap ? 2500 : 45000);
+        }, isStaticSourceTrap ? 4000 : 45000);
       })();
     </script>
   </body>

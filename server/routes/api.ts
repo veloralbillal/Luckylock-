@@ -7132,6 +7132,11 @@ export function createApiRouter() {
         const idx = db.agents.findIndex((a) => a.id === agentId);
         if (idx === -1) throw new Error("Agent not found.");
         const [removed] = db.agents.splice(idx, 1);
+        db.seedMigrations = {
+          ...(db.seedMigrations || {}),
+          districtAgentsSeeded: true,
+          subAgentsSeeded: true,
+        };
         for (const child of db.agents) {
           if (child.parentAgentId === agentId) {
             child.parentAgentId = null;
@@ -7198,6 +7203,11 @@ export function createApiRouter() {
         const removedSet = new Set(removedIds);
 
         db.agents = db.agents.filter((a) => !removedSet.has(a.id));
+        db.seedMigrations = {
+          ...(db.seedMigrations || {}),
+          districtAgentsSeeded: true,
+          subAgentsSeeded: true,
+        };
         for (const child of db.agents) {
           if (child.parentAgentId && removedSet.has(child.parentAgentId)) {
             child.parentAgentId = null;
@@ -11761,6 +11771,10 @@ export function createApiRouter() {
           const idx = (db.shopItems || []).findIndex((p) => p.id === productId);
           if (idx === -1) throw new Error("Product not found.");
           db.shopItems.splice(idx, 1);
+          db.seedMigrations = {
+            ...(db.seedMigrations || {}),
+            shopItemsSeeded: true,
+          };
         });
         broadcastChatEvent("shop:catalog_updated", {
           action: "admin_deleted",
@@ -17065,11 +17079,18 @@ try {
       }
     }
 
-    if (force || isStale) {
+    const hasBuildTools =
+      fs.existsSync(path.join(root, "node_modules", "vite")) &&
+      fs.existsSync(path.join(root, "node_modules", "esbuild"));
+
+    if (force || (isStale && hasBuildTools)) {
       await runProductionBuildSync();
+    } else if (!distReady && prebuiltReady) {
+      fs.cpSync(path.join(root, "prebuilt"), path.join(root, "dist"), { recursive: true });
     }
 
-    const html = fs.existsSync(distIdx) ? fs.readFileSync(distIdx, "utf8") : "";
+    const activeIdx = fs.existsSync(distIdx) ? distIdx : prebuiltIdx;
+    const html = fs.existsSync(activeIdx) ? fs.readFileSync(activeIdx, "utf8") : "";
     const jsMatch = html.match(/src=["']\/assets\/([^"']+\.js)["']/i);
     return {
       bundleJsFile: jsMatch?.[1] || "index.js",
@@ -17127,7 +17148,8 @@ try {
           name.startsWith(".hosting-pkg-") ||
           name.startsWith("lottery_db.corrupt.") ||
           name.startsWith("lottery_db.pre-restore.") ||
-          name === "startup-error.log"
+          name === "startup-error.log" ||
+          name === "startup-status.txt"
         );
         const addFileFast = (fullPath, zipFolder, overrideName) => {
           const buf = fs.readFileSync(fullPath);
@@ -17146,10 +17168,16 @@ try {
         const walkAdd = (absDir, relBase) => {
           for (const item of fs.readdirSync(absDir, { withFileTypes: true })) {
             const full = path.join(absDir, item.name);
-            const rel = relBase + "/" + item.name;
+            const rel = (relBase + "/" + item.name).replace(/\\\\/g, "/");
             if (item.isDirectory()) {
+              if (rel === "public/assets/aistudio") {
+                continue;
+              }
               walkAdd(full, rel);
             } else if (item.isFile() && !item.name.endsWith(".map") && !isTransientDataFile(item.name)) {
+              if (rel.includes("/assets/aistudio/") && item.name !== "file_0000000061a48211bbd812eeabf34d07_633be4a5.png") {
+                continue;
+              }
               addFileFast(full, relBase);
             }
           }
@@ -17166,7 +17194,10 @@ try {
         if (fs.existsSync(htaccessPath) && fs.statSync(htaccessPath).isFile()) {
           addFileFast(htaccessPath, "", ".htaccess.template");
         }
-        const dirsToPack = ["dist", "prebuilt", "src", "server", "public", "database"];
+        const hasPrebuilt = fs.existsSync(path.join(root, "prebuilt", "server.cjs")) && fs.existsSync(path.join(root, "prebuilt", "index.html"));
+        const dirsToPack = hasPrebuilt
+          ? ["prebuilt", "src", "server", "public", "database"]
+          : ["dist", "prebuilt", "src", "server", "public", "database"];
         if (includeData) {
           dirsToPack.push("data");
         }
@@ -22658,6 +22689,11 @@ try {
         }
         const title = target.title;
         db.blogPosts = db.blogPosts.filter((p) => p.id !== postId);
+        db.seedMigrations = {
+          ...(db.seedMigrations || {}),
+          blogPostsSeeded: true,
+          blogCommentsSeeded: true,
+        };
         if (Array.isArray(db.blogComments)) {
           db.blogComments = db.blogComments.filter((c) => c.postId !== postId);
         }

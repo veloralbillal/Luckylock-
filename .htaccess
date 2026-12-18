@@ -1,6 +1,6 @@
 # Lottery Winner - cPanel / LiteSpeed / Apache Node.js Configuration
-# IMPORTANT: Do NOT add "RewriteRule ^(.*)$ app.cjs" (Apache/LiteSpeed serves app.cjs 7.25KB as a file download named "home"),
-# and do NOT block app.cjs or use Options -Indexes + DirectoryIndex disabled (returns 403 Forbidden on "/").
+# IMPORTANT: Keep your "# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION BEGIN ... END" block above this section in cPanel!
+# Never use "RewriteRule ^(.*)$ app.cjs" (Apache/LiteSpeed serves app.cjs as a file download instead of executing Node.js).
 # After uploading, open cPanel -> Setup Node.js App -> Save -> Restart.
 
 <FilesMatch "^\.env(\..*)?$">
@@ -15,5 +15,22 @@
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
+
+  # Block direct web access to private server/data directories and raw config/entry files
   RewriteRule ^(data|server|\.git|\.aistudio)(/|$) - [F,L,NC]
+  RewriteRule ^(app\.cjs|server\.ts|server\.cjs|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts|ecosystem\.config\.cjs|install\.sh|Dockerfile)$ - [F,L,NC]
+
+  # Allow cPanel AutoSSL / Let's Encrypt validation
+  RewriteRule ^\.well-known/ - [L]
+
+  # Prevent internal rewrite loop once forwarded to Node.js entrypoint
+  RewriteRule ^(__node_entry__)(/|$) - [L]
+
+  # Forward root, raw index.html, /src/*, and all virtual routes/API/assets to Node.js (server.ts strips /__node_entry__)
+  RewriteRule ^$ /__node_entry__ [L,QSA]
+  RewriteRule ^index\.html$ /__node_entry__ [L,QSA]
+  RewriteRule ^src/ /__node_entry__/$0 [L,QSA]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^(.*)$ /__node_entry__/$1 [L,QSA]
 </IfModule>

@@ -51,10 +51,15 @@ echo "[...] Installing dependencies..."
 npm install --legacy-peer-deps --no-audit --no-fund
 
 echo "[...] Building frontend and production server..."
+CREATED_TEMP_INDEX=0
 if [ ! -f index.html ] && [ -f src/index.vite.html ]; then
   cp src/index.vite.html index.html
+  CREATED_TEMP_INDEX=1
 fi
 npm run build
+if [ "$CREATED_TEMP_INDEX" = "1" ] && [ -f index.html ] && [ -f src/index.vite.html ]; then
+  rm -f index.html
+fi
 
 # 5. Start with PM2 if available, otherwise display direct start command
 if command -v pm2 >/dev/null 2>&1; then

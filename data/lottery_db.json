@@ -10660,16 +10660,16 @@
     "matchTimeoutSeconds": 300,
     "remoteSyncEnabled": true,
     "remoteViewUrl": "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
-    "lastSyncedAt": "2026-12-13T13:49:31.143Z",
+    "lastSyncedAt": "2026-12-18T02:13:10.661Z",
     "lastSyncStatus": "ok",
-    "lastSyncMessage": "Connected (13 SMS on remote, all up to date)",
+    "lastSyncMessage": "Connected (14 SMS on remote, all up to date)",
     "devices": [
       {
         "device": "25062RN2DA",
-        "lastSender": "bKash",
-        "lastMessage": ".44. TrxID DLB6P31AK2 at 11/12/2026 20:20",
-        "lastSeenAt": "2026-12-11 20:20:19",
-        "smsCount": 21,
+        "lastSender": "TEST",
+        "lastMessage": "Test SMS from SMS Forwarder app",
+        "lastSeenAt": "2026-12-17 12:38:13",
+        "smsCount": 22,
         "source": "remote_sync"
       },
       {
@@ -10684,6 +10684,17 @@
     "updatedAt": "2026-12-06T07:39:13.151Z"
   },
   "smsLogs": [
+    {
+      "id": "sms_mxr7sb5i_140aeb1a",
+      "receivedAt": "2026-12-17 12:38:13",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-17T07:04:52.087Z"
+    },
     {
       "id": "sms_mxj2pgr7_4aef38fc",
       "receivedAt": "2026-12-11 20:20:19",
@@ -11064,7 +11075,7 @@
       "updatedAt": "2026-12-10 10:20:00",
       "remoteViewUrl": "https://mock-public.veloralbillal.top/sms-view.php?key=agk_B5qIFGFu-TeCy9Y_VUcMp5K19RkKG9c7",
       "remoteSyncEnabled": true,
-      "lastSyncedAt": "2026-12-13T13:50:19.092Z",
+      "lastSyncedAt": "2026-12-18T02:13:40.126Z",
       "lastSyncStatus": "error",
       "lastSyncMessage": "fetch failed"
     }
@@ -11112,5 +11123,12 @@
       "matchedAction": null,
       "createdAt": "2026-12-10T10:49:28.589Z"
     }
-  ]
+  ],
+  "seedMigrations": {
+    "blogPostsSeeded": true,
+    "blogCommentsSeeded": true,
+    "districtAgentsSeeded": true,
+    "subAgentsSeeded": true,
+    "shopItemsSeeded": true
+  }
 }

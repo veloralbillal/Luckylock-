@@ -1327,6 +1327,12 @@ function createSeedDatabase(): LotteryDatabase {
     blogComments: createSeedBlogComments(),
     agentApplications: [],
     agentProgram: createDefaultAgentProgramConfig(),
+    seedMigrations: {
+      districtAgentsSeeded: true,
+      subAgentsSeeded: false,
+      blogPostsSeeded: true,
+      blogCommentsSeeded: true,
+    },
   };
 }
 
@@ -2691,41 +2697,43 @@ function loadDbFromDisk(): LotteryDatabase {
       const defaults = getSeeded().banners.filter((b) => b.placement === "hero");
       parsed.banners = [...defaults, ...parsed.banners];
     }
-    if (!Array.isArray(parsed.shopItems) || parsed.shopItems.length === 0) {
+    if (!parsed.seedMigrations || typeof parsed.seedMigrations !== "object") {
+      parsed.seedMigrations = {};
+    }
+    const hasShopDeletionHistory =
+      Array.isArray(parsed.auditLogs) &&
+      parsed.auditLogs.some(
+        (log) => log && (log.action === "SHOP_PRODUCT_DELETED" || log.action === "PRODUCT_DELETED")
+      );
+    if (!Array.isArray(parsed.shopItems)) {
+      parsed.shopItems = parsed.seedMigrations.shopItemsSeeded || hasShopDeletionHistory ? [] : getSeeded().shopItems;
+    } else if (
+      parsed.shopItems.length === 0 &&
+      !parsed.seedMigrations.shopItemsSeeded &&
+      !hasShopDeletionHistory
+    ) {
       parsed.shopItems = getSeeded().shopItems;
     } else {
       const needsShopMetaUpgrade = parsed.shopItems.some(
         (item) => !item.category || !item.deliveryMode || item.isActive === undefined
       );
-      const hasEcommerceCats = parsed.shopItems.some(
-        (i) => i.category === "cyber_pack" || i.category === "physical" || i.category === "smm"
-      );
-      if (needsShopMetaUpgrade || !hasEcommerceCats) {
+      if (needsShopMetaUpgrade) {
         const seedItems = getSeeded().shopItems;
-        const existingIds = new Set(parsed.shopItems.map((i) => i.id));
-        if (needsShopMetaUpgrade) {
-          const seedById = new Map(seedItems.map((s) => [s.id, s]));
-          parsed.shopItems = parsed.shopItems.map((item) => {
-            const seedMatch = seedById.get(item.id);
-            return {
-              ...seedMatch,
-              ...item,
-              category: item.category || seedMatch?.category || "digital",
-              deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
-              imageKey: item.imageKey || seedMatch?.imageKey,
-              isActive: item.isActive ?? true,
-            };
-          });
-        }
-        if (!hasEcommerceCats) {
-          for (const seedItem of seedItems) {
-            if (!existingIds.has(seedItem.id)) {
-              parsed.shopItems.push(seedItem);
-            }
-          }
-        }
+        const seedById = new Map(seedItems.map((s) => [s.id, s]));
+        parsed.shopItems = parsed.shopItems.map((item) => {
+          const seedMatch = seedById.get(item.id);
+          return {
+            ...seedMatch,
+            ...item,
+            category: item.category || seedMatch?.category || "digital",
+            deliveryMode: item.deliveryMode || seedMatch?.deliveryMode || "auto_email",
+            imageKey: item.imageKey || seedMatch?.imageKey,
+            isActive: item.isActive ?? true,
+          };
+        });
       }
     }
+    parsed.seedMigrations.shopItemsSeeded = true;
     if (!Array.isArray(parsed.shopOrders)) {
       parsed.shopOrders = [];
     }
@@ -2744,12 +2752,41 @@ function loadDbFromDisk(): LotteryDatabase {
     if (!Array.isArray(parsed.microTaskSubmissions)) {
       parsed.microTaskSubmissions = [];
     }
-    if (!Array.isArray(parsed.blogPosts) || parsed.blogPosts.length === 0) {
+    if (!parsed.seedMigrations || typeof parsed.seedMigrations !== "object") {
+      parsed.seedMigrations = {};
+    }
+    const hasAgentDeletionHistory =
+      Array.isArray(parsed.auditLogs) &&
+      parsed.auditLogs.some(
+        (log) =>
+          log &&
+          (log.action === "AGENT_DELETED" ||
+            log.action === "SUB_AGENT_DELETED" ||
+            log.action === "AGENTS_BULK_DELETED")
+      );
+    const hasBlogDeletionHistory =
+      Array.isArray(parsed.auditLogs) &&
+      parsed.auditLogs.some((log) => log && log.action === "BLOG_POST_DELETED");
+    if (!Array.isArray(parsed.blogPosts)) {
+      parsed.blogPosts = createSeedBlogPosts();
+    } else if (
+      parsed.blogPosts.length === 0 &&
+      !parsed.seedMigrations.blogPostsSeeded &&
+      !hasBlogDeletionHistory
+    ) {
       parsed.blogPosts = createSeedBlogPosts();
     }
+    parsed.seedMigrations.blogPostsSeeded = true;
     if (!Array.isArray(parsed.blogComments)) {
       parsed.blogComments = createSeedBlogComments();
+    } else if (
+      parsed.blogComments.length === 0 &&
+      !parsed.seedMigrations.blogCommentsSeeded &&
+      !hasBlogDeletionHistory
+    ) {
+      parsed.blogComments = createSeedBlogComments();
     }
+    parsed.seedMigrations.blogCommentsSeeded = true;
     if (!Array.isArray(parsed.agentApplications)) {
       parsed.agentApplications = [];
     }
@@ -2823,15 +2860,22 @@ function loadDbFromDisk(): LotteryDatabase {
         parsed.liveSupport.settings = getLiveDef().settings;
       }
     }
-    if (!Array.isArray(parsed.agents) || parsed.agents.length < 64) {
+    if (!Array.isArray(parsed.agents)) {
+      parsed.agents = getSeeded().agents;
+    } else if (
+      parsed.agents.length < 64 &&
+      !parsed.seedMigrations.districtAgentsSeeded &&
+      !hasAgentDeletionHistory
+    ) {
       const existingByDistrict = new Map(
-        (Array.isArray(parsed.agents) ? parsed.agents : []).map((a) => [a.district.toLowerCase(), a])
+        parsed.agents.map((a) => [a.district.toLowerCase(), a])
       );
       parsed.agents = getSeeded().agents.map((seedAgent) => {
         const prev = existingByDistrict.get(seedAgent.district.toLowerCase());
         return prev ? { ...seedAgent, ...prev } : seedAgent;
       });
     }
+    parsed.seedMigrations.districtAgentsSeeded = true;
     for (const agent of parsed.agents) {
       if (!agent.tier) agent.tier = "agent";
       if (!agent.status) agent.status = "active";
@@ -2839,7 +2883,11 @@ function loadDbFromDisk(): LotteryDatabase {
         agent.commissionRate = agent.tier === "sub_agent" ? 2.5 : 4.5;
       }
     }
-    if (!parsed.agents.some((a) => a.tier === "sub_agent")) {
+    if (
+      !parsed.agents.some((a) => a.tier === "sub_agent") &&
+      !parsed.seedMigrations.subAgentsSeeded &&
+      !hasAgentDeletionHistory
+    ) {
       const masterAgents = parsed.agents.filter((a) => (a.tier || "agent") === "agent");
       const subSeedSpecs = [
         { district: "Dhaka", area: "Mirpur-10, Dhaka", fullName: "Kamrul Hasan", username: "sub_dhaka_mirpur", phone: "01791-224401", cashIn: 84, cashOut: 52, online: true },
@@ -2878,6 +2926,7 @@ function loadDbFromDisk(): LotteryDatabase {
         });
       });
     }
+    parsed.seedMigrations.subAgentsSeeded = true;
     if (!Array.isArray(parsed.videoPromotions)) {
       parsed.videoPromotions = [];
     }
@@ -3256,6 +3305,78 @@ function loadDbFromDisk(): LotteryDatabase {
   }
 }
 
+function isDiskQuotaOrSpaceError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; errno?: unknown; message?: unknown };
+  const code = String(e.code || "").toUpperCase();
+  const errno = Number(e.errno);
+  const msg = String(e.message || "");
+  return (
+    code === "EDQUOT" ||
+    code === "ENOSPC" ||
+    errno === -122 ||
+    errno === 122 ||
+    errno === -28 ||
+    errno === 28 ||
+    msg.includes("-122") ||
+    /EDQUOT|ENOSPC|quota exceeded|no space left/i.test(msg)
+  );
+}
+
+function cleanupDatabaseArtifacts(dataDir: string, keepPreRestoreCount = 2) {
+  try {
+    if (!fs.existsSync(dataDir)) return;
+    const entries = fs.readdirSync(dataDir);
+    const preRestoreFiles: { name: string; mtimeMs: number }[] = [];
+    const corruptFiles: { name: string; mtimeMs: number }[] = [];
+
+    for (const name of entries) {
+      const fullPath = path.join(dataDir, name);
+      if (name === "lottery_db.json.tmp" || name.endsWith(".tmp")) {
+        try {
+          fs.unlinkSync(fullPath);
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      if (name.startsWith("lottery_db.pre-restore.") && name.endsWith(".json")) {
+        try {
+          preRestoreFiles.push({ name, mtimeMs: fs.statSync(fullPath).mtimeMs });
+        } catch {
+          // ignore
+        }
+      } else if (name.startsWith("lottery_db.corrupt.") && name.endsWith(".json")) {
+        try {
+          corruptFiles.push({ name, mtimeMs: fs.statSync(fullPath).mtimeMs });
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    preRestoreFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of preRestoreFiles.slice(Math.max(0, keepPreRestoreCount))) {
+      try {
+        fs.unlinkSync(path.join(dataDir, old.name));
+      } catch {
+        // ignore
+      }
+    }
+
+    corruptFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of corruptFiles.slice(keepPreRestoreCount === 0 ? 0 : 1)) {
+      try {
+        fs.unlinkSync(path.join(dataDir, old.name));
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // Non-fatal cleanup error
+  }
+}
+
 function persistDbToDisk(db: LotteryDatabase) {
   const dataDir = getDataDir();
   const dbFile = getDbFile();
@@ -3263,17 +3384,63 @@ function persistDbToDisk(db: LotteryDatabase) {
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
-  const serialized = JSON.stringify(db, null, 2);
+  cleanupDatabaseArtifacts(dataDir, 2);
+
   const tmpFile = `${dbFile}.tmp`;
-  fs.writeFileSync(tmpFile, serialized, "utf8");
-  if (fs.existsSync(dbFile)) {
+  const removeSafe = (filePath: string) => {
     try {
-      fs.copyFileSync(dbFile, dbBackupFile);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     } catch {
-      // Non-fatal if backup copy cannot be written
+      // ignore
+    }
+  };
+
+  try {
+    const serialized = JSON.stringify(db, null, 2);
+    fs.writeFileSync(tmpFile, serialized, "utf8");
+    if (fs.existsSync(dbFile)) {
+      try {
+        fs.copyFileSync(dbFile, dbBackupFile);
+      } catch (backupErr) {
+        if (isDiskQuotaOrSpaceError(backupErr)) {
+          removeSafe(dbBackupFile);
+        }
+      }
+    }
+    fs.renameSync(tmpFile, dbFile);
+  } catch (err) {
+    removeSafe(tmpFile);
+    if (!isDiskQuotaOrSpaceError(err)) {
+      throw err;
+    }
+
+    // Hosting disk quota tight (EDQUOT -122): reclaim space from backup/artifacts & write compact JSON
+    cleanupDatabaseArtifacts(dataDir, 0);
+    removeSafe(dbBackupFile);
+
+    const compact = JSON.stringify(db);
+    try {
+      fs.writeFileSync(tmpFile, compact, "utf8");
+      fs.renameSync(tmpFile, dbFile);
+    } catch (retryErr) {
+      removeSafe(tmpFile);
+      if (isDiskQuotaOrSpaceError(retryErr)) {
+        try {
+          fs.writeFileSync(dbFile, compact, "utf8");
+        } catch (directErr) {
+          if (isDiskQuotaOrSpaceError(directErr)) {
+            throw new Error(
+              "Hosting disk quota is full (EDQUOT). Free up space in cPanel File Manager / Trash or remove unused old backups, then try again."
+            );
+          }
+          throw directErr;
+        }
+      } else {
+        throw retryErr;
+      }
     }
   }
-  fs.renameSync(tmpFile, dbFile);
+
   lastLoadedDbFile = dbFile;
   try {
     lastLoadedMtimeMs = fs.statSync(dbFile).mtimeMs;

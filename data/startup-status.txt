@@ -1,0 +1,8 @@
+timestamp=2026-12-17T04:24:55.579Z
+status=BOOTED
+node=v22.24.0
+cwd=/app/applet
+port=3499
+passenger=no
+lsnode=/tmp
+details=prebuilt/server.cjs
