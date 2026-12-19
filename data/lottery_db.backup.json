@@ -10660,16 +10660,16 @@
     "matchTimeoutSeconds": 300,
     "remoteSyncEnabled": true,
     "remoteViewUrl": "https://api.veloralbillal.top/sms-view.php?key=HSJZzuaM-FqvesVRdZszidpf_unwf86m",
-    "lastSyncedAt": "2026-12-18T02:13:10.661Z",
+    "lastSyncedAt": "2026-12-19T06:52:24.162Z",
     "lastSyncStatus": "ok",
-    "lastSyncMessage": "Connected (14 SMS on remote, all up to date)",
+    "lastSyncMessage": "Connected (15 SMS on remote, all up to date)",
     "devices": [
       {
         "device": "25062RN2DA",
         "lastSender": "TEST",
         "lastMessage": "Test SMS from SMS Forwarder app",
-        "lastSeenAt": "2026-12-17 12:38:13",
-        "smsCount": 22,
+        "lastSeenAt": "2026-12-18 22:03:54",
+        "smsCount": 23,
         "source": "remote_sync"
       },
       {
@@ -10684,6 +10684,17 @@
     "updatedAt": "2026-12-06T07:39:13.151Z"
   },
   "smsLogs": [
+    {
+      "id": "sms_mxu1tsmr_aceae551",
+      "receivedAt": "2026-12-18 22:03:54",
+      "sender": "TEST",
+      "device": "25062RN2DA",
+      "message": "Test SMS from SMS Forwarder app",
+      "source": "remote_sync",
+      "matchedOrderId": null,
+      "matchedAction": null,
+      "createdAt": "2026-12-19T06:41:22.227Z"
+    },
     {
       "id": "sms_mxr7sb5i_140aeb1a",
       "receivedAt": "2026-12-17 12:38:13",
@@ -11075,7 +11086,7 @@
       "updatedAt": "2026-12-10 10:20:00",
       "remoteViewUrl": "https://mock-public.veloralbillal.top/sms-view.php?key=agk_B5qIFGFu-TeCy9Y_VUcMp5K19RkKG9c7",
       "remoteSyncEnabled": true,
-      "lastSyncedAt": "2026-12-18T02:13:37.129Z",
+      "lastSyncedAt": "2026-12-19T06:52:27.079Z",
       "lastSyncStatus": "error",
       "lastSyncMessage": "fetch failed"
     }

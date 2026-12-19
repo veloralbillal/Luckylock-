@@ -1,4 +1,6 @@
 import {
+  ArrowRight,
+  Ban,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -12,7 +14,9 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Timer,
   Trash2,
+  User as UserIcon,
   X,
   XCircle,
 } from "lucide-react";
@@ -30,6 +34,9 @@ import type {
 
 interface AdminMicroTasksWorkspaceProps {
   currencySymbol: string;
+  initialSection?: "tasks" | "proofs";
+  onOpenProofDetails?: (submissionId: string) => void;
+  onOpenUserDetails?: (userId: string) => void;
   onChanged?: () => void;
 }
 
@@ -58,6 +65,9 @@ function toDatetimeLocal(iso?: string | null): string {
 
 export function AdminMicroTasksWorkspace({
   currencySymbol,
+  initialSection,
+  onOpenProofDetails,
+  onOpenUserDetails,
   onChanged,
 }: AdminMicroTasksWorkspaceProps) {
   const { showToast } = useToast();
@@ -65,9 +75,15 @@ export function AdminMicroTasksWorkspace({
 
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<AdminMicroTasksResponse | null>(null);
-  const [section, setSection] = useState<"tasks" | "proofs">("tasks");
+  const [section, setSection] = useState<"tasks" | "proofs">(initialSection || "tasks");
   const [proofStatusFilter, setProofStatusFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    if (initialSection) {
+      setSection(initialSection);
+    }
+  }, [initialSection]);
 
   // Create/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -273,6 +289,10 @@ export function AdminMicroTasksWorkspace({
       if (!q) return true;
       return (
         s.username.toLowerCase().includes(q) ||
+        (s.workerFullName || "").toLowerCase().includes(q) ||
+        (s.workerEmail || "").toLowerCase().includes(q) ||
+        (s.workerPhone || "").toLowerCase().includes(q) ||
+        (s.submittedIp || "").toLowerCase().includes(q) ||
         s.taskTitle.toLowerCase().includes(q) ||
         (s.proofNote || "").toLowerCase().includes(q)
       );
@@ -511,18 +531,34 @@ export function AdminMicroTasksWorkspace({
       {section === "proofs" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            {(["pending", "approved", "rejected", "all"] as const).map((status) => (
+            {(
+              [
+                { key: "pending", label: "Pending", count: summary?.pendingSubmissions ?? 0 },
+                { key: "approved", label: "Approved", count: summary?.approvedSubmissions ?? 0 },
+                { key: "rejected", label: "Rejected", count: summary?.rejectedSubmissions ?? 0 },
+                { key: "all", label: "All", count: data?.submissions.length ?? 0 },
+              ] as const
+            ).map((item) => (
               <button
-                key={status}
+                key={item.key}
                 type="button"
-                onClick={() => setProofStatusFilter(status)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors cursor-pointer ${
-                  proofStatusFilter === status
+                onClick={() => setProofStatusFilter(item.key)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                  proofStatusFilter === item.key
                     ? "bg-slate-900 text-white"
                     : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                {status}
+                <span>{item.label}</span>
+                <span
+                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
+                    proofStatusFilter === item.key
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {item.count}
+                </span>
               </button>
             ))}
           </div>
@@ -534,113 +570,234 @@ export function AdminMicroTasksWorkspace({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {filteredSubmissions.map((sub) => (
-                  <div
-                    key={sub.id}
-                    className="p-5 flex flex-col lg:flex-row gap-5 justify-between"
-                  >
-                    <div className="flex gap-4 min-w-0">
-                      {/* Proof Thumbnail */}
-                      {sub.proofImageUrl ? (
-                        <button
-                          type="button"
-                          onClick={() => setLightboxSub(sub)}
-                          className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 group cursor-pointer"
-                          title="Inspect full screenshot"
-                        >
-                          <img
-                            src={sub.proofImageUrl}
-                            alt={`Proof by ${sub.username}`}
-                            className="w-full h-full object-cover"
-                          />
-                          <span className="absolute inset-0 bg-slate-950/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                            <Eye className="w-5 h-5" />
-                          </span>
-                        </button>
-                      ) : (
-                        <div className="w-24 h-24 rounded-xl border border-dashed border-slate-200 bg-slate-50 shrink-0 flex flex-col items-center justify-center text-[11px] text-slate-400">
-                          <ImageIcon className="w-5 h-5 mb-1" />
-                          No Image
-                        </div>
-                      )}
+                {filteredSubmissions.map((sub) => {
+                  const isBanned = sub.workerStatus === "blocked";
+                  const stayMin = sub.taskMinStaySeconds ?? 0;
+                  const stayedOk =
+                    sub.timeSpentSeconds !== null &&
+                    sub.timeSpentSeconds !== undefined &&
+                    sub.timeSpentSeconds >= stayMin;
 
-                      <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-bold text-slate-900">@{sub.username}</span>
-                          <span className="text-slate-300">·</span>
-                          <span className="font-mono font-bold text-emerald-700 tabular-nums">
-                            {formatTaka(sub.rewardAmount, sym)}
-                          </span>
-                          <span className="text-slate-300">·</span>
-                          <span
-                            className={`px-2 py-0.5 rounded-md font-semibold capitalize ${
-                              sub.status === "approved"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : sub.status === "rejected"
-                                ? "bg-rose-100 text-rose-800"
-                                : "bg-amber-100 text-amber-800"
-                            }`}
+                  return (
+                    <div
+                      key={sub.id}
+                      role={onOpenProofDetails ? "button" : undefined}
+                      tabIndex={onOpenProofDetails ? 0 : undefined}
+                      onClick={() => onOpenProofDetails?.(sub.id)}
+                      onKeyDown={(e) => {
+                        if (onOpenProofDetails && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          onOpenProofDetails(sub.id);
+                        }
+                      }}
+                      className={`p-5 flex flex-col lg:flex-row gap-5 justify-between transition-colors ${
+                        onOpenProofDetails ? "cursor-pointer hover:bg-slate-50/90" : ""
+                      }`}
+                    >
+                      <div className="flex gap-4 min-w-0 flex-1">
+                        {/* Proof Thumbnail */}
+                        {sub.proofImageUrl ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onOpenProofDetails) onOpenProofDetails(sub.id);
+                              else setLightboxSub(sub);
+                            }}
+                            className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 group cursor-pointer"
+                            title="Open full proof review"
                           >
-                            {sub.status}
-                          </span>
-                        </div>
-
-                        <p className="text-sm font-semibold text-slate-900">{sub.taskTitle}</p>
-                        {sub.proofNote && (
-                          <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2">
-                            {sub.proofNote}
-                          </p>
-                        )}
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            Submitted {new Date(sub.createdAt).toLocaleString()}
-                          </span>
-                          {sub.reviewedByUsername && (
-                            <span>
-                              Reviewed by @{sub.reviewedByUsername}
-                              {sub.adminNote ? ` — "${sub.adminNote}"` : ""}
+                            <img
+                              src={sub.proofImageUrl}
+                              alt={`Proof by ${sub.username}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute inset-0 bg-slate-950/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                              <Eye className="w-5 h-5" />
                             </span>
+                          </button>
+                        ) : (
+                          <div className="w-24 h-24 rounded-xl border border-dashed border-slate-200 bg-slate-50 shrink-0 flex flex-col items-center justify-center text-[11px] text-slate-400">
+                            <ImageIcon className="w-5 h-5 mb-1" />
+                            No Image
+                          </div>
+                        )}
+
+                        <div className="min-w-0 flex-1 space-y-2">
+                          {/* Worker + Status Badges */}
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                              {sub.workerAvatarUrl ? (
+                                <img
+                                  src={sub.workerAvatarUrl}
+                                  alt={sub.username}
+                                  className="w-5 h-5 rounded-full object-cover border border-slate-200"
+                                />
+                              ) : (
+                                <UserIcon className="w-4 h-4 text-slate-400" />
+                              )}
+                              <span>{sub.workerFullName || sub.username}</span>
+                              <span className="font-mono font-normal text-slate-500">
+                                (@{sub.username})
+                              </span>
+                            </span>
+                            {isBanned && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold uppercase">
+                                <Ban className="w-3 h-3" />
+                                Banned
+                              </span>
+                            )}
+                            <span className="text-slate-300">·</span>
+                            <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                              {formatTaka(sub.rewardAmount, sym)}
+                            </span>
+                            <span className="text-slate-300">·</span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md font-semibold capitalize ${
+                                sub.status === "approved"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : sub.status === "rejected"
+                                  ? "bg-rose-100 text-rose-800"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {sub.status}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <p className="text-sm font-bold text-slate-900">{sub.taskTitle}</p>
+                            <span className="text-[11px] text-slate-500">
+                              ({categoryLabel(sub.taskCategory)})
+                            </span>
+                          </div>
+
+                          {/* Rich Worker & Technical Meta Row */}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                            {sub.workerEmail && <span>{sub.workerEmail}</span>}
+                            {sub.workerPhone && <span className="font-mono">{sub.workerPhone}</span>}
+                            {typeof sub.workerBalance === "number" && (
+                              <span className="font-mono text-slate-700">
+                                Bal: {formatTaka(sub.workerBalance, sym)}
+                              </span>
+                            )}
+                            {sub.submittedIp && (
+                              <span className="font-mono text-slate-500">
+                                IP: {sub.submittedIp}
+                              </span>
+                            )}
+                            {sub.timeSpentSeconds !== null && sub.timeSpentSeconds !== undefined && (
+                              <span
+                                className={`inline-flex items-center gap-1 font-mono font-semibold ${
+                                  stayMin > 0
+                                    ? stayedOk
+                                      ? "text-emerald-700"
+                                      : "text-rose-700"
+                                    : "text-slate-600"
+                                }`}
+                              >
+                                <Timer className="w-3 h-3" />
+                                {sub.timeSpentSeconds}s{stayMin > 0 ? ` / ${stayMin}s` : ""}
+                              </span>
+                            )}
+                          </div>
+
+                          {sub.proofNote && (
+                            <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 line-clamp-2">
+                              {sub.proofNote}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              Submitted {new Date(sub.createdAt).toLocaleString()}
+                            </span>
+                            {(sub.workerTotalSubmissions ?? 0) > 0 && (
+                              <span className="font-mono">
+                                History: {sub.workerApprovedSubmissions ?? 0}✓ /{" "}
+                                {sub.workerRejectedSubmissions ?? 0}✗ /{" "}
+                                {sub.workerPendingSubmissions ?? 0}⏳
+                              </span>
+                            )}
+                            {sub.reviewedByUsername && (
+                              <span>
+                                Reviewed by @{sub.reviewedByUsername}
+                                {sub.adminNote ? ` — "${sub.adminNote}"` : ""}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Right Actions Column */}
+                      <div
+                        className="flex flex-col justify-center gap-2 lg:w-72 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {sub.status === "pending" && (
+                          <>
+                            <input
+                              type="text"
+                              value={noteBySubmission[sub.id] || ""}
+                              onChange={(e) =>
+                                setNoteBySubmission((prev) => ({
+                                  ...prev,
+                                  [sub.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Optional note / decline reason..."
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                            />
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                disabled={reviewingId === sub.id}
+                                onClick={() => void handleReviewSubmission(sub, "approve")}
+                                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={reviewingId === sub.id}
+                                onClick={() => void handleReviewSubmission(sub, "reject")}
+                                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                Decline
+                              </button>
+                            </div>
+                          </>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          {onOpenProofDetails && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProofDetails(sub.id)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              <span>Full Review / Ban</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {onOpenUserDetails && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenUserDetails(sub.userId)}
+                              className="inline-flex items-center justify-center px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                              title="Open User Account"
+                            >
+                              <UserIcon className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
                       </div>
                     </div>
-
-                    {sub.status === "pending" && (
-                      <div className="flex flex-col justify-center gap-2 lg:w-72 shrink-0">
-                        <input
-                          type="text"
-                          value={noteBySubmission[sub.id] || ""}
-                          onChange={(e) =>
-                            setNoteBySubmission((prev) => ({ ...prev, [sub.id]: e.target.value }))
-                          }
-                          placeholder="Optional note / rejection reason..."
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
-                        />
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            disabled={reviewingId === sub.id}
-                            onClick={() => void handleReviewSubmission(sub, "approve")}
-                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Approve &amp; Pay
-                          </button>
-                          <button
-                            type="button"
-                            disabled={reviewingId === sub.id}
-                            onClick={() => void handleReviewSubmission(sub, "reject")}
-                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            <XCircle className="w-3.5 h-3.5" />
-                            Reject
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

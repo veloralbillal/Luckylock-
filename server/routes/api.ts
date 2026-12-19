@@ -21504,6 +21504,29 @@ try {
         }
 
         const nowIso = new Date().toISOString();
+        const submittedIp = normalizeClientIp(getClientIp(req));
+        const submittedUserAgent = sanitizeText(String(req.headers["user-agent"] || ""), 320) || null;
+        const deviceFingerprint =
+          sanitizeText(
+            (typeof req.headers["x-device-fingerprint"] === "string"
+              ? req.headers["x-device-fingerprint"]
+              : "") ||
+              (typeof req.body?.deviceFingerprint === "string"
+                ? req.body.deviceFingerprint
+                : "") ||
+              user.deviceFingerprint ||
+              "",
+            128
+          ) || null;
+
+        const effectiveClickedAt = rawClickedAt || nowIso;
+        let timeSpentSeconds: number | null = null;
+        const clickedMs = new Date(effectiveClickedAt).getTime();
+        if (!Number.isNaN(clickedMs)) {
+          const diffSec = Math.round((Date.now() - clickedMs) / 1000);
+          timeSpentSeconds = Math.max(0, Math.min(86400, diffSec));
+        }
+
         const created: MicroTaskSubmission = {
           id: generateId("mts"),
           taskId: task.id,
@@ -21515,7 +21538,11 @@ try {
           rewardAmount: task.rewardAmount,
           proofNote,
           proofImageUrl: savedProofImageUrl,
-          clickedAt: rawClickedAt || nowIso,
+          clickedAt: effectiveClickedAt,
+          timeSpentSeconds,
+          submittedIp: submittedIp || null,
+          submittedUserAgent,
+          deviceFingerprint,
           status: "pending",
           adminNote: null,
           reviewedByUserId: null,
@@ -21576,6 +21603,44 @@ try {
             .reduce((acc, s) => acc + s.rewardAmount, 0) * 100
         ) / 100;
 
+      const usersById = new Map(db.users.map((u) => [u.id, u]));
+      const tasksById = new Map(tasks.map((t) => [t.id, t]));
+      const workerStats = new Map<
+        string,
+        { total: number; pending: number; approved: number; rejected: number }
+      >();
+      for (const s of submissions) {
+        const cur = workerStats.get(s.userId) || { total: 0, pending: 0, approved: 0, rejected: 0 };
+        cur.total += 1;
+        if (s.status === "pending") cur.pending += 1;
+        else if (s.status === "approved") cur.approved += 1;
+        else if (s.status === "rejected") cur.rejected += 1;
+        workerStats.set(s.userId, cur);
+      }
+
+      const enrichedSubmissions = sortedSubmissions.slice(0, 300).map((s) => {
+        const worker = usersById.get(s.userId);
+        const task = tasksById.get(s.taskId);
+        const st = workerStats.get(s.userId) || { total: 0, pending: 0, approved: 0, rejected: 0 };
+        return {
+          ...s,
+          workerFullName: worker?.fullName || s.username,
+          workerAvatarUrl: worker?.avatarUrl || undefined,
+          workerEmail: worker?.email || undefined,
+          workerPhone: worker?.phone || undefined,
+          workerRole: worker?.role || "user",
+          workerStatus: worker?.status || "active",
+          workerSuspendedReason: worker?.suspendedReason ?? null,
+          workerSuspendedAt: worker?.suspendedAt ?? null,
+          workerBalance: worker ? Math.round((Number(worker.balance) || 0) * 100) / 100 : 0,
+          workerTotalSubmissions: st.total,
+          workerApprovedSubmissions: st.approved,
+          workerRejectedSubmissions: st.rejected,
+          workerPendingSubmissions: st.pending,
+          taskMinStaySeconds: task?.minStaySeconds ?? 0,
+        };
+      });
+
       res.json({
         success: true,
         currencySymbol: db.settings.currencySymbol || "৳",
@@ -21589,7 +21654,7 @@ try {
           totalPaidOut,
         },
         tasks: enrichedTasks,
-        submissions: sortedSubmissions.slice(0, 300),
+        submissions: enrichedSubmissions,
       });
     }
   );
@@ -21842,6 +21907,320 @@ try {
         res.status(400).json({
           success: false,
           message: err instanceof Error ? err.message : "Could not review submission.",
+        });
+      }
+    }
+  );
+
+  // Admin: full details for a single micro-task proof submission (dedicated review page)
+  router.get(
+    "/admin/micro-tasks/submissions/:id/details",
+    requireAuth,
+    requireStaff,
+    (req: AuthenticatedRequest, res) => {
+      const submissionId = sanitizeText(req.params.id, 80);
+      if (!submissionId) {
+        res.status(400).json({ success: false, message: "Invalid submission ID." });
+        return;
+      }
+      const db = getDbSnapshot();
+      const tasks = Array.isArray(db.microTasks) ? db.microTasks : [];
+      const submissions = Array.isArray(db.microTaskSubmissions) ? db.microTaskSubmissions : [];
+      const sub = submissions.find((s) => s.id === submissionId);
+      if (!sub) {
+        res.status(404).json({ success: false, message: "Proof submission not found." });
+        return;
+      }
+
+      const rawTask = tasks.find((t) => t.id === sub.taskId) || null;
+      const task = rawTask ? enrichMicroTaskForViewer(rawTask, submissions) : null;
+      const rawWorker = db.users.find((u) => u.id === sub.userId) || null;
+      const worker = rawWorker ? toPublicUser(rawWorker) : null;
+
+      const workerSubs = submissions
+        .filter((s) => s.userId === sub.userId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+      const approvedCount = workerSubs.filter((s) => s.status === "approved").length;
+      const rejectedCount = workerSubs.filter((s) => s.status === "rejected").length;
+      const pendingCount = workerSubs.filter((s) => s.status === "pending").length;
+      const totalEarned =
+        Math.round(
+          workerSubs
+            .filter((s) => s.status === "approved")
+            .reduce((acc, s) => acc + (Number(s.rewardAmount) || 0), 0) * 100
+        ) / 100;
+
+      // Detect potential multi-account / shared IP or device fingerprint abuse
+      const targetIps = new Set(
+        [sub.submittedIp, rawWorker?.registeredIp, rawWorker?.lastLoginIp]
+          .map((ip) => (ip ? normalizeClientIp(ip) : ""))
+          .filter((ip) => Boolean(ip) && ip !== "unknown" && ip !== "127.0.0.1" && ip !== "::1")
+      );
+      const targetFps = new Set(
+        [sub.deviceFingerprint, rawWorker?.deviceFingerprint]
+          .map((fp) => (fp ? String(fp).trim() : ""))
+          .filter((fp) => fp.length >= 6)
+      );
+
+      const duplicateIpAccounts = db.users
+        .filter((u) => u.id !== sub.userId)
+        .map((u) => {
+          const matchedOn: string[] = [];
+          const uRegIp = u.registeredIp ? normalizeClientIp(u.registeredIp) : "";
+          const uLastIp = u.lastLoginIp ? normalizeClientIp(u.lastLoginIp) : "";
+          if (uRegIp && targetIps.has(uRegIp)) matchedOn.push(`Registered IP: ${uRegIp}`);
+          if (uLastIp && targetIps.has(uLastIp) && !matchedOn.includes(`Registered IP: ${uLastIp}`)) {
+            matchedOn.push(`Last Login IP: ${uLastIp}`);
+          }
+          if (u.deviceFingerprint && targetFps.has(u.deviceFingerprint.trim())) {
+            matchedOn.push("Device Fingerprint");
+          }
+          if (matchedOn.length === 0) return null;
+          return {
+            id: u.id,
+            username: u.username,
+            fullName: u.fullName,
+            email: u.email,
+            status: u.status,
+            role: u.role,
+            matchedOn,
+            balance: Math.round((Number(u.balance) || 0) * 100) / 100,
+            createdAt: u.createdAt,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .slice(0, 20);
+
+      const auditLogs = (Array.isArray(db.auditLogs) ? db.auditLogs : [])
+        .filter(
+          (log) =>
+            log.targetId === sub.id ||
+            (rawWorker && log.targetId === rawWorker.id) ||
+            (log.details &&
+              typeof log.details === "object" &&
+              ((log.details as Record<string, unknown>).submissionId === sub.id ||
+                (log.details as Record<string, unknown>).workerUsername === sub.username))
+        )
+        .slice(0, 50);
+
+      const otherSubmissions = workerSubs
+        .filter((s) => s.id !== sub.id)
+        .slice(0, 30)
+        .map((s) => ({
+          ...s,
+          workerFullName: rawWorker?.fullName || s.username,
+          workerStatus: rawWorker?.status || "active",
+          taskMinStaySeconds: tasks.find((t) => t.id === s.taskId)?.minStaySeconds ?? 0,
+        }));
+
+      res.json({
+        success: true,
+        currencySymbol: db.settings.currencySymbol || "৳",
+        submission: {
+          ...sub,
+          workerFullName: rawWorker?.fullName || sub.username,
+          workerAvatarUrl: rawWorker?.avatarUrl || undefined,
+          workerEmail: rawWorker?.email || undefined,
+          workerPhone: rawWorker?.phone || undefined,
+          workerRole: rawWorker?.role || "user",
+          workerStatus: rawWorker?.status || "active",
+          workerSuspendedReason: rawWorker?.suspendedReason ?? null,
+          workerSuspendedAt: rawWorker?.suspendedAt ?? null,
+          workerBalance: rawWorker ? Math.round((Number(rawWorker.balance) || 0) * 100) / 100 : 0,
+          workerTotalSubmissions: workerSubs.length,
+          workerApprovedSubmissions: approvedCount,
+          workerRejectedSubmissions: rejectedCount,
+          workerPendingSubmissions: pendingCount,
+          taskMinStaySeconds: rawTask?.minStaySeconds ?? 0,
+        },
+        task,
+        worker,
+        workerSummary: {
+          totalSubmissions: workerSubs.length,
+          pendingSubmissions: pendingCount,
+          approvedSubmissions: approvedCount,
+          rejectedSubmissions: rejectedCount,
+          totalEarned,
+          totalDeposited: rawWorker ? Math.round((Number(rawWorker.totalDeposited) || 0) * 100) / 100 : 0,
+          totalWithdrawn: rawWorker ? Math.round((Number(rawWorker.totalWithdrawn) || 0) * 100) / 100 : 0,
+          balance: rawWorker ? Math.round((Number(rawWorker.balance) || 0) * 100) / 100 : 0,
+          winsCount: rawWorker ? Number(rawWorker.winsCount) || 0 : 0,
+        },
+        otherSubmissions,
+        duplicateIpAccounts,
+        auditLogs,
+      });
+    }
+  );
+
+  // Admin: ban or unban the worker linked to a micro-task proof submission
+  router.post(
+    "/admin/micro-tasks/submissions/:id/ban-worker",
+    requireAuth,
+    requireStaff,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const submissionId = sanitizeText(req.params.id, 80);
+        const actionRaw = sanitizeText(req.body?.action || "", 20).toLowerCase();
+        if (actionRaw !== "ban" && actionRaw !== "unban") {
+          res.status(400).json({ success: false, message: "Action must be ban or unban." });
+          return;
+        }
+        const reason =
+          sanitizeText(req.body?.reason || "", 240) ||
+          (actionRaw === "ban"
+            ? "Banned during Daily Task Proof Review (fake proof / policy violation)"
+            : "");
+        const alsoBlockIp = req.body?.alsoBlockIp === true;
+        const adminIp = normalizeClientIp(getClientIp(req));
+
+        const outcome = await withTransaction((db) => {
+          if (!Array.isArray(db.microTaskSubmissions)) db.microTaskSubmissions = [];
+          if (!db.security) db.security = createDefaultSecurityRoom();
+          const sub = db.microTaskSubmissions.find((s) => s.id === submissionId);
+          if (!sub) throw new Error("Proof submission not found.");
+          const worker = db.users.find((u) => u.id === sub.userId);
+          if (!worker) throw new Error("Worker account not found.");
+          if (worker.id === req.authUser!.id && actionRaw === "ban") {
+            throw new Error("You cannot ban your own account.");
+          }
+          if (worker.role === "admin" && actionRaw === "ban") {
+            throw new Error("Cannot ban an administrator account.");
+          }
+
+          const nowIso = new Date().toISOString();
+          let blockedIpValue: string | null = null;
+
+          if (actionRaw === "ban") {
+            worker.status = "blocked";
+            worker.suspendedReason = reason;
+            worker.suspendedAt = nowIso;
+            worker.updatedAt = nowIso;
+
+            const candidateIp = normalizeClientIp(
+              sub.submittedIp || worker.lastLoginIp || worker.registeredIp || ""
+            );
+            if (
+              alsoBlockIp &&
+              candidateIp &&
+              candidateIp !== "unknown" &&
+              candidateIp !== "127.0.0.1" &&
+              candidateIp !== "::1" &&
+              !findActiveIpBlock(db.security, candidateIp)
+            ) {
+              db.security.blockedIps.unshift({
+                id: generateId("ipblk"),
+                ip: candidateIp,
+                reason: `Blocked with banned task worker @${worker.username}: ${reason}`,
+                blockedBy: req.authUser!.username,
+                blockedAt: nowIso,
+                expiresAt: null,
+                hitCount: 0,
+                lastHitAt: null,
+              });
+              blockedIpValue = candidateIp;
+            }
+
+            pushSecurityEvent(db, {
+              type: "USER_SUSPENDED",
+              severity: "warning",
+              ip: candidateIp || adminIp,
+              username: worker.username,
+              message: `@${worker.username} banned from Daily Task Proof Review by @${req.authUser!.username}: ${reason}`,
+            });
+
+            db.notifications.unshift({
+              id: generateId("ntf"),
+              userId: worker.id,
+              title: "Account Suspended",
+              message: `Your account has been suspended. Reason: ${reason}`,
+              type: "warning",
+              isRead: false,
+              createdAt: nowIso,
+            });
+
+            pushAuditLog(
+              db,
+              { id: req.authUser!.id, username: req.authUser!.username },
+              "MICRO_TASK_WORKER_BANNED",
+              "user",
+              worker.id,
+              {
+                submissionId: sub.id,
+                taskTitle: sub.taskTitle,
+                workerUsername: worker.username,
+                reason,
+                blockedIp: blockedIpValue,
+              },
+              adminIp
+            );
+          } else {
+            worker.status = "active";
+            worker.suspendedReason = null;
+            worker.suspendedAt = null;
+            worker.restoredAt = nowIso;
+            worker.updatedAt = nowIso;
+
+            pushSecurityEvent(db, {
+              type: "USER_RESTORED",
+              severity: "info",
+              ip: worker.registeredIp || adminIp,
+              username: worker.username,
+              message: `@${worker.username} unbanned from Daily Task Proof Review by @${req.authUser!.username}.`,
+            });
+
+            db.notifications.unshift({
+              id: generateId("ntf"),
+              userId: worker.id,
+              title: "Account Restored",
+              message: "Your account has been unbanned and restored to active status.",
+              type: "success",
+              isRead: false,
+              createdAt: nowIso,
+            });
+
+            pushAuditLog(
+              db,
+              { id: req.authUser!.id, username: req.authUser!.username },
+              "MICRO_TASK_WORKER_UNBANNED",
+              "user",
+              worker.id,
+              {
+                submissionId: sub.id,
+                taskTitle: sub.taskTitle,
+                workerUsername: worker.username,
+                note: reason || null,
+              },
+              adminIp
+            );
+          }
+
+          return {
+            worker: toPublicUser(worker),
+            blockedIp: blockedIpValue,
+          };
+        });
+
+        broadcastChatEvent("micro_tasks:updated", {
+          action: actionRaw === "ban" ? "worker_banned" : "worker_unbanned",
+          submissionId,
+          updatedAt: new Date().toISOString(),
+        });
+
+        res.json({
+          success: true,
+          message:
+            actionRaw === "ban"
+              ? `@${outcome.worker.username} has been banned${outcome.blockedIp ? ` (IP ${outcome.blockedIp} blocked)` : ""}.`
+              : `@${outcome.worker.username} has been unbanned and restored.`,
+          worker: outcome.worker,
+          blockedIp: outcome.blockedIp,
+        });
+      } catch (err: unknown) {
+        res.status(400).json({
+          success: false,
+          message: err instanceof Error ? err.message : "Could not update worker status.",
         });
       }
     }

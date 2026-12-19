@@ -96,6 +96,12 @@ const AdminSmsStorePage = lazyNamed(
 const AdminUserDetailsPage = lazyNamed(
   () => import("./pages/admin/AdminUserDetailsPage").then((m) => m.AdminUserDetailsPage)
 );
+const AdminMicroTaskProofDetailsPage = lazyNamed(
+  () =>
+    import("./pages/admin/AdminMicroTaskProofDetailsPage").then(
+      (m) => m.AdminMicroTaskProofDetailsPage
+    )
+);
 const AgentDashboard = lazyNamed(
   () => import("./pages/AgentDashboard").then((m) => m.AgentDashboard)
 );
@@ -189,6 +195,7 @@ type ActiveScreen =
   | "admin-inbox-chat"
   | "admin-referral-user"
   | "admin-user-details"
+  | "admin-micro-task-proof"
   | "admin-sms-store"
   | "agent"
   | "support-rep"
@@ -219,6 +226,7 @@ interface RouteState {
   adminInboxTarget?: AdminInboxTargetRef | null;
   adminReferralUserId?: string | null;
   adminUserDetailsId?: string | null;
+  adminMicroTaskProofId?: string | null;
   inAppParent?: boolean;
 }
 
@@ -249,6 +257,7 @@ function getDefaultNavForScreen(screen: ActiveScreen): NavTarget {
     screen === "admin-inbox-chat" ||
     screen === "admin-referral-user" ||
     screen === "admin-user-details" ||
+    screen === "admin-micro-task-proof" ||
     screen === "admin-sms-store"
   ) {
     return "admin";
@@ -266,6 +275,7 @@ function parseRoutePath(rawPath: string): {
   adminInboxTarget?: AdminInboxTargetRef | null;
   adminReferralUserId?: string | null;
   adminUserDetailsId?: string | null;
+  adminMicroTaskProofId?: string | null;
 } {
   const normalized = rawPath.replace(/^#/, "").trim() || "/";
 
@@ -389,6 +399,16 @@ function parseRoutePath(rawPath: string): {
       adminUserDetailsId: decodeURIComponent(matchAdminUserDetails[1]),
     };
   }
+  const matchAdminMicroTaskProof = normalized.match(
+    /^\/admin\/micro-tasks\/submissions\/([^/?#]+)/i
+  );
+  if (matchAdminMicroTaskProof) {
+    return {
+      screen: "admin-micro-task-proof",
+      campaignSlug: null,
+      adminMicroTaskProofId: decodeURIComponent(matchAdminMicroTaskProof[1]),
+    };
+  }
   if (/^\/admin\/sms-store(?:\/|\?|$)/i.test(normalized)) {
     return { screen: "admin-sms-store", campaignSlug: null };
   }
@@ -461,6 +481,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       adminInboxTarget: parsed.adminInboxTarget || null,
       adminReferralUserId: parsed.adminReferralUserId || null,
       adminUserDetailsId: parsed.adminUserDetailsId || null,
+      adminMicroTaskProofId: parsed.adminMicroTaskProofId || null,
     };
   }
 
@@ -477,6 +498,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       adminInboxTarget: parsed.adminInboxTarget || null,
       adminReferralUserId: parsed.adminReferralUserId || null,
       adminUserDetailsId: parsed.adminUserDetailsId || null,
+      adminMicroTaskProofId: parsed.adminMicroTaskProofId || null,
     };
   }
 
@@ -492,6 +514,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       adminInboxTarget: null,
       adminReferralUserId: null,
       adminUserDetailsId: null,
+      adminMicroTaskProofId: null,
     };
   }
 
@@ -512,6 +535,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
       adminInboxTarget: st.adminInboxTarget || null,
       adminReferralUserId: st.adminReferralUserId || null,
       adminUserDetailsId: st.adminUserDetailsId || null,
+      adminMicroTaskProofId: st.adminMicroTaskProofId || null,
       inAppParent: st.inAppParent,
     };
   }
@@ -526,6 +550,7 @@ function parseCurrentRoute(historyState?: unknown): RouteState {
     adminInboxTarget: null,
     adminReferralUserId: null,
     adminUserDetailsId: null,
+    adminMicroTaskProofId: null,
   };
 }
 
@@ -556,14 +581,19 @@ function AppShell() {
     | "inbox"
     | "referrals"
     | "users"
+    | "micro-tasks"
     | "sms-forwarder"
     | "shop-orders"
     | "shop-add-product"
     | "shop-coupons"
   >("overview");
+  const [adminMicroTasksInitialSection, setAdminMicroTasksInitialSection] = useState<
+    "tasks" | "proofs"
+  >("tasks");
   const [adminInboxTarget, setAdminInboxTarget] = useState<AdminInboxTargetRef | null>(null);
   const [adminReferralUserId, setAdminReferralUserId] = useState<string | null>(null);
   const [adminUserDetailsId, setAdminUserDetailsId] = useState<string | null>(null);
+  const [adminMicroTaskProofId, setAdminMicroTaskProofId] = useState<string | null>(null);
   const [dashboardTab, setDashboardTab] = useState<UserTab>("overview");
   const [newlyGeneratedTickets, setNewlyGeneratedTickets] = useState<TicketRecord[]>([]);
   const [pendingNavTarget, setPendingNavTarget] = useState<NavTarget | null>(null);
@@ -685,6 +715,7 @@ function AppShell() {
         adminInboxTarget?: AdminInboxTargetRef | null;
         adminReferralUserId?: string | null;
         adminUserDetailsId?: string | null;
+        adminMicroTaskProofId?: string | null;
       }
     ) => {
       const nextUrl = buildAppUrl(path);
@@ -698,6 +729,7 @@ function AppShell() {
         adminInboxTarget: options?.adminInboxTarget ?? null,
         adminReferralUserId: options?.adminReferralUserId ?? null,
         adminUserDetailsId: options?.adminUserDetailsId ?? null,
+        adminMicroTaskProofId: options?.adminMicroTaskProofId ?? null,
         inAppParent: options?.inAppParent,
       };
       const currentFull = `${window.location.pathname}${window.location.search}`;
@@ -1122,6 +1154,9 @@ function AppShell() {
       if (parsed.adminUserDetailsId) {
         setAdminUserDetailsId(parsed.adminUserDetailsId);
       }
+      if (parsed.adminMicroTaskProofId) {
+        setAdminMicroTaskProofId(parsed.adminMicroTaskProofId);
+      }
       if (/^\/my-lottery(?:\/|\?|$)/i.test(window.location.pathname || "")) {
         setDashboardTab("tickets");
       }
@@ -1352,6 +1387,37 @@ function AppShell() {
 
   const backToAdminUsers = useCallback(() => {
     setAdminInitialTab("users");
+    pushRoute("admin", "admin", "/admin", { replace: true });
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pushRoute]);
+
+  const openAdminMicroTaskProofDetails = useCallback(
+    (submissionId: string) => {
+      setAdminMicroTaskProofId(submissionId);
+      setAdminInitialTab("micro-tasks");
+      setAdminMicroTasksInitialSection("proofs");
+      const current = parseCurrentRoute(window.history.state);
+      if (current.screen !== "admin") {
+        window.history.replaceState(
+          { screen: "admin", nav: "admin", campaignSlug: null },
+          "",
+          buildAppUrl("/admin")
+        );
+      }
+      pushRoute(
+        "admin-micro-task-proof",
+        "admin",
+        `/admin/micro-tasks/submissions/${encodeURIComponent(submissionId)}`,
+        { inAppParent: true, adminMicroTaskProofId: submissionId }
+      );
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [pushRoute]
+  );
+
+  const backToAdminMicroTasks = useCallback(() => {
+    setAdminInitialTab("micro-tasks");
+    setAdminMicroTasksInitialSection("proofs");
     pushRoute("admin", "admin", "/admin", { replace: true });
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [pushRoute]);
@@ -1610,6 +1676,7 @@ function AppShell() {
       activeScreen === "admin-inbox-chat" ||
       activeScreen === "admin-referral-user" ||
       activeScreen === "admin-user-details" ||
+      activeScreen === "admin-micro-task-proof" ||
       activeScreen === "admin-sms-store" ||
       activeScreen === "agent" ||
       activeScreen === "support-rep" ||
@@ -1882,6 +1949,7 @@ function AppShell() {
     (activeScreen === "admin" ||
       activeScreen === "admin-referral-user" ||
       activeScreen === "admin-user-details" ||
+      activeScreen === "admin-micro-task-proof" ||
       activeScreen === "admin-sms-store") &&
     Boolean(user && (user.role === "admin" || user.role === "moderator"));
   const isSeparateAgent =
@@ -2278,6 +2346,8 @@ function AppShell() {
             onOpenInboxConversation={openAdminInboxChat}
             onOpenReferralUserDetails={openAdminReferralUserDetails}
             onOpenUserDetails={openAdminUserDetails}
+            microTasksInitialSection={adminMicroTasksInitialSection}
+            onOpenMicroTaskProofDetails={openAdminMicroTaskProofDetails}
             onOpenSmsStore={openAdminSmsStore}
             onOpenSupportRepPortal={() => {
               pushRoute("support-rep", "home", "/support/rep");
@@ -2323,6 +2393,22 @@ function AppShell() {
             onSelectUser={openAdminUserDetails}
             onOpenInboxChat={(uid) => openAdminInboxChat({ userId: uid })}
             onOpenReferralDetails={openAdminReferralUserDetails}
+            onRefreshParent={loadPublicOverview}
+          />
+        )}
+
+      {activeScreen === "admin-micro-task-proof" &&
+        user &&
+        (user.role === "admin" || user.role === "moderator") &&
+        adminMicroTaskProofId && (
+          <AdminMicroTaskProofDetailsPage
+            currentAdmin={user}
+            submissionId={adminMicroTaskProofId}
+            currencySymbol={overview.settings.currencySymbol}
+            onBack={backToAdminMicroTasks}
+            onSelectSubmission={openAdminMicroTaskProofDetails}
+            onOpenUserDetails={openAdminUserDetails}
+            onOpenInboxChat={(uid) => openAdminInboxChat({ userId: uid })}
             onRefreshParent={loadPublicOverview}
           />
         )}

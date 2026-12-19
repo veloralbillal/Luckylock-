@@ -2085,6 +2085,10 @@ export interface MicroTaskSubmissionRecord {
   proofNote: string;
   proofImageUrl?: string | null;
   clickedAt?: string | null;
+  timeSpentSeconds?: number | null;
+  submittedIp?: string | null;
+  submittedUserAgent?: string | null;
+  deviceFingerprint?: string | null;
   status: MicroTaskSubmissionStatus;
   adminNote?: string | null;
   reviewedByUserId?: string | null;
@@ -2092,6 +2096,21 @@ export interface MicroTaskSubmissionRecord {
   reviewedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  // Live worker metadata attached by admin list endpoint
+  workerFullName?: string;
+  workerAvatarUrl?: string;
+  workerEmail?: string;
+  workerPhone?: string;
+  workerRole?: PublicUser["role"];
+  workerStatus?: PublicUser["status"];
+  workerSuspendedReason?: string | null;
+  workerSuspendedAt?: string | null;
+  workerBalance?: number;
+  workerTotalSubmissions?: number;
+  workerApprovedSubmissions?: number;
+  workerRejectedSubmissions?: number;
+  workerPendingSubmissions?: number;
+  taskMinStaySeconds?: number;
 }
 
 export interface PublicMicroTasksResponse {
@@ -2122,6 +2141,38 @@ export interface AdminMicroTasksResponse {
   };
   tasks: MicroTaskRecord[];
   submissions: MicroTaskSubmissionRecord[];
+}
+
+export interface AdminMicroTaskSubmissionDetailsResponse {
+  success: boolean;
+  currencySymbol: string;
+  submission: MicroTaskSubmissionRecord;
+  task: MicroTaskRecord | null;
+  worker: PublicUser | null;
+  workerSummary: {
+    totalSubmissions: number;
+    pendingSubmissions: number;
+    approvedSubmissions: number;
+    rejectedSubmissions: number;
+    totalEarned: number;
+    totalDeposited: number;
+    totalWithdrawn: number;
+    balance: number;
+    winsCount: number;
+  };
+  otherSubmissions: MicroTaskSubmissionRecord[];
+  duplicateIpAccounts: Array<{
+    id: string;
+    username: string;
+    fullName: string;
+    email: string;
+    status: PublicUser["status"];
+    role: PublicUser["role"];
+    matchedOn: string[];
+    balance: number;
+    createdAt: string;
+  }>;
+  auditLogs: AuditLogRecord[];
 }
 
 export interface AdminUserDetailsResponse {

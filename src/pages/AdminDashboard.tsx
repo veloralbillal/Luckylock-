@@ -143,6 +143,8 @@ interface AdminDashboardProps {
   onOpenInboxConversation?: (target: { userId: string; conversationKey?: string | null }) => void;
   onOpenReferralUserDetails?: (userId: string) => void;
   onOpenUserDetails?: (userId: string) => void;
+  microTasksInitialSection?: "tasks" | "proofs";
+  onOpenMicroTaskProofDetails?: (submissionId: string) => void;
   onOpenSmsStore?: () => void;
   onOpenSupportRepPortal?: () => void;
 }
@@ -173,6 +175,8 @@ export function AdminDashboard({
   onOpenInboxConversation,
   onOpenReferralUserDetails,
   onOpenUserDetails,
+  microTasksInitialSection,
+  onOpenMicroTaskProofDetails,
   onOpenSmsStore,
   onOpenSupportRepPortal,
 }: AdminDashboardProps) {
@@ -3918,6 +3922,9 @@ export function AdminDashboard({
                 {tab === "micro-tasks" && (
                   <AdminMicroTasksWorkspace
                     currencySymbol={sym}
+                    initialSection={microTasksInitialSection}
+                    onOpenProofDetails={onOpenMicroTaskProofDetails}
+                    onOpenUserDetails={onOpenUserDetails}
                     onChanged={async () => {
                       await loadAdmin(true);
                       onRefreshPublic();

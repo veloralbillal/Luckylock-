@@ -1310,6 +1310,10 @@ export interface MicroTaskSubmission {
   proofNote: string;
   proofImageUrl?: string | null;
   clickedAt?: string | null;
+  timeSpentSeconds?: number | null;
+  submittedIp?: string | null;
+  submittedUserAgent?: string | null;
+  deviceFingerprint?: string | null;
   status: MicroTaskSubmissionStatus;
   adminNote?: string | null;
   reviewedByUserId?: string | null;
